@@ -1,5 +1,6 @@
 # PiRowFlo for Waterrower
 
+05.12.2026: fixed installation on Raspberry Pi OS based on Debian 13 "trixie" (Python 3.13)
 31.03.2025: Merged with elp3dr0 to fix to modern pi
 14.11.2021: fixed pip install issue with pyusb in requirements.txt
 
@@ -147,14 +148,44 @@ make install.sh executable:
 
     sudo chmod +x install.sh
 
-execute install.sh in order to setup everything: (This can take 5 - 10 min to set all up). If during the first installation
+execute install.sh in order to setup everything. If during the first installation
 you hadn't have your Ant+ dongle. Just re-run the script and it will install the missing Ant+ and udev profiles.
 
     sudo ./install.sh 
 
+How long it takes: on a Raspberry Pi 3 Model B with a fresh Raspberry Pi OS Lite 64-bit (trixie) on wifi,
+the script took about 10 minutes, plus the reboot at the end:
+
+| Step | Duration |
+|---|---|
+| apt-get update and install of the system packages | ~5 min |
+| creating the venv and pip install (PyGObject, dbus-python, spidev and RPi.GPIO are compiled) | ~4 min |
+| udev rules, services and configuration | < 1 min |
+
+Expect longer on a slower SD card, a slower network or an older Pi. If the script runs over SSH, start it with
+`nohup sudo ./install.sh > ~/pirowflo-install.log 2>&1 &` so a dropped connection does not stop it, and follow
+the progress with `tail -f ~/pirowflo-install.log`.
+
 Once installation and reboot complete, go into the pirowflo folder: 
 
     cd ~/pirowflo
+
+#### Notes for Raspberry Pi OS based on Debian 13 (trixie)
+
+Tested on a Raspberry Pi 3 Model B (Rev 1.2), Raspberry Pi OS Lite 64-bit (kernel 6.18, Python 3.13), with an
+ANTUSB-m stick and a USB Bluetooth dongle.
+
+- Bluetooth is soft-blocked on a fresh image. install.sh now runs `sudo rfkill unblock bluetooth`. Check it with
+  `sudo rfkill list bluetooth` ("Soft blocked: no").
+- The `pi-bluetooth` package (`/usr/bin/btuart`) no longer exists. install.sh skips that step. The internal
+  Bluetooth adapter works without it.
+- The services run as root (because install.sh is started with sudo). To use supervisorctl from the console,
+  run `sudo venv/bin/supervisorctl status`, or use the web interface on port 9001.
+- No screen HAT? Disable the screen service with `sudo systemctl disable screen`.
+- `services/update-bt-cfg.sh` uses `hci1` (the USB Bluetooth dongle) by default, even though the comment in the
+  script says `hci0`. Without a dongle there is no `hci1` and the update-bt-cfg service fails. In that case pass the
+  adapter as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service`
+  (for example `.../update-bt-cfg.sh hci0`) and run `sudo systemctl daemon-reload`.
 
 
 ### Getting Started
