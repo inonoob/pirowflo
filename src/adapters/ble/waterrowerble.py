@@ -14,6 +14,7 @@ import dbus.mainloop.glib
 import dbus.service
 import struct
 
+from adapters import btadapters
 from .ble import (
     Advertisement,
     Characteristic,
@@ -488,7 +489,7 @@ def main(out_q,ble_in_q): #out_q
     # get the system bus
     bus = dbus.SystemBus()
     # get the ble controller
-    adapter = find_adapter(bus)
+    adapter = find_adapter(bus, btadapters.server_adapter())
 
     if not adapter:
         logger.critical("GattManager1 interface not found")

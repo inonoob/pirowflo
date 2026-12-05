@@ -7,6 +7,7 @@ from time import sleep
 import time
 from copy import deepcopy
 
+from adapters import btadapters
 from . import smartrowreader
 
 logger = logging.getLogger(__name__)
@@ -171,8 +172,9 @@ def heartbeat(sr):
 def main(in_q, ble_out_q,ant_out_q):
     # this starts discovery, calls manager.run() and returns manager.smartrowmac
     # 
-    macaddresssmartrower = smartrowreader.connecttosmartrow()
-    manager = gatt.DeviceManager(adapter_name='hci0')
+    adapter_name = btadapters.smartrow_adapter()
+    macaddresssmartrower = smartrowreader.connecttosmartrow(adapter_name)
+    manager = gatt.DeviceManager(adapter_name=adapter_name)
     smartrow = smartrowreader.SmartRow(mac_address=macaddresssmartrower, manager=manager)
     SRtoBLEANT = DataLogger(smartrow)
 

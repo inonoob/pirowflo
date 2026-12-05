@@ -182,10 +182,14 @@ ANTUSB-m stick and a USB Bluetooth dongle.
 - The services run as root (because install.sh is started with sudo). To use supervisorctl from the console,
   run `sudo venv/bin/supervisorctl status`, or use the web interface on port 9001.
 - No screen HAT? Disable the screen service with `sudo systemctl disable screen`.
-- `services/update-bt-cfg.sh` uses `hci1` (the USB Bluetooth dongle) by default, even though the comment in the
-  script says `hci0`. Without a dongle there is no `hci1` and the update-bt-cfg service fails. In that case pass the
-  adapter as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service`
-  (for example `.../update-bt-cfg.sh hci0`) and run `sudo systemctl daemon-reload`.
+- Which radio does what: the BLE server (the rower the apps connect to) uses the Pi's built-in radio, and the
+  SmartRow connection uses the USB Bluetooth dongle. Without a dongle, the built-in radio does both. To choose
+  yourself, add for example `environment=PIROWFLO_BLE_ADAPTER="hci0",PIROWFLO_SMARTROW_ADAPTER="hci1"` to the
+  `[supervisord]` section of `services/supervisord.conf` and restart supervisord. `bluetoothctl list` shows the
+  adapters.
+- `services/update-bt-cfg.sh` sets the iOS connection parameters on the same radio as the BLE server. To use
+  another one, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (for
+  example `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.
 
 
 ### Getting Started
