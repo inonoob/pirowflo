@@ -36,12 +36,20 @@ class InvalidValueLengthException(dbus.exceptions.DBusException):
 class FailedException(dbus.exceptions.DBusException):
     _dbus_error_name = "org.bluez.Error.Failed"
 
-def find_adapter(bus):
+def find_adapter(bus, preferred=None):
     """
-    Returns the first object that the bluez service has that has a GattManager1 interface
+    Returns the object path of the adapter named preferred (e.g. 'hci0') if it has a
+    GattManager1 interface, otherwise the first object that the bluez service has that
+    has a GattManager1 interface
     """
     remote_om = dbus.Interface(bus.get_object(BLUEZ_SERVICE_NAME, "/"), DBUS_OM_IFACE)
     objects = remote_om.GetManagedObjects()
+
+    if preferred:
+        path = "/org/bluez/" + preferred
+        if GATT_MANAGER_IFACE in objects.get(path, {}):
+            return path
+        logger.warning("Adapter %s not available for the BLE server, using the first one found", preferred)
 
     for o, props in objects.items():
         if GATT_MANAGER_IFACE in props.keys():

@@ -2,7 +2,8 @@
 # This script will update the bluetooth interface for iOS compatibility
 # usage:
 # update-bt-cfg.sh [interface] [conn_min_interval] [conn_max_interval] [supervision_timeout]
-# if no arguments are provided the script will use the following defaults: hci0, 12, 12, 500
+# if no interface is given, the script uses the adapter that hosts the BLE server: the first
+# one that is not on USB (the Pi's built-in radio), or hci0. Other defaults: 12, 12, 500
 # https://stackoverflow.com/questions/55189681/unable-to-maintain-ble-connection-bluez-linux-ios/55228279?fbclid=IwAR1Icm-sRfzDsBzFJzTp2KYzhIgM6FTyW0t-WbDdHh2DpGeQ9lhEUCgxu28#55228279
 #
 print_bt_config() {
@@ -15,7 +16,16 @@ print_bt_config() {
   echo "supervision_timeout : ${supervision_timeout}"
 }
 
-device_id="${1:-hci1}"
+device_id="$1"
+if [ -z "${device_id}" ] ; then
+  for d in /sys/class/bluetooth/hci* ; do
+    case "$(readlink -f "$d")" in
+      */usb*) ;;
+      *) device_id=$(basename "$d") ; break ;;
+    esac
+  done
+fi
+device_id="${device_id:-hci0}"
 echo "device: ${device_id}"
 
 bt_dir="/sys/kernel/debug/bluetooth/${device_id}/"
