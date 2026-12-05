@@ -40,16 +40,21 @@ sudo apt-get install -y \
     python3-gi-cairo \
     gir1.2-gtk-3.0 \
     python3-pip \
-    libatlas-base-dev \
+    python3-venv \
+    python3-dev \
+    build-essential \
+    pkg-config \
     libdbus-1-dev \
     libglib2.0-dev \
     libgirepository1.0-dev \
     libcairo2-dev \
     zlib1g-dev \
-    libfreetype6-dev \
+    libfreetype-dev \
     liblcms2-dev \
     libopenjp2-7 \
-    libtiff6
+    libtiff6 \
+    rfkill \
+    net-tools
 
 echo " "
 echo "----------------------------------------------"
@@ -154,6 +159,10 @@ echo "------------------------------------------------------------"
 echo " Update bluetooth settings according to Apple specifications"
 echo "------------------------------------------------------------"
 echo " "
+# Bluetooth is soft-blocked by default on a fresh Raspberry Pi OS (trixie).
+# systemd-rfkill keeps this state across reboots.
+sudo rfkill unblock bluetooth
+
 # update bluetooth configuration and start supervisord from rc.local
 #
 cp services/update-bt-cfg.service services/update-bt-cfg.service.tmp
@@ -191,7 +200,7 @@ echo " present                                       "
 echo "-----------------------------------------------"
 echo " "
 
-sudo sed -i 's/hci0/hci2/g' /usr/bin/btuart
+[ -f /usr/bin/btuart ] && sudo sed -i 's/hci0/hci2/g' /usr/bin/btuart || echo "/usr/bin/btuart not found (no pi-bluetooth package), skipping"
 
 echo " "
 echo "----------------------------------------------"
