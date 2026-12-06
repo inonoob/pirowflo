@@ -165,6 +165,17 @@ class DataLogger(object):
         self.elapsetime = datetime.timedelta(seconds=self.secondsWR, minutes=self.minutesWR, hours=self.hoursWR)
         self.elapsetime = int(self.elapsetime.total_seconds())
         # print('sec:{0};min:{1};hr:{2}'.format(self.secondsWR,self.minutesWR,self.hoursWR))
+        # The S4 seconds, minutes and hours are separate registers, read one after the other.
+        # Around a rollover one of them can already be updated while another is not, which gave
+        # e.g. 59 -> 0 -> 60 or 119 -> 179 -> 120. Near a rollover, correct such a half-updated
+        # reading by the minute or hour that makes it follow on from the previous time again.
+        previous = self.elapsetimeprevious
+        if (previous and not 0 <= self.elapsetime - previous <= 2
+                and (self.secondsWR >= 58 or self.secondsWR <= 1)):
+            for correction in (60, -60, 3600, -3600):
+                if 0 <= self.elapsetime + correction - previous <= 2:
+                    self.elapsetime += correction
+                    break
         self.WRValues.update({'elapsedtime': self.elapsetime})
         self.elapsetimeprevious = self.elapsetime
 
