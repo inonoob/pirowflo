@@ -19,6 +19,8 @@ print_bt_config() {
 device_id="$1"
 if [ -z "${device_id}" ] ; then
   for d in /sys/class/bluetooth/hci* ; do
+    # skip active connections, which show up as e.g. hci0:64
+    case "$(basename "$d")" in *:*) continue ;; esac
     case "$(readlink -f "$d")" in
       */usb*) ;;
       *) device_id=$(basename "$d") ; break ;;

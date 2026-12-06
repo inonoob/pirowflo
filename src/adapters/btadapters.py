@@ -19,6 +19,7 @@ Override with environment variables, e.g. in supervisord.conf:
 import glob
 import logging
 import os
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,9 @@ SYSFS_BLUETOOTH = "/sys/class/bluetooth"
 
 
 def _adapters():
-    names = [os.path.basename(p) for p in glob.glob(os.path.join(SYSFS_BLUETOOTH, "hci[0-9]*"))]
+    # Active connections show up here too, as e.g. "hci0:64"; keep only the adapters.
+    names = [os.path.basename(p) for p in glob.glob(os.path.join(SYSFS_BLUETOOTH, "hci*"))]
+    names = [name for name in names if re.fullmatch(r"hci\d+", name)]
     return sorted(names, key=lambda name: int(name[3:]))
 
 
