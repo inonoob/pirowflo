@@ -125,12 +125,11 @@ class DataLogger(object):
             self.avgInstaPowercalc(self.Watts)
         if event['type'] == 'total_kcal':
             self.WRValues.update({'total_kcal': (event['value']/1000)})  # in cal now in kcal
-        if event['type'] == 'total_kcal_h':  # must calclatre it first
-            self.WRValues.update({'total_kcal': 0})
-        if event['type'] == 'total_kcal_min':  # must calclatre it first
-            self.WRValues.update({'total_kcal': 0})
         if event['type'] == 'heart_rate':
-            self.WRValues.update({'heart_rate': (event['value'])})
+            # The S4 heart rate register has bit 8 set (seen: 256 without a heart rate,
+            # 387/388 with a strap at 131/132 bpm); the heart rate is the low byte.
+            # Without masking, 256 also blocked the ANT+ strap heart rate (only used at 0).
+            self.WRValues.update({'heart_rate': event['value'] & 0xff})
         if event['type'] == 'display_sec':
             self.secondsWR = event['value']
         if event['type'] == 'display_min':
@@ -154,6 +153,9 @@ class DataLogger(object):
             self.PulseEventTime = 0
             self._InstaPowerStroke = []
             self.AvgInstaPower = 0
+            # The power average restarts after a pause; don't show the power from before
+            # the pause during the first strokes after it.
+            self.WRValues.update({'watts': 0})
             self.WRValuesStandstill()
 
     def reset_requested(self,event):
