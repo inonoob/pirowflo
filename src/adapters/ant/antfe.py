@@ -45,7 +45,7 @@ class antFE(object):
 
         elif self.EventCounter % 3 == 0 or self.EventCounter % 4 == 0:
 
-            self.AccumlatedStrokecount = self.Rollovercalc(self.StrokeCount,254)
+            self.AccumlatedStrokecount = self.Rollovercalc(self.StrokeCount,256)
             self.info = self._ant_dongle.msgPage22_RowingData(self._ant_dongle.channel_FE, self.AccumlatedStrokecount, self.Cadence, self.InstPower)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
@@ -57,9 +57,7 @@ class antFE(object):
 
 
     def Rollovercalc(self,rollovervar, limit):
-        if rollovervar <= limit:
-            Accumulatedvar = rollovervar
-        else:
-            rollovercount = int(rollovervar/ limit)
-            Accumulatedvar = rollovervar - (rollovercount * limit)
-        return Accumulatedvar
+        # ANT+ accumulated values are one byte and roll over at 256: the receiver adds up the
+        # differences modulo 256. Rolling over at 254, or sending 256 itself (clamped to 255),
+        # made a receiver count 2 strokes too many per 254 strokes.
+        return int(rollovervar) % limit

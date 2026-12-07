@@ -1,3 +1,6 @@
+import hashlib
+import logging
+import os
 from os import _exit
 from time import sleep
 
@@ -5,6 +8,27 @@ from . import antdongle as ant
 from . import antfe as fe
 
 from collections import deque
+
+logger = logging.getLogger(__name__)
+
+
+def fe_device_number():
+    """ANT+ device number of the rower (1-65535).
+
+    It used to be fixed (57591, the number FortiusANT uses), so two PiRowFlos, or a PiRowFlo
+    and a FortiusANT, could not be told apart by a watch. Derive it from this Pi's machine id
+    instead: stable across restarts, different per Pi. PIROWFLO_ANT_DEVICE_NUMBER overrides it.
+    """
+    number = os.environ.get("PIROWFLO_ANT_DEVICE_NUMBER")
+    if number:
+        return int(number)
+    try:
+        with open("/etc/machine-id") as f:
+            machine_id = f.read().strip()
+    except OSError:
+        return 57591
+    return int(hashlib.sha256(machine_id.encode()).hexdigest(), 16) % 65535 + 1
+
 
 def main(out_q, ant_in_q):
     global out_q_hr
@@ -18,9 +42,14 @@ def main(out_q, ant_in_q):
         _exit(-1)
     Antdongle.Calibrate()   # reset the dongle and defines it as node
     sleep(0.25)
+    Antdongle.DeviceNumber_FE = fe_device_number()
+    logger.info("ANT+ rower device number: %d", Antdongle.DeviceNumber_FE)
     Antdongle.Trainer_ChannelConfig() # define the channel needed for fitness equipements
     sleep(0.25)
-    Antdongle.SlaveHRM_ChannelConfig(0) #20252
+    # 0 = pair with the first heart rate strap found (it stays paired while the program runs).
+    # Set PIROWFLO_ANT_HRM_DEVICE to the strap's device number to use only that strap, e.g.
+    # in a room with more straps.
+    Antdongle.SlaveHRM_ChannelConfig(int(os.environ.get("PIROWFLO_ANT_HRM_DEVICE", "0")))
     sleep(0.25)
 
     Waterrower = fe.antFE(Antdongle) # hand over the class to antfe to give acces to the dongle
@@ -53,7 +82,7 @@ def main(out_q, ant_in_q):
         else:
             pass
 
-        sleep(0.25) # Ant+ defines to send a message every 25 ms
+        sleep(0.25) # one message every 0.25 s (4 Hz, the ANT+ FE broadcast rate)
                 
 
 def FakeRower(WRValues_test):
