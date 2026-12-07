@@ -294,6 +294,8 @@ class RowerData(Characteristic):
         self.iter = 0
 
     def Waterrower_cb(self):
+        if WaterrowerValuesRaw is None:  # no data from the rower yet
+            return self.notifying
         Waterrower_byte_values = Convert_Waterrower_raw_to_byte()
         if self.last_values != Waterrower_byte_values:
             self.last_values = Waterrower_byte_values 
@@ -393,6 +395,8 @@ class HeartRateMeasurement(Characteristic):
         self.notifying = False
 
     def Waterrower_cb(self):
+        if WaterrowerValuesRaw is None:  # no data from the rower yet
+            return self.notifying
         hr = WaterrowerValuesRaw['heart_rate'];
         if self.last_hr != hr:
             self.last_hr = hr
@@ -458,6 +462,9 @@ def sigint_handler(sig, frame):
 
 AGENT_PATH = "/com/inonoob/agent"
 
+# Latest values from the rower; None until the first values arrive. An app can subscribe
+# before that (e.g. while the S4 is still off), so the notify callbacks must not use it then.
+WaterrowerValuesRaw = None
 WaterrowerValuesRaw_polled = None
 
 def Waterrower_poll():
