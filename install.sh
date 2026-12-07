@@ -54,7 +54,9 @@ sudo apt-get install -y \
     libopenjp2-7 \
     libtiff6 \
     rfkill \
-    net-tools
+    net-tools \
+    swig \
+    liblgpio-dev
 
 echo " "
 echo "----------------------------------------------"
@@ -72,6 +74,8 @@ echo "----------------------------------------------"
 echo " "
 
 pip install --upgrade pip
+# rpi-lgpio replaces RPi.GPIO (same "RPi.GPIO" module name); remove the old one when updating
+pip uninstall -y RPi.GPIO > /dev/null 2>&1 || true
 pip install -r requirements.txt
 
 echo " "

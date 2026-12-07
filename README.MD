@@ -159,7 +159,7 @@ the script took about 10 minutes, plus the reboot at the end:
 | Step | Duration |
 |---|---|
 | apt-get update and install of the system packages | ~5 min |
-| creating the venv and pip install (PyGObject, dbus-python, spidev and RPi.GPIO are compiled) | ~4 min |
+| creating the venv and pip install (PyGObject, dbus-python, spidev and lgpio are compiled) | ~4 min |
 | udev rules, services and configuration | < 1 min |
 
 Expect longer on a slower SD card, a slower network or an older Pi. If the script runs over SSH, start it with
@@ -181,6 +181,9 @@ ANTUSB-m stick and a USB Bluetooth dongle.
   Bluetooth adapter works without it.
 - The services run as root (because install.sh is started with sudo). To use supervisorctl from the console,
   run `sudo venv/bin/supervisorctl status`, or use the web interface on port 9001.
+- The screen buttons use `rpi-lgpio` instead of `RPi.GPIO`: on kernel 6.x `RPi.GPIO` stops with
+  "Failed to add edge detection". It is a drop-in replacement (same `RPi.GPIO` module), built from
+  `liblgpio-dev`, which install.sh installs.
 - No screen HAT? Disable the screen service with `sudo systemctl disable screen`.
 - Which radio does what: the BLE server (the rower the apps connect to) uses the Pi's built-in radio, and the
   SmartRow connection uses the USB Bluetooth dongle. Without a dongle, the built-in radio does both. To choose

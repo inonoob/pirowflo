@@ -12,5 +12,7 @@ luma.oled==3.14.0
 # '--use-pep517' option. Discussion can be found at https://github.com/pypa/pip/issues/8559.
 # Revisit when pip 23.1 is released.
 spidev
-RPi.GPIO
+# rpi-lgpio provides the RPi.GPIO API on top of lgpio. RPi.GPIO itself fails with
+# "Failed to add edge detection" on current kernels (6.x), so the screen buttons did not work.
+rpi-lgpio
 requests
