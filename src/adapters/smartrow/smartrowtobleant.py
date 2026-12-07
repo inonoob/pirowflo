@@ -196,13 +196,23 @@ def main(in_q, ble_out_q,ant_out_q):
     sleep(1)
     SRtoBLEANT.Initial_reset = True # this should help to check if the first reset has been performed
 
+    ext_hr_time = None
     while True:
-        if not in_q.empty():
-            ResetRequest_ble = in_q.get()
-            print(ResetRequest_ble)
-            reset(smartrow)
-        else:
-            pass
+        while not in_q.empty():  # drain: heart rate keeps coming in while we wait for the SmartRow
+            # The queue carries reset requests from the BLE thread ("reset_ble") and heart
+            # rate from an ANT+ strap ("hr <bpm>", from the ANT thread). Only the first is a
+            # reset; treating every message as one reset the SmartRow with each heartbeat.
+            message = in_q.get()
+            parts = message.split()
+            if parts and parts[0] == "hr":
+                SRtoBLEANT.WRValues.update({'heart_rate': int(parts[1])})
+                ext_hr_time = time.time()
+            else:
+                print(message)
+                reset(smartrow)
+        if ext_hr_time is not None and time.time() - ext_hr_time > 30:  # don't report stale values
+            SRtoBLEANT.WRValues.update({'heart_rate': 0})
+            ext_hr_time = None
         ble_out_q.append(SRtoBLEANT.WRValues)
         ant_out_q.append(SRtoBLEANT.WRValues)
         sleep(0.1)
