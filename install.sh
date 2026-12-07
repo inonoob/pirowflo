@@ -141,7 +141,13 @@ echo " Change bluetooth name of the pi to PiRowFlo"
 echo "-----------------------------------------------"
 echo " "
 
-echo "PRETTY_HOSTNAME=PiRowFlo" | sudo tee -a /etc/machine-info > /dev/null
+# Set the name instead of appending it, so running install.sh again (e.g. from the updater)
+# does not add a line each time.
+if grep -q "^PRETTY_HOSTNAME=" /etc/machine-info 2>/dev/null; then
+  sudo sed -i 's/^PRETTY_HOSTNAME=.*/PRETTY_HOSTNAME=PiRowFlo/' /etc/machine-info
+else
+  echo "PRETTY_HOSTNAME=PiRowFlo" | sudo tee -a /etc/machine-info > /dev/null
+fi
 #echo "PRETTY_HOSTNAME=S4 Comms PI" | sudo tee -a /etc/machine-info > /dev/null
 
 

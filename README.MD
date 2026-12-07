@@ -267,9 +267,17 @@ For example if the Waterrower should send data over Bluetooth and ANT
 
     venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a 
 
-## Manual update 
+## Update 
 
-The PiRowFlo autoupdate function is not yet implemented. Therefore, we recommend to perform the update as follows: 
+The program `update_PiRowFlo` in the web interface updates the installation from the git
+repository it was cloned from (`git pull --ff-only` on the current branch), then runs
+`install.sh` again, which reboots the Pi. It deletes nothing: if the installation is not a git
+clone, has local changes or cannot be fast-forwarded, it stops and leaves everything as it is.
+Its output is in the log of `update_PiRowFlo` in the web interface.
+
+### Manual update 
+
+To update by hand: 
 
     git pull https://github.com/inonoob/pirowflo.git 
 
