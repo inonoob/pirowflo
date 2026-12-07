@@ -13,7 +13,6 @@ import dbus.exceptions
 import dbus.mainloop.glib
 import dbus.service
 import struct
-import time
 
 from .ble import (
     Advertisement,
@@ -106,9 +105,11 @@ def Convert_Waterrower_raw_to_byte():
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['watts'] & 0xff00) >> 8))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal'] & 0xff)))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal'] & 0xff00) >> 8))
-    WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal_hour'] & 0xff)))
-    WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal_hour'] & 0xff00) >> 8))
-    WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal_min'] & 0xff)))
+    # Energy per hour and per minute are not calculated by PiRowFlo. FTMS (4.8.1.12, 4.8.1.13)
+    # requires 'Data Not Available' then: 0xFFFF and 0xFF, not 0.
+    WRBytearray.append(struct.pack("B", 0xff))
+    WRBytearray.append(struct.pack("B", 0xff))
+    WRBytearray.append(struct.pack("B", 0xff))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['heart_rate'] & 0xff)))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['elapsedtime'] & 0xff)))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['elapsedtime'] & 0xff00) >> 8))
@@ -286,11 +287,9 @@ class FitnessMachineFeature(Characteristic):
 
 class RowerData(Characteristic):
     ROWING_UUID = '2ad1'
-    # Send at least once a second, also when nothing changes (e.g. during a pause):
-    # some apps treat a rower that stays silent as disconnected.
-    RESEND_INTERVAL = 1.0
-    last_values = {}
-    last_sent = 0.0
+    # FTMS 4.8.1: notify at a regular interval, typically once per second. Also when nothing
+    # changes (e.g. during a pause): some apps treat a rower that stays silent as disconnected.
+    INTERVAL_MS = 1000
 
     def __init__(self, bus, index, service):
         Characteristic.__init__(
@@ -305,20 +304,8 @@ class RowerData(Characteristic):
         if WaterrowerValuesRaw is None:  # no data from the rower yet
             return self.notifying
         Waterrower_byte_values = Convert_Waterrower_raw_to_byte()
-        now = time.monotonic()
-        if self.last_values != Waterrower_byte_values or now - self.last_sent >= self.RESEND_INTERVAL:
-            self.last_values = Waterrower_byte_values
-            self.last_sent = now
-            value = [dbus.Byte(0x2C), dbus.Byte(0x0B),
-                dbus.Byte(Waterrower_byte_values[0]), dbus.Byte(Waterrower_byte_values[1]), dbus.Byte(Waterrower_byte_values[2]),
-                dbus.Byte(Waterrower_byte_values[3]), dbus.Byte(Waterrower_byte_values[4]), dbus.Byte(Waterrower_byte_values[5]),
-                dbus.Byte(Waterrower_byte_values[6]), dbus.Byte(Waterrower_byte_values[7]),
-                dbus.Byte(Waterrower_byte_values[8]), dbus.Byte(Waterrower_byte_values[9]),
-                dbus.Byte(Waterrower_byte_values[10]), dbus.Byte(Waterrower_byte_values[11]),dbus.Byte(Waterrower_byte_values[12]),dbus.Byte(Waterrower_byte_values[13]),dbus.Byte(Waterrower_byte_values[14]),
-                dbus.Byte(Waterrower_byte_values[15]),
-                dbus.Byte(Waterrower_byte_values[16]), dbus.Byte(Waterrower_byte_values[17]),
-                ]
-            self.PropertiesChanged(GATT_CHRC_IFACE, { 'Value': value }, [])
+        value = [dbus.Byte(b) for b in (0x2C, 0x0B)] + [dbus.Byte(b) for b in Waterrower_byte_values]
+        self.PropertiesChanged(GATT_CHRC_IFACE, { 'Value': value }, [])
         return self.notifying
 
     def _update_Waterrower_cb_value(self):
@@ -327,7 +314,7 @@ class RowerData(Characteristic):
         if not self.notifying:
             return
 
-        GLib.timeout_add(200, self.Waterrower_cb)
+        GLib.timeout_add(self.INTERVAL_MS, self.Waterrower_cb)
 
     def StartNotify(self):
         if self.notifying:
