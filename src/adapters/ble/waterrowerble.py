@@ -285,52 +285,52 @@ class FitnessMachineFeature(Characteristic):
         print('Fitness Machine Feature: ' + repr(self.value))
         return self.value
 
-class RowerData(Characteristic):
+class PeriodicNotifyCharacteristic(Characteristic):
+    """A characteristic that is notified every INTERVAL_MS while a client is subscribed.
+
+    It keeps one GLib timer. Before, unsubscribing and subscribing again before the timer
+    fired started a second timer next to the first, doubling the notification rate each time.
+    """
+    INTERVAL_MS = 1000
+
+    def __init__(self, bus, index, uuid, service):
+        Characteristic.__init__(self, bus, index, uuid, ['notify'], service)
+        self.notifying = False
+        self._timer = None
+
+    def notify_value(self):
+        """The value to notify, as a list of ints."""
+        raise NotImplementedError
+
+    def _tick(self):
+        if not self.notifying:
+            self._timer = None
+            return False
+        if WaterrowerValuesRaw is not None:  # no data from the rower yet
+            value = [dbus.Byte(b) for b in self.notify_value()]
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': value}, [])
+        return True
+
+    def StartNotify(self):
+        self.notifying = True
+        if self._timer is None:
+            self._timer = GLib.timeout_add(self.INTERVAL_MS, self._tick)
+
+    def StopNotify(self):
+        self.notifying = False
+
+
+class RowerData(PeriodicNotifyCharacteristic):
     ROWING_UUID = '2ad1'
     # FTMS 4.8.1: notify at a regular interval, typically once per second. Also when nothing
     # changes (e.g. during a pause): some apps treat a rower that stays silent as disconnected.
     INTERVAL_MS = 1000
 
     def __init__(self, bus, index, service):
-        Characteristic.__init__(
-            self, bus, index,
-            self.ROWING_UUID,
-            ['notify'],
-            service)
-        self.notifying = False
-        self.iter = 0
+        PeriodicNotifyCharacteristic.__init__(self, bus, index, self.ROWING_UUID, service)
 
-    def Waterrower_cb(self):
-        if WaterrowerValuesRaw is None:  # no data from the rower yet
-            return self.notifying
-        Waterrower_byte_values = Convert_Waterrower_raw_to_byte()
-        value = [dbus.Byte(b) for b in (0x2C, 0x0B)] + [dbus.Byte(b) for b in Waterrower_byte_values]
-        self.PropertiesChanged(GATT_CHRC_IFACE, { 'Value': value }, [])
-        return self.notifying
-
-    def _update_Waterrower_cb_value(self):
-        print('Update Waterrower Rower Data')
-
-        if not self.notifying:
-            return
-
-        GLib.timeout_add(self.INTERVAL_MS, self.Waterrower_cb)
-
-    def StartNotify(self):
-        if self.notifying:
-            print('Already notifying, nothing to do')
-            return
-
-        self.notifying = True
-        self._update_Waterrower_cb_value()
-
-    def StopNotify(self):
-        if not self.notifying:
-            print('Not notifying, nothing to do')
-            return
-
-        self.notifying = False
-        self._update_Waterrower_cb_value()
+    def notify_value(self):
+        return [0x2C, 0x0B] + [b[0] for b in Convert_Waterrower_raw_to_byte()]
 
 
 ###### todo: function needed to get all the date from waterrower
@@ -443,53 +443,17 @@ class HeartRate(Service):
         Service.__init__(self, bus, index, self.HEART_RATE, True)
         self.add_characteristic(HeartRateMeasurement(bus, 0, self))
 
-class HeartRateMeasurement(Characteristic):
+class HeartRateMeasurement(PeriodicNotifyCharacteristic):
     HEART_RATE_MEASUREMENT = '2a37'
-    last_hr = 0
+    # Notified every second like a heart rate monitor does, not only when the value changes:
+    # an app that subscribed later got nothing until the heart rate changed.
+    INTERVAL_MS = 1000
 
     def __init__(self, bus, index, service):
-        Characteristic.__init__(
-            self, bus, index,
-            self.HEART_RATE_MEASUREMENT,
-            ['notify'],
-            service)
-        self.notifying = False
+        PeriodicNotifyCharacteristic.__init__(self, bus, index, self.HEART_RATE_MEASUREMENT, service)
 
-    def Waterrower_cb(self):
-        if WaterrowerValuesRaw is None:  # no data from the rower yet
-            return self.notifying
-        hr = WaterrowerValuesRaw['heart_rate'];
-        if self.last_hr != hr:
-            self.last_hr = hr
-            print("new ble hr: %d" % self.last_hr)
-            value = [dbus.Byte(0),dbus.Byte(self.last_hr & 0xff)]
-
-            self.PropertiesChanged(GATT_CHRC_IFACE, { 'Value': value }, [])
-        return self.notifying
-
-    def _update_Waterrower_cb_value(self):
-        print('Update Waterrower HR Data')
-
-        if not self.notifying:
-            return
-
-        GLib.timeout_add(1000, self.Waterrower_cb)
-
-    def StartNotify(self):
-        if self.notifying:
-            print('Already notifying, nothing to do')
-            return
-
-        print('Start HR Notify')
-        self.notifying = True
-        self._update_Waterrower_cb_value()
-        
-    def StopNotify(self):
-        if not self.notifying:
-            print('Not notifying, nothing to do')
-            return
-
-        self.notifying = False
+    def notify_value(self):
+        return [0x00, WaterrowerValuesRaw['heart_rate'] & 0xff]  # flags: UINT8 heart rate
 
 
 class FTMPAdvertisement(Advertisement):
