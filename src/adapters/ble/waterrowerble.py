@@ -13,6 +13,7 @@ import dbus.exceptions
 import dbus.mainloop.glib
 import dbus.service
 import struct
+import time
 
 from .ble import (
     Advertisement,
@@ -246,7 +247,10 @@ class FTMservice(Service):
         Service.__init__(self, bus, index, self.FITNESS_MACHINE_UUID, True)
         self.add_characteristic(FitnessMachineFeature(bus,0,self))
         self.add_characteristic(RowerData(bus, 1, self))
-        self.add_characteristic(FitnessMachineControlPoint(bus, 2, self))
+        status = FitnessMachineStatus(bus, 3, self)
+        self.add_characteristic(FitnessMachineControlPoint(bus, 2, self, status))
+        self.add_characteristic(status)
+        self.add_characteristic(TrainingStatus(bus, 4, self))
 
 
 class FitnessMachineFeature(Characteristic):
@@ -282,7 +286,11 @@ class FitnessMachineFeature(Characteristic):
 
 class RowerData(Characteristic):
     ROWING_UUID = '2ad1'
+    # Send at least once a second, also when nothing changes (e.g. during a pause):
+    # some apps treat a rower that stays silent as disconnected.
+    RESEND_INTERVAL = 1.0
     last_values = {}
+    last_sent = 0.0
 
     def __init__(self, bus, index, service):
         Characteristic.__init__(
@@ -297,8 +305,10 @@ class RowerData(Characteristic):
         if WaterrowerValuesRaw is None:  # no data from the rower yet
             return self.notifying
         Waterrower_byte_values = Convert_Waterrower_raw_to_byte()
-        if self.last_values != Waterrower_byte_values:
-            self.last_values = Waterrower_byte_values 
+        now = time.monotonic()
+        if self.last_values != Waterrower_byte_values or now - self.last_sent >= self.RESEND_INTERVAL:
+            self.last_values = Waterrower_byte_values
+            self.last_sent = now
             value = [dbus.Byte(0x2C), dbus.Byte(0x0B),
                 dbus.Byte(Waterrower_byte_values[0]), dbus.Byte(Waterrower_byte_values[1]), dbus.Byte(Waterrower_byte_values[2]),
                 dbus.Byte(Waterrower_byte_values[3]), dbus.Byte(Waterrower_byte_values[4]), dbus.Byte(Waterrower_byte_values[5]),
@@ -344,36 +354,100 @@ class RowerData(Characteristic):
 class FitnessMachineControlPoint(Characteristic):
     FITNESS_MACHINE_CONTROL_POINT_UUID = '2ad9'
 
-    def __init__(self, bus, index, service):
+    # Op codes and result codes from the FTMS specification
+    REQUEST_CONTROL = 0x00
+    RESET = 0x01
+    START_OR_RESUME = 0x07
+    STOP_OR_PAUSE = 0x08
+    RESPONSE_CODE = 0x80
+    SUCCESS = 0x01
+    OP_CODE_NOT_SUPPORTED = 0x02
+
+    def __init__(self, bus, index, service, status):
         Characteristic.__init__(
             self, bus, index,
             self.FITNESS_MACHINE_CONTROL_POINT_UUID,
             ['indicate', 'write'],
             service)
-        self.out_q = None
+        self.status = status
+        self.notifying = False
 
-    def fmcp_cb(self, byte):
-        print('fmcp_cb activate')
-        print(byte)
-        if byte == 0:
-            value = [dbus.Byte(128), dbus.Byte(0), dbus.Byte(1)]
-        elif byte == 1:
-            value = [dbus.Byte(128), dbus.Byte(1), dbus.Byte(1)]
-            request_reset_ble()
-        #print(value)
-        self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': value}, [])
+    # Apps enable indications on the control point before they write to it (the response
+    # comes back as an indication). Accept that instead of answering with an error.
+    def StartNotify(self):
+        self.notifying = True
+
+    def StopNotify(self):
+        self.notifying = False
 
     def WriteValue(self, value, options):
         self.value = value
-        print(value)
-        byte = self.value[0]
-        print('Fitness machine control point: ' + repr(self.value))
-        if byte == 0:
-            print('Request control')
-            self.fmcp_cb(byte)
-        elif byte == 1:
-            print('Reset')
-            self.fmcp_cb(byte)
+        logger.info('Fitness machine control point: %s', bytes(value).hex())
+        if len(value) == 0:
+            return
+        op_code = int(value[0])
+        # Start and stop are acknowledged but not acted on: the rower itself decides
+        # when a session runs. Reset really resets the S4 or the SmartRow.
+        if op_code in (self.REQUEST_CONTROL, self.RESET, self.START_OR_RESUME, self.STOP_OR_PAUSE):
+            result = self.SUCCESS
+        else:
+            result = self.OP_CODE_NOT_SUPPORTED
+        if op_code == self.RESET:
+            request_reset_ble()
+        response = [dbus.Byte(self.RESPONSE_CODE), dbus.Byte(op_code), dbus.Byte(result)]
+        self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': response}, [])
+        if result != self.SUCCESS:
+            return
+        if op_code == self.RESET:
+            self.status.send([0x01])  # Reset
+        elif op_code == self.START_OR_RESUME:
+            self.status.send([0x04])  # Started or Resumed by the User
+        elif op_code == self.STOP_OR_PAUSE:
+            self.status.send([0x02, int(value[1]) if len(value) > 1 else 0x01])  # Stopped or Paused by the User
+
+
+class FitnessMachineStatus(Characteristic):
+    FITNESS_MACHINE_STATUS_UUID = '2ada'
+
+    def __init__(self, bus, index, service):
+        Characteristic.__init__(
+            self, bus, index,
+            self.FITNESS_MACHINE_STATUS_UUID,
+            ['notify'],
+            service)
+        self.notifying = False
+
+    def StartNotify(self):
+        self.notifying = True
+
+    def StopNotify(self):
+        self.notifying = False
+
+    def send(self, value):
+        if self.notifying:
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': [dbus.Byte(b) for b in value]}, [])
+
+
+class TrainingStatus(Characteristic):
+    TRAINING_STATUS_UUID = '2ad3'
+
+    def __init__(self, bus, index, service):
+        Characteristic.__init__(
+            self, bus, index,
+            self.TRAINING_STATUS_UUID,
+            ['read', 'notify'],
+            service)
+        self.notifying = False
+        self.value = [dbus.Byte(0x00), dbus.Byte(0x01)]  # no status string; Idle
+
+    def ReadValue(self, options):
+        return self.value
+
+    def StartNotify(self):
+        self.notifying = True
+
+    def StopNotify(self):
+        self.notifying = False
 
 class HeartRate(Service):
     HEART_RATE = '180D'
@@ -437,13 +511,17 @@ class FTMPAdvertisement(Advertisement):
         self.add_manufacturer_data(
             0xFFFF, [0x77, 0x72],
         )
-        self.add_service_uuid(DeviceInformation.DEVICE_INFORMATION_UUID)
+        # A legacy advertisement holds 31 bytes. To make room for the FTMS service data, only
+        # the FTMS UUID is advertised and the TX power is left out; Device Information and
+        # Heart Rate are still there once an app connects.
         self.add_service_uuid(FTMservice.FITNESS_MACHINE_UUID)
-        self.add_service_uuid(HeartRate.HEART_RATE)
+        # FTMS service data: flags 0x01 = fitness machine available,
+        # fitness machine type 0x0010 = rower (little endian). Some apps only treat a
+        # device as a fitness machine when this is present.
+        self.add_service_data(FTMservice.FITNESS_MACHINE_UUID, [0x01, 0x10, 0x00])
 
         #self.add_local_name("S4 Comms PI")
         self.add_local_name("PiRowFlo")
-        self.include_tx_power = True
 
 
 def register_ad_cb():
