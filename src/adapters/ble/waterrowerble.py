@@ -459,13 +459,14 @@ class HeartRateMeasurement(PeriodicNotifyCharacteristic):
 class FTMPAdvertisement(Advertisement):
     def __init__(self, bus, index):
         Advertisement.__init__(self, bus, index, "peripheral")
-        self.add_manufacturer_data(
-            0xFFFF, [0x77, 0x72],
-        )
-        # A legacy advertisement holds 31 bytes. To make room for the FTMS service data, only
-        # the FTMS UUID is advertised and the TX power is left out; Device Information and
-        # Heart Rate are still there once an app connects.
+        # A legacy advertisement holds 31 bytes: flags (3), the two service UUIDs (6), the
+        # FTMS service data (7) and the name (10) make 26. The manufacturer data (0xFFFF is
+        # the test company ID, it meant nothing), the Device Information UUID and the TX power
+        # are left out to make room; Device Information is still there once an app connects.
+        # The Heart Rate UUID stays: apps that look for a heart rate monitor (WaterRower
+        # Connect) only list devices that advertise it.
         self.add_service_uuid(FTMservice.FITNESS_MACHINE_UUID)
+        self.add_service_uuid(HeartRate.HEART_RATE)
         # FTMS service data: flags 0x01 = fitness machine available,
         # fitness machine type 0x0010 = rower (little endian). Some apps only treat a
         # device as a fitness machine when this is present.
