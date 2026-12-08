@@ -208,7 +208,10 @@ class DataLogger(object):
         self.WRValues_standstill = deepcopy(self.WRValues)
         self.WRValues_standstill.update({'stroke_rate': 0})
         self.WRValues_standstill.update({'instantaneous pace': 0})
-        self.WRValues_standstill.update({'heart_rate': 0})
+        # The heart rate is not a rowing value: the S4 keeps measuring it at a standstill, so
+        # keep sending it. Setting it to 0 here switched to the ANT+ heart rate at every
+        # standstill (a jump, as the S4 lags behind the strap) and lost the heart rate without
+        # an ANT+ dongle. The ANT+ heart rate is still used when the S4 has none (0).
         self.WRValues_standstill.update({'speed': 0})
         self.WRValues_standstill.update({'watts': 0})
 
@@ -231,6 +234,8 @@ class DataLogger(object):
     def get_WRValues(self):                
         if self.rowerreset:
             values = deepcopy(self.WRValues_rst)
+            # The S4 measures the heart rate before the first stroke too.
+            values['heart_rate'] = self.WRValues['heart_rate']
         elif self.PaddleTurning:
             values = deepcopy(self.WRValues)
         else:
