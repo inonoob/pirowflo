@@ -153,6 +153,14 @@ you hadn't have your Ant+ dongle. Just re-run the script and it will install the
 
     sudo ./install.sh 
 
+With the OLED screen HAT (display, 3 buttons and a joystick), add `--screen`:
+
+    sudo ./install.sh --screen
+
+Without it the screen service is not installed: it would otherwise watch the GPIO pins of the
+buttons, and one of them (GPIO 16) reboots the Pi. Later runs of install.sh, including the update
+from the web interface, keep the screen as it is; `--no-screen` switches it off again.
+
 How long it takes: on a Raspberry Pi 3 Model B with a fresh Raspberry Pi OS Lite 64-bit (trixie) on wifi,
 the script took about 10 minutes, plus the reboot at the end:
 
@@ -184,7 +192,7 @@ ANTUSB-m stick and a USB Bluetooth dongle.
 - The screen buttons use `rpi-lgpio` instead of `RPi.GPIO`: on kernel 6.x `RPi.GPIO` stops with
   "Failed to add edge detection". It is a drop-in replacement (same `RPi.GPIO` module), built from
   `liblgpio-dev`, which install.sh installs.
-- No screen HAT? Disable the screen service with `sudo systemctl disable screen`.
+- The screen service is only enabled with `install.sh --screen` (see Installation).
 - Which radio does what: the BLE server (the rower the apps connect to) uses the Pi's built-in radio, and the
   SmartRow connection uses the USB Bluetooth dongle. Without a dongle, the built-in radio does both. To choose
   yourself, add for example `environment=PIROWFLO_BLE_ADAPTER="hci0",PIROWFLO_SMARTROW_ADAPTER="hci1"` to the
@@ -205,7 +213,7 @@ http://"raspberry-pi-IP":9001
 
 or 
 
-Use the Screen to start PiRowFlo
+Use the Screen to start PiRowFlo (installed with `sudo ./install.sh --screen`)
 
 <img src="docs/Screen/IMG_20210221_235228.jpg" width=60% height=60%>
 

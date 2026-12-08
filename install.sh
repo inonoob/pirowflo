@@ -21,6 +21,26 @@ echo " "
 
 set -e  # Exit the script if any command fails
 
+# Optional OLED screen HAT (SH1106 display, 3 buttons and a joystick):
+#   --screen     install and enable the screen service
+#   --no-screen  disable it
+# Without either, a new installation leaves the screen off and an update keeps it as it was.
+screen_mode=keep
+for arg in "$@"; do
+    case "$arg" in
+        --screen) screen_mode=on ;;
+        --no-screen) screen_mode=off ;;
+        *) echo "Unknown option: $arg (use --screen or --no-screen)"; exit 1 ;;
+    esac
+done
+if [ "$screen_mode" = keep ]; then
+    if systemctl is-enabled --quiet screen 2>/dev/null; then
+        screen_mode=on
+    else
+        screen_mode=off
+    fi
+fi
+
 echo " "
 echo "-------------------------------------------------------------"
 echo "updates the list of latest updates available for the packages"
@@ -183,6 +203,7 @@ echo " setup screen setting to start up at boot                   "
 echo "------------------------------------------------------------"
 echo " "
 
+if [ "$screen_mode" = on ]; then
 sudo sed -i 's/#dtparam=spi=on/dtparam=spi=on/g' /boot/firmware/config.txt
 cp src/adapters/screen/settings.ini.orig src/adapters/screen/settings.ini
 sudo sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' src/adapters/screen/settings.ini
@@ -195,6 +216,12 @@ sudo mv services/screen.service.tmp /etc/systemd/system/screen.service
 sudo chown root:root /etc/systemd/system/screen.service
 sudo chmod 655 /etc/systemd/system/screen.service
 sudo systemctl enable screen
+else
+    echo "No screen HAT: screen service not enabled (install.sh --screen enables it)"
+    if [ -f /etc/systemd/system/screen.service ]; then
+        sudo systemctl disable screen
+    fi
+fi
 
 echo " "
 echo "-----------------------------------------------"
