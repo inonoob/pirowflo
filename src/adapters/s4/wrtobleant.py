@@ -25,6 +25,12 @@ Depeding on thoses cases send to the bluetooth module only the value dict with t
 
 IGNORE_LIST = ['graph', 'tank_volume', 'display_sec_dec']
 POWER_AVG_STROKES = 4
+# No paddle pulse for this long means the rower stands still. It was 300 ms, which a slow
+# recovery already exceeds: the power average was cleared every stroke and stayed 0.
+STANDSTILL_MS = 2000
+# No new stroke for this long is a standstill too, also while the paddle wheel still coasts
+# (6 s is 10 strokes per minute).
+NO_STROKE_MS = 6000
 ext_hr = 0
 ext_hr_time = -1
 
@@ -47,6 +53,8 @@ class DataLogger(object):
         self.InstantaneousPace = None
         self.DeltaPulse = None
         self.PaddleTurning = None
+        self.Standstill = None
+        self.StrokeStartTime = None
         self.rowerreset = None
         self.WRValues_rst = None
         self.WRValues = None
@@ -73,6 +81,8 @@ class DataLogger(object):
         self.InstantaneousPace = 0
         self.DeltaPulse = 0
         self.PaddleTurning = False
+        self.Standstill = True
+        self.StrokeStartTime = 0
         self.rowerreset = True
         self.WRValues_rst = {
                 'stroke_rate': 0,
@@ -140,22 +150,35 @@ class DataLogger(object):
 
 
     def pulse(self,event):
+        # Called for every S4 event, so it also notices when the pulses stop.
         self.Lastcheckforpulse = int(round(time.time() * 1000))
         if event['type'] == 'pulse':
             self.PulseEventTime = event['at']
             self.rowerreset = False
+        elif event['type'] == 'stroke_start':
+            # Only a new stroke ends a standstill. The paddle wheel keeps turning for a while
+            # after the last stroke; its pulses alone used to switch back to the S4 values,
+            # which still hold the stroke rate and pace from before the stop, so apps kept
+            # showing those.
+            self.PulseEventTime = event['at']
+            self.StrokeStartTime = event['at']
+            if self.Standstill:
+                self.Standstill = False
+                logger.info("rowing")
         self.DeltaPulse = self.Lastcheckforpulse - self.PulseEventTime
-        if self.DeltaPulse <= 300:
-            self.PaddleTurning = True
-        else:
-            self.PaddleTurning = False
+        no_stroke = self.Lastcheckforpulse - self.StrokeStartTime > NO_STROKE_MS
+        if (self.DeltaPulse > STANDSTILL_MS or no_stroke) and not self.Standstill:
+            self.Standstill = True
+            logger.info("standstill")
             self._StrokeStart = False
-            self.PulseEventTime = 0
             self._InstaPowerStroke = []
+            self.maxpowerStroke = 0
             self.AvgInstaPower = 0
             # The power average restarts after a pause; don't show the power from before
             # the pause during the first strokes after it.
             self.WRValues.update({'watts': 0})
+        self.PaddleTurning = not self.Standstill
+        if self.Standstill:
             self.WRValuesStandstill()
 
     def reset_requested(self,event):
@@ -198,7 +221,9 @@ class DataLogger(object):
                 self.maxpowerStroke = 0
             while len(self._InstaPowerStroke) > POWER_AVG_STROKES:
                 self._InstaPowerStroke.pop(0)
-            if len(self._InstaPowerStroke) == POWER_AVG_STROKES:
+            # Average over the strokes so far (up to POWER_AVG_STROKES), so the power shows
+            # from the first stroke on instead of after the fourth.
+            if self._InstaPowerStroke:
                 self.AvgInstaPower = int(sum(self._InstaPowerStroke) / len(self._InstaPowerStroke))
                 self.WRValues.update({'watts': self.AvgInstaPower})
 
