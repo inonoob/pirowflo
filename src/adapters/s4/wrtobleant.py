@@ -270,10 +270,12 @@ def main(in_q, ble_out_q,ant_out_q):
                 S4.reset_request()
             elif cmd == "hr":
                 new_hr = int(parts[1])
+                # Refresh the time on every message, not only on a change: a steady
+                # heart rate otherwise counted as stale after 30 s and was sent as 0.
+                ext_hr_time = time.time()
                 if new_hr != ext_hr:
                     ext_hr = new_hr
-                    ext_hr_time = time.time()
-                    print("ext_hr", ext_hr) 
+                    print("ext_hr", ext_hr)
         else:
             pass
         WRtoBLEANT.SendToBLE()
