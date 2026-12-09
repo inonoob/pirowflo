@@ -32,6 +32,7 @@ from adapters.ble import waterrowerble
 from adapters.s4 import wrtobleant
 from adapters.ant import waterrowerant
 from adapters.smartrow import smartrowtobleant
+from adapters.ftms import ftmstobleant
 import pathlib
 import signal
 import sys
@@ -74,6 +75,10 @@ def main(args=None):
         logger.info("Smartrow Interface started")
         smartrowtobleant.main(in_q, ble_out_q, ant_out_q)
 
+    def FTMSRower(in_q, ble_out_q, ant_out_q):
+        logger.info("FTMS rower interface started")
+        ftmstobleant.main(in_q, ble_out_q, ant_out_q)
+
     def ANTService(in_q, ant_in_q):
         logger.info("Start Ant and start broadcast data")
         waterrowerant.main(in_q, ant_in_q)
@@ -101,6 +106,13 @@ def main(args=None):
         threads.append(t)
     else:
         logger.info("sr not selected")
+
+    if args.interface == "ftms":
+        logger.info("interface FTMS rower (Bluetooth) will be used for data input")
+        t = threading.Thread(target=FTMSRower, args=(q, ble_q, ant_q))
+        t.daemon = True
+        t.start()
+        threads.append(t)
 
     if args.blue == True:
         t = threading.Thread(target=BleService, args=(q, ble_q))
@@ -133,7 +145,7 @@ def main(args=None):
 if __name__ == '__main__':
     try:
         parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter, )
-        parser.add_argument("-i", "--interface", choices=["s4","sr"], default="s4", help="choose  Waterrower interface S4 monitor: s4 or Smartrow: sr")
+        parser.add_argument("-i", "--interface", choices=["s4","sr","ftms"], default="s4", help="choose  Waterrower interface S4 monitor: s4, Smartrow: sr or an FTMS rower over Bluetooth: ftms")
         parser.add_argument("-b", "--blue", action='store_true', default=False,help="Broadcast Waterrower data over bluetooth low energy")
         parser.add_argument("-a", "--antfe", action='store_true', default=False,help="Broadcast Waterrower data over Ant+")
         args = parser.parse_args()

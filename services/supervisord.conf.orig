@@ -57,6 +57,21 @@ user=#USER#
 command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i sr -a
 autostart=false
 
+[program:pirowflo_FTMS_Rower_Bluetooth_AntPlus]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i ftms -b -a
+autostart=false
+
+[program:pirowflo_FTMS_Rower_Bluetooth_only]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i ftms -b
+autostart=false
+
+[program:pirowflo_FTMS_Rower_AntPlus_only]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i ftms -a
+autostart=false
+
 [program:shutdown_Raspberry_pi]
 user=root
 command=poweroff

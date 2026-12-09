@@ -1,19 +1,21 @@
 """Choose which Bluetooth adapter does which job.
 
 PiRowFlo can use two radios: one hosts the BLE server (FTMS rower) that the
-apps connect to, the other connects to the SmartRow pulley as a client.
+apps connect to, the other connects to the SmartRow pulley or an FTMS rower
+as a client.
 Giving each job its own radio is what the README asks for on a Pi with
 built-in Bluetooth plus a USB dongle.
 
 Defaults:
 - BLE server: the first adapter that is not on USB (the Pi's built-in
   radio); without one, the first adapter.
-- SmartRow client: the first USB adapter that is not the BLE server; then
+- SmartRow or FTMS rower client: the first USB adapter that is not the BLE server; then
   any other adapter; with only one radio, that radio (the old behaviour).
 
 Override with environment variables, e.g. in supervisord.conf:
     PIROWFLO_BLE_ADAPTER=hci0
     PIROWFLO_SMARTROW_ADAPTER=hci1
+    PIROWFLO_FTMS_ADAPTER=hci1
 """
 
 import glob
@@ -48,13 +50,22 @@ def server_adapter():
     return name
 
 
-def smartrow_adapter():
-    """Adapter name (e.g. 'hci1') for the connection to the SmartRow pulley."""
-    name = os.environ.get("PIROWFLO_SMARTROW_ADAPTER")
+def _client_adapter(variable, label):
+    name = os.environ.get(variable)
     if not name:
         server = server_adapter()
         others = [n for n in _adapters() if n != server]
         usb = [n for n in others if _is_usb(n)]
         name = (usb or others or [server])[0]
-    logger.info("SmartRow client adapter: %s", name)
+    logger.info("%s client adapter: %s", label, name)
     return name
+
+
+def smartrow_adapter():
+    """Adapter name (e.g. 'hci1') for the connection to the SmartRow pulley."""
+    return _client_adapter("PIROWFLO_SMARTROW_ADAPTER", "SmartRow")
+
+
+def ftms_adapter():
+    """Adapter name (e.g. 'hci1') for the connection to an FTMS rower."""
+    return _client_adapter("PIROWFLO_FTMS_ADAPTER", "FTMS rower")
