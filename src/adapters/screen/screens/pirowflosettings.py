@@ -3,56 +3,41 @@ from luma.core.render import canvas
 from globalParameters import globalParameters
 
 pirowflosettingid = 1
-maxcounter = 3
 mincounter = 0
-# Main menu (screenid: 1)
+# Rows of this screen (128 x 64 pixels): the three inputs (only one can be on), a line, then
+# the two broadcasts. The rows are 10 pixels apart; the "Broadcasts" heading became a line to
+# make room for the FTMS rower.
+ROWS = [  # (y, label)
+    (9, "Use SmartRow"),
+    (19, "Use S4 Monitor"),
+    (29, "Use FTMS rower"),
+    (43, "Use Bluetooth LE"),
+    (53, "Use Ant+"),
+]
+LINE_Y = 40
+maxcounter = len(ROWS) - 1
+
+
+def row_states():
+    return [globalParameters.SmartRowOn, globalParameters.S4MonitorOn, globalParameters.FTMSOn,
+            globalParameters.BluetoothOn, globalParameters.AntplusOn]
+
+
+# PiRowFlo settings (screenid: 1)
 def draw(device):
-    #faicons = ImageFont.truetype(globalParameters.font_icons, size=18)
     font = ImageFont.truetype(globalParameters.font_text, size=10)
     fontawesome = ImageFont.truetype(globalParameters.font_icons, size=10)
     counter = globalParameters.counter
     if counter != globalParameters.oldcounter and counter <= maxcounter and counter >= mincounter:
         globalParameters.oldcounter = counter
         with canvas(device) as draw:
-            if counter == 0:
-                x = 0
-                y = 10
-            elif counter == 1:
-                x = 0
-                y = 20
-            elif counter == 2:
-                x = 0
-                y = 40
-            elif counter == 3:
-                x = 0
-                y = 50
-            #draw.text((x, y), text="X", font=font, fill="white")
-            draw.rectangle((x, y, x + 14, y + 10), outline=255, fill=0)
-
-            draw.text((5, 2), text="------Interfaces------", font=font, fill="white")
-            if globalParameters.SmartRowOn == 1:
-                draw.text((2, 10), text="\uf205", font=fontawesome, fill="white")
-            else:
-                draw.text((2, 10), text="\uf204", font=fontawesome, fill="white")
-            draw.text((20, 12),  text="Use SmartRow", font=font, fill="white")  # back
-            if globalParameters.S4MonitorOn == 1:
-                draw.text((2, 20), text="\uf205", font=fontawesome, fill="white")
-            else:
-                draw.text((2, 20), text="\uf204", font=fontawesome, fill="white")
-            draw.text((20, 22), text="Use S4 Monitor", font=font, fill="white")  # back
-
-            draw.text((5, 32), text="------Broadcasts------", font=font, fill="white")
-            if globalParameters.BluetoothOn == 1:
-                draw.text((2, 40), text="\uf205", font=fontawesome, fill="white")
-            else:
-                draw.text((2, 40), text="\uf204", font=fontawesome, fill="white")
-            draw.text((20, 42),  text="Use Bluetooth LE", font=font, fill="white")  # back
-            if globalParameters.AntplusOn == 1:
-                draw.text((2, 50), text="\uf205", font=fontawesome, fill="white")
-            else:
-                draw.text((2, 50), text="\uf204", font=fontawesome, fill="white")
-            draw.text((20, 52), text="Use Ant+", font=font, fill="white")  # back
-
+            y = ROWS[counter][0]
+            draw.rectangle((0, y, 14, y + 10), outline=255, fill=0)  # cursor, below the icon
+            draw.text((5, 1), text="------Interfaces------", font=font, fill="white")
+            draw.line((0, LINE_Y, 127, LINE_Y), fill="white")
+            for (y, label), on in zip(ROWS, row_states()):
+                draw.text((2, y), text="\uf205" if on == 1 else "\uf204", font=fontawesome, fill="white")
+                draw.text((20, y + 2), text=label, font=font, fill="white")
 
     # Keep the cursor in the screen
     if counter > maxcounter: globalParameters.counter = mincounter
@@ -66,36 +51,24 @@ def trigger():
     counter = globalParameters.counter
     print(counter)
     if counter == 0:
-        if globalParameters.SmartRowOn == 0:
-            globalParameters.SmartRowOn = 1
-            globalParameters.S4MonitorOn = 0
-        elif globalParameters.SmartRowOn == 1:
-            globalParameters.SmartRowOn = 0
-            globalParameters.S4MonitorOn = 1
-        globalParameters.safePiRowFlosettings()
-        globalParameters.setScreen(pirowflosettingid,counter)
+        globalParameters.selectInterface("sr")
     elif counter == 1:
-        if globalParameters.S4MonitorOn == 0:
-            globalParameters.S4MonitorOn = 1
-            globalParameters.SmartRowOn = 0
-        elif globalParameters.S4MonitorOn == 1:
-            globalParameters.S4MonitorOn = 0
-            globalParameters.SmartRowOn = 1
-        globalParameters.safePiRowFlosettings()
-        globalParameters.setScreen(pirowflosettingid,counter)
+        globalParameters.selectInterface("s4")
     elif counter == 2:
+        globalParameters.selectInterface("ftms")
+    elif counter == 3:
         if globalParameters.BluetoothOn == 0:
             globalParameters.BluetoothOn = 1
         elif globalParameters.BluetoothOn == 1:
             globalParameters.BluetoothOn = 0
             globalParameters.AntplusOn = 1
-        globalParameters.safePiRowFlosettings()
-        globalParameters.setScreen(pirowflosettingid,counter)
-    elif counter == 3:
+    elif counter == 4:
         if globalParameters.AntplusOn == 0:
             globalParameters.AntplusOn = 1
         elif globalParameters.AntplusOn == 1:
             globalParameters.AntplusOn = 0
             globalParameters.BluetoothOn = 1
-        globalParameters.safePiRowFlosettings()
-        globalParameters.setScreen(pirowflosettingid,counter)
+    else:
+        return
+    globalParameters.safePiRowFlosettings()
+    globalParameters.setScreen(pirowflosettingid, counter)

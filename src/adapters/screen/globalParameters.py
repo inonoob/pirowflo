@@ -37,6 +37,8 @@ class globalParameterBuilder():
         #Set PiRowFlo setting
         self.SmartRowOn = int(self.config.get("PiRowFloSettings", "SmartRowOn"))
         self.S4MonitorOn = int(self.config.get("PiRowFloSettings", "S4MonitorOn"))
+        # FTMS rower (-i ftms). Settings files from before it have no FTMSOn: off then.
+        self.FTMSOn = int(self.config.get("PiRowFloSettings", "FTMSOn", fallback="0"))
         self.BluetoothOn = int(self.config.get("PiRowFloSettings", "BluetoothOn"))
         self.AntplusOn = int(self.config.get("PiRowFloSettings", "AntplusOn"))
 
@@ -54,14 +56,27 @@ class globalParameterBuilder():
     def safePiRowFlosettings(self):
         self.config.set("PiRowFloSettings", "SmartRowOn", str(self.SmartRowOn))
         self.config.set("PiRowFloSettings", "S4MonitorOn", str(self.S4MonitorOn))
+        self.config.set("PiRowFloSettings", "FTMSOn", str(self.FTMSOn))
         self.config.set("PiRowFloSettings", "BluetoothOn", str(self.BluetoothOn))
         self.config.set("PiRowFloSettings", "AntplusOn", str(self.AntplusOn))
         with open(self.loggerconfigpath,"w") as f:
             self.config.write(f)
             f.close()
 
+    def selectInterface(self, interface):
+        """Use one input: "sr", "s4" or "ftms" (only one can be on)."""
+        self.SmartRowOn = int(interface == "sr")
+        self.S4MonitorOn = int(interface == "s4")
+        self.FTMSOn = int(interface == "ftms")
+
     def createPiRowFlocmd(self):
-        if self.SmartRowOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 1:
+        if self.FTMSOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 1:
+            self.pirowflocmd = ["supervisorctl", "start", "pirowflo_FTMS_Rower_Bluetooth_AntPlus"]
+        elif self.FTMSOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 0:
+            self.pirowflocmd = ["supervisorctl", "start", "pirowflo_FTMS_Rower_Bluetooth_only"]
+        elif self.FTMSOn == 1 and self.BluetoothOn == 0 and self.AntplusOn == 1:
+            self.pirowflocmd = ["supervisorctl", "start", "pirowflo_FTMS_Rower_AntPlus_only"]
+        elif self.SmartRowOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 1:
             self.pirowflocmd = ["supervisorctl", "start", "pirowflo_SR_SmartRow_Bluetooth_AntPlus"]
         elif self.SmartRowOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 0:
             self.pirowflocmd = ["supervisorctl", "start", "pirowflo_SR_SmartRow_Bluetooth_only"]
