@@ -203,7 +203,9 @@ ANTUSB-m stick and a USB Bluetooth dongle.
   passes its data on over BLE and/or ANT+ (for example to a Garmin watch over ANT+ FE-C). The rower is found by the FTMS service, not by name; other machine types and PiRowFlo itself are
   skipped. To use one rower only, set `PIROWFLO_FTMS_DEVICE` to its MAC address or name (same place as above).
   The connection uses the USB dongle like the SmartRow (`PIROWFLO_FTMS_ADAPTER` overrides it). Nothing is
-  written to the rower. If the connection is lost, the program exits and supervisord starts it again.
+  written to the rower. If the connection fails or is lost, PiRowFlo searches for the rower again; the apps
+  stay connected meanwhile. The heart rate comes from the rower (also its Heart Rate service), else from an
+  ANT+ strap.
 - `services/update-bt-cfg.sh` sets the iOS connection parameters on the same radio as the BLE server. To use
   another one, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (for
   example `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.

@@ -13,39 +13,97 @@ from . import rowerdata
 
 logger = logging.getLogger(__name__)
 
-EXT_HR_TIMEOUT = 30  # s without a strap message before the ANT+ heart rate counts as stale
+EXT_HR_TIMEOUT = 30    # s without a heart rate message before that heart rate counts as stale
+STANDSTILL_S = 6       # s without a new stroke before the rower counts as standing still
+CONNECT_TIMEOUT_S = 30
+RETRY_DELAY_S = 5
+
+
+def parse_heart_rate(data):
+    """Heart rate in bpm from a Heart Rate Measurement (0x2A37): uint8, or uint16 if bit 0 is set."""
+    if len(data) >= 3 and data[0] & 0x01:
+        return int.from_bytes(data[1:3], "little")
+    if len(data) >= 2:
+        return data[1]
+    raise ValueError("Heart Rate Measurement too short")
 
 
 class DataLogger():
 
-    def __init__(self, rower_interface=None):
-        if rower_interface is not None:
-            rower_interface.register_callback(self.on_rower_data)
+    def __init__(self, rower_interface=None, clock=time.time):
+        self.clock = clock
         self.lock = threading.Lock()
         self.fields = {}          # last value of every Rower Data field received
         self.ext_hr = 0           # heart rate from an ANT+ strap
         self.ext_hr_time = None
+        self.ble_hr = 0           # heart rate from the rower's Heart Rate service (0x2A37)
+        self.ble_hr_time = None
         self.start_time = None    # own timer, for rowers that do not send the elapsed time
+        self.elapsed = None       # last elapsed time handed out, corrected at a minute rollover
+        self.last_stroke_count = None
+        self.last_stroke_time = None
         self.bad_messages = 0
+        if rower_interface is not None:
+            self.attach(rower_interface)
+
+    def attach(self, rower_interface):
+        rower_interface.register_callback(self.on_rower_data)
+        if hasattr(rower_interface, "register_hr_callback"):
+            rower_interface.register_hr_callback(self.on_heart_rate)
 
     def on_rower_data(self, data):
         try:
             values = rowerdata.parse(data)
         except ValueError as e:
-            self.bad_messages += 1
-            if self.bad_messages <= 10:
-                logger.warning("%s: %s", e, bytes(data).hex())
+            self._bad(e, data)
             return
         logger.debug("Rower Data %s: %s", bytes(data).hex(), values)
+        now = self.clock()
         with self.lock:
             self.fields.update(values)
-            if self.start_time is None and self.fields.get("stroke_count", 0) > 0:
-                self.start_time = time.time()
+            count = self.fields.get("stroke_count", 0)
+            if count != self.last_stroke_count:
+                self.last_stroke_count = count
+                self.last_stroke_time = now
+            if self.start_time is None and count > 0:
+                self.start_time = now
+            if "elapsed_time" in values:
+                self.elapsed = self._follow_on(values["elapsed_time"], self.elapsed)
+
+    @staticmethod
+    def _follow_on(elapsed, previous):
+        # The WaterRower ComModule reads the S4's seconds and minutes one after the other, so
+        # around a rollover it sends e.g. 59 -> 0 -> 60 or 119 -> 179 -> 120 (seen in captures).
+        # Near a rollover, correct such a reading by the minute or hour that makes it follow on
+        # from the previous time again, as PiRowFlo does for the S4 itself. Resets, pauses and
+        # other jumps are left as they are.
+        if previous and not 0 <= elapsed - previous <= 2 and (elapsed % 60 >= 58 or elapsed % 60 <= 1):
+            for correction in (60, -60, 3600, -3600):
+                if 0 <= elapsed + correction - previous <= 2:
+                    return elapsed + correction
+        return elapsed
+
+    def on_heart_rate(self, data):
+        try:
+            bpm = parse_heart_rate(data)
+        except ValueError as e:
+            self._bad(e, data)
+            return
+        with self.lock:
+            if bpm and not self.ble_hr:
+                logger.info("Heart rate from the rower's Heart Rate service: %d bpm", bpm)
+            self.ble_hr = bpm
+            self.ble_hr_time = self.clock()
+
+    def _bad(self, error, data):
+        self.bad_messages += 1
+        if self.bad_messages <= 10:
+            logger.warning("%s: %s", error, bytes(data).hex())
 
     def external_heart_rate(self, bpm):
         with self.lock:
             self.ext_hr = bpm
-            self.ext_hr_time = time.time()
+            self.ext_hr_time = self.clock()
 
     def reset(self):
         # The rower is not reset (nothing is written to it); only the own timer starts over.
@@ -54,28 +112,36 @@ class DataLogger():
 
     def values(self):
         """The values in PiRowFlo's units, as the S4 and SmartRow adapters hand them out."""
+        now = self.clock()
         with self.lock:
             f = dict(self.fields)
-            ext_hr = self.ext_hr if self.ext_hr_time and time.time() - self.ext_hr_time < EXT_HR_TIMEOUT else 0
+            ext_hr = self.ext_hr if self.ext_hr_time and now - self.ext_hr_time < EXT_HR_TIMEOUT else 0
+            ble_hr = self.ble_hr if self.ble_hr_time and now - self.ble_hr_time < EXT_HR_TIMEOUT else 0
             start_time = self.start_time
+            elapsed = self.elapsed
+            # Standing still: no stroke yet, or no new stroke for STANDSTILL_S. The ComModule
+            # then keeps sending the last stroke rate, and a pace that slowly rises while the
+            # wheel runs down; the S4 and SmartRow adapters send 0 for both.
+            standstill = not self.last_stroke_count or now - self.last_stroke_time >= STANDSTILL_S
         pace = f.get("pace", 0)
         if pace == 0xFFFF:  # no pace (the WaterRower ComModule sends this at a standstill)
             pace = 0
-        if "elapsed_time" in f:
-            elapsed = f["elapsed_time"]
-        else:
-            elapsed = int(time.time() - start_time) if start_time else 0
+        if elapsed is None:
+            elapsed = int(now - start_time) if start_time else 0
+        rowing = not standstill
         return {
-            'stroke_rate': f.get("stroke_rate", 0),          # 0.5/min, as FTMS sends it
+            'stroke_rate': f.get("stroke_rate", 0) if rowing else 0,   # 0.5/min, as FTMS sends it
             'total_strokes': f.get("stroke_count", 0),
             'total_distance_m': f.get("total_distance", 0),
-            'instantaneous pace': pace,
-            'speed': int(500 * 100 / pace) if pace else 0,   # cm/s
-            'watts': max(0, f.get("power", 0)),
+            'instantaneous pace': pace if rowing else 0,
+            'speed': int(500 * 100 / pace) if pace and rowing else 0,  # cm/s
+            'watts': max(0, f.get("power", 0)) if rowing else 0,
             'total_kcal': f.get("total_energy", 0),
             'total_kcal_hour': f.get("energy_per_hour", 0),
             'total_kcal_min': f.get("energy_per_minute", 0),
-            'heart_rate': f.get("heart_rate", 0) or ext_hr,  # the rower's own, else an ANT+ strap
+            # The rower's own heart rate (in Rower Data, else its Heart Rate service), else an
+            # ANT+ strap.
+            'heart_rate': f.get("heart_rate", 0) or ble_hr or ext_hr,
             'elapsedtime': elapsed,
             'work': 0,
             'stroke_length': 0,
@@ -85,41 +151,90 @@ class DataLogger():
         }
 
 
-def main(in_q, ble_out_q, ant_out_q):
-    adapter_name = btadapters.ftms_adapter()
-    mac_address = ftmsreader.find_rower(adapter_name)
-    manager = gatt.DeviceManager(adapter_name=adapter_name)
-    rower = ftmsreader.FTMSRower(mac_address=mac_address, manager=manager)
-    data_logger = DataLogger(rower)
+class Publisher():
+    """Hands the values to the BLE and ANT+ threads, also while (re)connecting."""
 
-    def connect():
-        rower.connect()
-        manager.run()
+    def __init__(self, data_logger, in_q, ble_out_q, ant_out_q):
+        self.data_logger = data_logger
+        self.in_q = in_q
+        self.ble_out_q = ble_out_q
+        self.ant_out_q = ant_out_q
 
-    connection = threading.Thread(target=connect)
-    connection.daemon = True
-    connection.start()
-
-    while not rower.ready():
-        if rower.connection_lost():
-            raise ConnectionError("Could not connect to the FTMS rower %s" % mac_address)
-        time.sleep(0.2)
-    logger.info("FTMS rower ready and sending data to BLE and ANT thread")
-
-    while True:
-        if rower.connection_lost():
-            # Exit so the program stops with an error and supervisord starts it again,
-            # which searches for the rower anew.
-            raise ConnectionError("Lost the connection to the FTMS rower %s" % mac_address)
-        while not in_q.empty():
+    def step(self):
+        while not self.in_q.empty():
             # Reset requests from the BLE thread ("reset_ble") and heart rate from an ANT+
             # strap ("hr <bpm>", from the ANT thread).
-            parts = in_q.get().split()
+            parts = self.in_q.get().split()
             if parts and parts[0] == "hr":
-                data_logger.external_heart_rate(int(parts[1]))
+                self.data_logger.external_heart_rate(int(parts[1]))
             elif parts and parts[0] == "reset_ble":
-                data_logger.reset()
-        values = data_logger.values()
-        ble_out_q.append(deepcopy(values))
-        ant_out_q.append(values)
-        time.sleep(0.1)
+                self.data_logger.reset()
+        values = self.data_logger.values()
+        self.ble_out_q.append(deepcopy(values))
+        self.ant_out_q.append(values)
+
+    def wait(self, condition=lambda: False, timeout=None):
+        """Publish every 0.1 s until condition() is true or timeout seconds have passed."""
+        end = None if timeout is None else time.time() + timeout
+        while not condition() and (end is None or time.time() < end):
+            self.step()
+            time.sleep(0.1)
+
+
+def close(manager, rower):
+    try:
+        if rower.link_up():
+            rower.disconnect()
+    except Exception as e:
+        logger.debug("Disconnecting from the FTMS rower failed: %s", e)
+    manager.stop()  # ends manager.run() in the connection thread
+
+
+def connect(manager, rower):
+    rower.connect()
+    manager.run()
+
+
+def main(in_q, ble_out_q, ant_out_q):
+    adapter_name = btadapters.ftms_adapter()
+    data_logger = DataLogger()
+    publisher = Publisher(data_logger, in_q, ble_out_q, ant_out_q)
+
+    # As the SmartRow loop: search, connect, pass the data on until the connection is lost,
+    # then search again. The values keep going out meanwhile, so the apps stay connected.
+    # The first attempt to connect to a ComModule often fails (le-connection-abort-by-local)
+    # while the next one works.
+    while True:
+        found = {}
+        finder = threading.Thread(target=lambda: found.update(mac=ftmsreader.find_rower(adapter_name)))
+        finder.daemon = True
+        finder.start()
+        publisher.wait(lambda: 'mac' in found)
+
+        manager = gatt.DeviceManager(adapter_name=adapter_name)
+        rower = ftmsreader.FTMSRower(mac_address=found['mac'], manager=manager)
+        data_logger.attach(rower)
+        connection = threading.Thread(target=connect, args=(manager, rower))
+        connection.daemon = True
+        connection.start()
+        publisher.wait(lambda: rower.ready() or rower.connection_lost(), CONNECT_TIMEOUT_S)
+        if not rower.ready():
+            logger.warning("Could not connect to the FTMS rower; searching again in %d s", RETRY_DELAY_S)
+            close(manager, rower)
+            publisher.wait(timeout=RETRY_DELAY_S)
+            continue
+
+        logger.info("FTMS rower ready and sending data to BLE and ANT thread")
+        while True:
+            if rower.connection_lost():
+                if rower.link_up():
+                    logger.info("Ignoring a disconnect event: the FTMS rower is still connected")
+                    rower.clear_lost()
+                else:
+                    break
+            publisher.step()
+            time.sleep(0.1)
+
+        close(manager, rower)
+        logger.warning("Lost the connection to the FTMS rower; searching again in %d s", RETRY_DELAY_S)
+        publisher.wait(timeout=RETRY_DELAY_S)

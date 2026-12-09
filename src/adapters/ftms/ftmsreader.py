@@ -6,8 +6,9 @@ Devices that announce another machine type (bike, treadmill) are skipped, and so
 PiRowFlo's own advertisement. Set PIROWFLO_FTMS_DEVICE to a MAC address or name to use
 only that rower.
 
-Only Rower Data (0x2AD1) is read. Nothing is written to the Fitness Machine Control Point:
-some rowers (like the ComModule) only send data and cannot be controlled.
+Rower Data (0x2AD1) is read, and the Heart Rate Measurement (0x2A37) when the rower has a
+Heart Rate service (the ComModule advertises one). Nothing is written to the Fitness Machine
+Control Point: some rowers (like the ComModule) only send data and cannot be controlled.
 """
 
 import logging
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
 ROWER_DATA_UUID = "00002ad1-0000-1000-8000-00805f9b34fb"
+HEART_RATE_MEASUREMENT_UUID = "00002a37-0000-1000-8000-00805f9b34fb"
 OWN_NAME = "PiRowFlo"
 
 
@@ -50,6 +52,7 @@ class FTMSRower(gatt.Device):
     def __init__(self, mac_address, manager):
         super().__init__(mac_address=mac_address, manager=manager)
         self._callbacks = set()
+        self._hr_callbacks = set()
         self.lock = threading.Lock()
         self.is_ready = False
         self.lost = False
@@ -61,6 +64,17 @@ class FTMSRower(gatt.Device):
     def connection_lost(self):
         with self.lock:
             return self.lost
+
+    def clear_lost(self):
+        with self.lock:
+            self.lost = False
+
+    def link_up(self):
+        """Whether BlueZ reports the link as up (the is_connected attribute hides the method)."""
+        try:
+            return bool(gatt.Device.is_connected(self))
+        except Exception:
+            return False
 
     def _set_lost(self):
         with self.lock:
@@ -84,17 +98,22 @@ class FTMSRower(gatt.Device):
     def services_resolved(self):
         super().services_resolved()
         rower_data = None
+        heart_rate = None
         for service in self.services:
             logger.info("[%s] Service [%s]", self.mac_address, service.uuid)
             for characteristic in service.characteristics:
                 logger.info("[%s]     Characteristic [%s]", self.mac_address, characteristic.uuid)
                 if service.uuid == FTMS_SERVICE_UUID and characteristic.uuid == ROWER_DATA_UUID:
                     rower_data = characteristic
+                if characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
+                    heart_rate = characteristic
         if rower_data is None:
             logger.error("[%s] has no FTMS Rower Data characteristic", self.mac_address)
             self._set_lost()
             return
         rower_data.enable_notifications()
+        if heart_rate is not None:
+            heart_rate.enable_notifications()
         with self.lock:
             self.is_ready = True
 
@@ -103,9 +122,15 @@ class FTMSRower(gatt.Device):
         if characteristic.uuid == ROWER_DATA_UUID:
             for cb in list(self._callbacks):
                 cb(bytes(value))
+        elif characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
+            for cb in list(self._hr_callbacks):
+                cb(bytes(value))
 
     def register_callback(self, cb):
         self._callbacks.add(cb)
+
+    def register_hr_callback(self, cb):
+        self._hr_callbacks.add(cb)
 
 
 class FTMSRowerManager(gatt.DeviceManager):
