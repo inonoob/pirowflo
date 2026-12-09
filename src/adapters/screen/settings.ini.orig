@@ -25,5 +25,6 @@ text = #REPO_DIR#/src/adapters/screen/fonts/SF_Pixelate.ttf
 
 SmartRowOn = 0
 S4MonitorOn = 1
+FTMSOn = 0
 BluetoothOn = 1
 AntplusOn = 0
