@@ -64,9 +64,9 @@ class globalParameterBuilder():
         if self.SmartRowOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 1:
             self.pirowflocmd = ["supervisorctl", "start", "pirowflo_SR_SmartRow_Bluetooth_AntPlus"]
         elif self.SmartRowOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 0:
-            self.pirowflocmd = ["supervisorctl", "start", "pirowflo_SR_Smartrow_Bluetooth_only"]
+            self.pirowflocmd = ["supervisorctl", "start", "pirowflo_SR_SmartRow_Bluetooth_only"]
         elif self.SmartRowOn == 1 and self.BluetoothOn == 0 and self.AntplusOn == 1:
-            self.pirowflocmd = ["supervisorctl", "start", "pirowflo_SR_Smartrow_AntPlus_only"]
+            self.pirowflocmd = ["supervisorctl", "start", "pirowflo_SR_SmartRow_AntPlus_only"]
         elif  self.S4MonitorOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 1:
             self.pirowflocmd = ["supervisorctl", "start", "pirowflo_S4_Monitor_Bluetooth_AntPlus"]
         elif  self.S4MonitorOn == 1 and self.BluetoothOn == 1 and self.AntplusOn == 0:
