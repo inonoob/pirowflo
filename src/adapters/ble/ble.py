@@ -343,23 +343,15 @@ class Advertisement(dbus.service.Object):
 AGENT_INTERFACE = "org.bluez.Agent1"
 
 
-def ask(prompt):
-    try:
-        return raw_input(prompt)
-    except:
-        return input(prompt)
+# The agent registers as NoInputNoOutput and runs as a service without a terminal, so it
+# cannot ask for a PIN or passkey. set_trusted used a global "bus" that does not exist here.
 
 
 def set_trusted(path):
     props = dbus.Interface(
-        bus.get_object("org.bluez", path), "org.freedesktop.DBus.Properties"
+        dbus.SystemBus().get_object("org.bluez", path), "org.freedesktop.DBus.Properties"
     )
     props.Set("org.bluez.Device1", "Trusted", True)
-
-
-def dev_connect(path):
-    dev = dbus.Interface(bus.get_object("org.bluez", path), "org.bluez.Device1")
-    dev.Connect()
 
 
 class Rejected(dbus.DBusException):
@@ -374,9 +366,9 @@ class Agent(dbus.service.Object):
 
     @dbus.service.method(AGENT_INTERFACE, in_signature="", out_signature="")
     def Release(self):
-        logger.info("Release")
-        if self.exit_on_release:
-            mainloop.quit()
+        # BlueZ releases the agent e.g. when bluetoothd restarts. This used to call
+        # mainloop.quit() on a name that does not exist in this module (NameError).
+        logger.info("Agent released")
 
     @dbus.service.method(AGENT_INTERFACE, in_signature="os", out_signature="")
     def AuthorizeService(self, device, uuid):
@@ -388,16 +380,13 @@ class Agent(dbus.service.Object):
 
     @dbus.service.method(AGENT_INTERFACE, in_signature="o", out_signature="s")
     def RequestPinCode(self, device):
-        logger.info("RequestPinCode (%s)" % (device))
-        set_trusted(device)
-        return ask("Enter PIN Code: ")
+        logger.info("RequestPinCode (%s), no way to enter a PIN" % (device))
+        raise Rejected("No PIN input available")
 
     @dbus.service.method(AGENT_INTERFACE, in_signature="o", out_signature="u")
     def RequestPasskey(self, device):
-        logger.info("RequestPasskey (%s)" % (device))
-        set_trusted(device)
-        passkey = ask("Enter passkey: ")
-        return dbus.UInt32(passkey)
+        logger.info("RequestPasskey (%s), no way to enter a passkey" % (device))
+        raise Rejected("No passkey input available")
 
     @dbus.service.method(AGENT_INTERFACE, in_signature="ouq", out_signature="")
     def DisplayPasskey(self, device, passkey, entered):

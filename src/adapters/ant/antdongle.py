@@ -782,7 +782,11 @@ class clsAntDongle():
         Speed = int(min(0xffff, Speed))
         HeartRate = int(min(0xff, HeartRate))
         #Capabilities = 0x30 | 0x03 | 0x00 | 0x00  # IN_USE | HRM | Distance | Speed
-        Capabilities = 0x34   # IN_USE | HRM | Distance | Speed
+        # 0x34 = FE state IN_USE (0x30) | distance travelled enabled (0x04). The heart rate data
+        # source (bits 0-1) is 0 = invalid, on purpose: a watch then ignores the heart rate in this
+        # page and uses its own strap. Setting a source would make it take the S4's heart rate,
+        # which the S4 smooths and which lags the strap by 7 to 14 s.
+        Capabilities = 0x34
 
         # #               bit 7.... ...0
         # HRM =               0b00000011  # 0b____ __xx bits 0-1 0 = hand contact sensor    (2020-12-28 Unclear why option chosen)
