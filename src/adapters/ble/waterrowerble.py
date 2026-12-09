@@ -106,9 +106,11 @@ def Convert_Waterrower_raw_to_byte():
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['watts'] & 0xff00) >> 8))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal'] & 0xff)))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal'] & 0xff00) >> 8))
-    WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal_hour'] & 0xff)))
-    WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal_hour'] & 0xff00) >> 8))
-    WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['total_kcal_min'] & 0xff)))
+    # Energy per hour and per minute are not calculated by PiRowFlo. FTMS (4.8.1.12, 4.8.1.13)
+    # requires 'Data Not Available' then: 0xFFFF and 0xFF, not 0.
+    WRBytearray.append(struct.pack("B", 0xff))
+    WRBytearray.append(struct.pack("B", 0xff))
+    WRBytearray.append(struct.pack("B", 0xff))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['heart_rate'] & 0xff)))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['elapsedtime'] & 0xff)))
     WRBytearray.append(struct.pack("B", (WaterrowerValuesRaw['elapsedtime'] & 0xff00) >> 8))
@@ -247,7 +249,10 @@ class FTMservice(Service):
         Service.__init__(self, bus, index, self.FITNESS_MACHINE_UUID, True)
         self.add_characteristic(FitnessMachineFeature(bus,0,self))
         self.add_characteristic(RowerData(bus, 1, self))
-        self.add_characteristic(FitnessMachineControlPoint(bus, 2, self))
+        status = FitnessMachineStatus(bus, 3, self)
+        self.add_characteristic(FitnessMachineControlPoint(bus, 2, self, status))
+        self.add_characteristic(status)
+        self.add_characteristic(TrainingStatus(bus, 4, self))
 
 
 class FitnessMachineFeature(Characteristic):
@@ -281,58 +286,52 @@ class FitnessMachineFeature(Characteristic):
         print('Fitness Machine Feature: ' + repr(self.value))
         return self.value
 
-class RowerData(Characteristic):
-    ROWING_UUID = '2ad1'
-    last_values = {}
+class PeriodicNotifyCharacteristic(Characteristic):
+    """A characteristic that is notified every INTERVAL_MS while a client is subscribed.
 
-    def __init__(self, bus, index, service):
-        Characteristic.__init__(
-            self, bus, index,
-            self.ROWING_UUID,
-            ['notify'],
-            service)
+    It keeps one GLib timer. Before, unsubscribing and subscribing again before the timer
+    fired started a second timer next to the first, doubling the notification rate each time.
+    """
+    INTERVAL_MS = 1000
+
+    def __init__(self, bus, index, uuid, service):
+        Characteristic.__init__(self, bus, index, uuid, ['notify'], service)
         self.notifying = False
-        self.iter = 0
+        self._timer = None
 
-    def Waterrower_cb(self):
-        Waterrower_byte_values = Convert_Waterrower_raw_to_byte()
-        if self.last_values != Waterrower_byte_values:
-            self.last_values = Waterrower_byte_values 
-            value = [dbus.Byte(0x2C), dbus.Byte(0x0B),
-                dbus.Byte(Waterrower_byte_values[0]), dbus.Byte(Waterrower_byte_values[1]), dbus.Byte(Waterrower_byte_values[2]),
-                dbus.Byte(Waterrower_byte_values[3]), dbus.Byte(Waterrower_byte_values[4]), dbus.Byte(Waterrower_byte_values[5]),
-                dbus.Byte(Waterrower_byte_values[6]), dbus.Byte(Waterrower_byte_values[7]),
-                dbus.Byte(Waterrower_byte_values[8]), dbus.Byte(Waterrower_byte_values[9]),
-                dbus.Byte(Waterrower_byte_values[10]), dbus.Byte(Waterrower_byte_values[11]),dbus.Byte(Waterrower_byte_values[12]),dbus.Byte(Waterrower_byte_values[13]),dbus.Byte(Waterrower_byte_values[14]),
-                dbus.Byte(Waterrower_byte_values[15]),
-                dbus.Byte(Waterrower_byte_values[16]), dbus.Byte(Waterrower_byte_values[17]),
-                ]
-            self.PropertiesChanged(GATT_CHRC_IFACE, { 'Value': value }, [])
-        return self.notifying
+    def notify_value(self):
+        """The value to notify, as a list of ints."""
+        raise NotImplementedError
 
-    def _update_Waterrower_cb_value(self):
-        print('Update Waterrower Rower Data')
-
+    def _tick(self):
         if not self.notifying:
-            return
-
-        GLib.timeout_add(200, self.Waterrower_cb)
+            self._timer = None
+            return False
+        if WaterrowerValuesRaw is not None:  # no data from the rower yet
+            value = [dbus.Byte(b) for b in self.notify_value()]
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': value}, [])
+        return True
 
     def StartNotify(self):
-        if self.notifying:
-            print('Already notifying, nothing to do')
-            return
-
         self.notifying = True
-        self._update_Waterrower_cb_value()
+        if self._timer is None:
+            self._timer = GLib.timeout_add(self.INTERVAL_MS, self._tick)
 
     def StopNotify(self):
-        if not self.notifying:
-            print('Not notifying, nothing to do')
-            return
-
         self.notifying = False
-        self._update_Waterrower_cb_value()
+
+
+class RowerData(PeriodicNotifyCharacteristic):
+    ROWING_UUID = '2ad1'
+    # FTMS 4.8.1: notify at a regular interval, typically once per second. Also when nothing
+    # changes (e.g. during a pause): some apps treat a rower that stays silent as disconnected.
+    INTERVAL_MS = 1000
+
+    def __init__(self, bus, index, service):
+        PeriodicNotifyCharacteristic.__init__(self, bus, index, self.ROWING_UUID, service)
+
+    def notify_value(self):
+        return [0x2C, 0x0B] + [b[0] for b in Convert_Waterrower_raw_to_byte()]
 
 
 ###### todo: function needed to get all the date from waterrower
@@ -343,36 +342,100 @@ class RowerData(Characteristic):
 class FitnessMachineControlPoint(Characteristic):
     FITNESS_MACHINE_CONTROL_POINT_UUID = '2ad9'
 
-    def __init__(self, bus, index, service):
+    # Op codes and result codes from the FTMS specification
+    REQUEST_CONTROL = 0x00
+    RESET = 0x01
+    START_OR_RESUME = 0x07
+    STOP_OR_PAUSE = 0x08
+    RESPONSE_CODE = 0x80
+    SUCCESS = 0x01
+    OP_CODE_NOT_SUPPORTED = 0x02
+
+    def __init__(self, bus, index, service, status):
         Characteristic.__init__(
             self, bus, index,
             self.FITNESS_MACHINE_CONTROL_POINT_UUID,
             ['indicate', 'write'],
             service)
-        self.out_q = None
+        self.status = status
+        self.notifying = False
 
-    def fmcp_cb(self, byte):
-        print('fmcp_cb activate')
-        print(byte)
-        if byte == 0:
-            value = [dbus.Byte(128), dbus.Byte(0), dbus.Byte(1)]
-        elif byte == 1:
-            value = [dbus.Byte(128), dbus.Byte(1), dbus.Byte(1)]
-            request_reset_ble()
-        #print(value)
-        self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': value}, [])
+    # Apps enable indications on the control point before they write to it (the response
+    # comes back as an indication). Accept that instead of answering with an error.
+    def StartNotify(self):
+        self.notifying = True
+
+    def StopNotify(self):
+        self.notifying = False
 
     def WriteValue(self, value, options):
         self.value = value
-        print(value)
-        byte = self.value[0]
-        print('Fitness machine control point: ' + repr(self.value))
-        if byte == 0:
-            print('Request control')
-            self.fmcp_cb(byte)
-        elif byte == 1:
-            print('Reset')
-            self.fmcp_cb(byte)
+        logger.info('Fitness machine control point: %s', bytes(value).hex())
+        if len(value) == 0:
+            return
+        op_code = int(value[0])
+        # Start and stop are acknowledged but not acted on: the rower itself decides
+        # when a session runs. Reset really resets the S4 or the SmartRow.
+        if op_code in (self.REQUEST_CONTROL, self.RESET, self.START_OR_RESUME, self.STOP_OR_PAUSE):
+            result = self.SUCCESS
+        else:
+            result = self.OP_CODE_NOT_SUPPORTED
+        if op_code == self.RESET:
+            request_reset_ble()
+        response = [dbus.Byte(self.RESPONSE_CODE), dbus.Byte(op_code), dbus.Byte(result)]
+        self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': response}, [])
+        if result != self.SUCCESS:
+            return
+        if op_code == self.RESET:
+            self.status.send([0x01])  # Reset
+        elif op_code == self.START_OR_RESUME:
+            self.status.send([0x04])  # Started or Resumed by the User
+        elif op_code == self.STOP_OR_PAUSE:
+            self.status.send([0x02, int(value[1]) if len(value) > 1 else 0x01])  # Stopped or Paused by the User
+
+
+class FitnessMachineStatus(Characteristic):
+    FITNESS_MACHINE_STATUS_UUID = '2ada'
+
+    def __init__(self, bus, index, service):
+        Characteristic.__init__(
+            self, bus, index,
+            self.FITNESS_MACHINE_STATUS_UUID,
+            ['notify'],
+            service)
+        self.notifying = False
+
+    def StartNotify(self):
+        self.notifying = True
+
+    def StopNotify(self):
+        self.notifying = False
+
+    def send(self, value):
+        if self.notifying:
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': [dbus.Byte(b) for b in value]}, [])
+
+
+class TrainingStatus(Characteristic):
+    TRAINING_STATUS_UUID = '2ad3'
+
+    def __init__(self, bus, index, service):
+        Characteristic.__init__(
+            self, bus, index,
+            self.TRAINING_STATUS_UUID,
+            ['read', 'notify'],
+            service)
+        self.notifying = False
+        self.value = [dbus.Byte(0x00), dbus.Byte(0x01)]  # no status string; Idle
+
+    def ReadValue(self, options):
+        return self.value
+
+    def StartNotify(self):
+        self.notifying = True
+
+    def StopNotify(self):
+        self.notifying = False
 
 class HeartRate(Service):
     HEART_RATE = '180D'
@@ -381,66 +444,37 @@ class HeartRate(Service):
         Service.__init__(self, bus, index, self.HEART_RATE, True)
         self.add_characteristic(HeartRateMeasurement(bus, 0, self))
 
-class HeartRateMeasurement(Characteristic):
+class HeartRateMeasurement(PeriodicNotifyCharacteristic):
     HEART_RATE_MEASUREMENT = '2a37'
-    last_hr = 0
+    # Notified every second like a heart rate monitor does, not only when the value changes:
+    # an app that subscribed later got nothing until the heart rate changed.
+    INTERVAL_MS = 1000
 
     def __init__(self, bus, index, service):
-        Characteristic.__init__(
-            self, bus, index,
-            self.HEART_RATE_MEASUREMENT,
-            ['notify'],
-            service)
-        self.notifying = False
+        PeriodicNotifyCharacteristic.__init__(self, bus, index, self.HEART_RATE_MEASUREMENT, service)
 
-    def Waterrower_cb(self):
-        hr = WaterrowerValuesRaw['heart_rate'];
-        if self.last_hr != hr:
-            self.last_hr = hr
-            print("new ble hr: %d" % self.last_hr)
-            value = [dbus.Byte(0),dbus.Byte(self.last_hr & 0xff)]
-
-            self.PropertiesChanged(GATT_CHRC_IFACE, { 'Value': value }, [])
-        return self.notifying
-
-    def _update_Waterrower_cb_value(self):
-        print('Update Waterrower HR Data')
-
-        if not self.notifying:
-            return
-
-        GLib.timeout_add(1000, self.Waterrower_cb)
-
-    def StartNotify(self):
-        if self.notifying:
-            print('Already notifying, nothing to do')
-            return
-
-        print('Start HR Notify')
-        self.notifying = True
-        self._update_Waterrower_cb_value()
-        
-    def StopNotify(self):
-        if not self.notifying:
-            print('Not notifying, nothing to do')
-            return
-
-        self.notifying = False
+    def notify_value(self):
+        return [0x00, WaterrowerValuesRaw['heart_rate'] & 0xff]  # flags: UINT8 heart rate
 
 
 class FTMPAdvertisement(Advertisement):
     def __init__(self, bus, index):
         Advertisement.__init__(self, bus, index, "peripheral")
-        self.add_manufacturer_data(
-            0xFFFF, [0x77, 0x72],
-        )
-        self.add_service_uuid(DeviceInformation.DEVICE_INFORMATION_UUID)
+        # A legacy advertisement holds 31 bytes: flags (3), the two service UUIDs (6), the
+        # FTMS service data (7) and the name (10) make 26. The manufacturer data (0xFFFF is
+        # the test company ID, it meant nothing), the Device Information UUID and the TX power
+        # are left out to make room; Device Information is still there once an app connects.
+        # The Heart Rate UUID stays: apps that look for a heart rate monitor (WaterRower
+        # Connect) only list devices that advertise it.
         self.add_service_uuid(FTMservice.FITNESS_MACHINE_UUID)
         self.add_service_uuid(HeartRate.HEART_RATE)
+        # FTMS service data: flags 0x01 = fitness machine available,
+        # fitness machine type 0x0010 = rower (little endian). Some apps only treat a
+        # device as a fitness machine when this is present.
+        self.add_service_data(FTMservice.FITNESS_MACHINE_UUID, [0x01, 0x10, 0x00])
 
         #self.add_local_name("S4 Comms PI")
         self.add_local_name("PiRowFlo")
-        self.include_tx_power = True
 
 
 def register_ad_cb():
@@ -459,6 +493,9 @@ def sigint_handler(sig, frame):
 
 AGENT_PATH = "/com/inonoob/agent"
 
+# Latest values from the rower; None until the first values arrive. An app can subscribe
+# before that (e.g. while the S4 is still off), so the notify callbacks must not use it then.
+WaterrowerValuesRaw = None
 WaterrowerValuesRaw_polled = None
 
 def Waterrower_poll():
