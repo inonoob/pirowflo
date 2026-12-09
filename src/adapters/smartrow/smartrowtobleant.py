@@ -35,6 +35,8 @@ class DataLogger():
         self.WRValues = None
         self.WRValues_standstill = None
         self.SmartRowHalt = None
+        self.SmartRowV3 = False
+        self.bad_events = 0
         self.kcal = None
         self.last_elapsed = None
 
@@ -79,7 +81,60 @@ class DataLogger():
         self.WRValues.update({'elapsedtime': elapsed})
         self.WRValues.update({'total_kcal': int(round(self.kcal))})
 
+    # SmartRow V3 support, restored from inonoob/pirowflo#52 (dan06, tested with firmware V3.00).
+    # It was lost when 1fa932d put back the version from before that PR. Two changes, as in
+    # SmartRowBridge and qdomyos-zwift (tested with V3.10): any "V3." version asks for the
+    # KEYLOCK challenge (not only "V3.00"), and a challenge with a bad checksum is asked for again.
+    # Pulleys before V3 (e.g. V2.00) never send either, so for them nothing changes.
+
+    def keylock_response(self, event):
+        """Answer to a "KEYLOCK=<6 hex><2 hex checksum>" challenge, or "#" to ask for a new one."""
+        try:
+            challenge = event[event.index("KEYLOCK="):]
+            key = challenge[0:14]
+            checksum = challenge[14:16]
+            if f'{(sum(ord(ch) for ch in key)):0>4X}'[-2:] != checksum.upper():
+                logger.warning("SmartRow V3 KEYLOCK checksum bad, asking again: %r", event)
+                return "#"
+            a = (int(challenge[10:14], 16) * 17923) // 256
+            return "\r" + f'{a:0>6x}'[2:] + "\r"
+        except ValueError:
+            logger.warning("SmartRow V3 KEYLOCK not understood, asking again: %r", event)
+            return "#"
+
+    def send_to_smartrow(self, text):
+        for ch in text:
+            self._rower_interface.characteristic_write_value(struct.pack("<b", ord(ch)))
+            sleep(0.1)
+
+    @staticmethod
+    def v3_decrypt(event):
+        # SmartRow V3 obfuscates the distance digits (characters 1-5): keep only the low nibble.
+        return event[0] + ''.join(chr(ord(c) & 15 | 0x30) for c in event[1:6]) + event[6:]
+
     def on_row_event(self, event):
+        if "V3." in event:
+            logger.info("SmartRow V3 (%s): asking for the KEYLOCK challenge", event.strip())
+            self.SmartRowV3 = True
+            self.send_to_smartrow("#")
+            return
+        if "KEYLOCK" in event:
+            self.SmartRowV3 = True
+            logger.info("Answering the SmartRow V3 KEYLOCK challenge")
+            self.send_to_smartrow(self.keylock_response(event))
+            return
+        if not event:
+            return
+        if self.SmartRowV3:
+            event = self.v3_decrypt(event)
+        try:
+            self.parse_event(event)
+        except (ValueError, IndexError) as e:
+            self.bad_events += 1
+            if self.bad_events <= 10:
+                logger.warning("SmartRow message not understood (%s): %r", e, event)
+
+    def parse_event(self, event):
         if event[0] == self.DISTANCE_TIME_MESSAGE:
             # "a0015800306": 158 m, 3:06 (minutes [6:9], seconds [9:11])
             event = event.replace(" ", "0")
@@ -129,7 +184,9 @@ class DataLogger():
         if event[0] == self.FORCE_MESSAGE:
             event = event.replace(" ", "0")
             self.WRValues.update({'total_distance_m': int((event[1:6]))})
-            self.WRValues.update({'force': int((event[7:11]))})
+            # V3 does not seem to send the force here (#52)
+            if not self.SmartRowV3:
+                self.WRValues.update({'force': int((event[7:11]))})
             self.SmartRowHalt = event[11] == "!"
 
         logger.debug(self.WRValues)
