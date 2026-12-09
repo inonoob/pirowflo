@@ -29,8 +29,8 @@ POWER_AVG_STROKES = 4
 # recovery already exceeds: the power average was cleared every stroke and stayed 0.
 STANDSTILL_MS = 2000
 # No new stroke for this long is a standstill too, also while the paddle wheel still coasts
-# (6 s is 10 strokes per minute).
-NO_STROKE_MS = 6000
+# (10 s is 6 strokes per minute). The same for all three inputs (S4, SmartRow, FTMS).
+NO_STROKE_MS = 10000
 ext_hr = 0
 ext_hr_time = -1
 

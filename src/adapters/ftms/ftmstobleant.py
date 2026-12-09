@@ -14,7 +14,7 @@ from . import rowerdata
 logger = logging.getLogger(__name__)
 
 EXT_HR_TIMEOUT = 30    # s without a heart rate message before that heart rate counts as stale
-STANDSTILL_S = 6       # s without a new stroke before the rower counts as standing still
+STANDSTILL_S = 10      # s without a new stroke before the rower counts as standing still (as for the S4)
 CONNECT_TIMEOUT_S = 30
 RETRY_DELAY_S = 5
 MAX_STROKE_RATE = 120  # 0.5/min units: 60 strokes/min, more than any rower rows

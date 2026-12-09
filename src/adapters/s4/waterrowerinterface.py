@@ -215,17 +215,19 @@ class Rower(object):
             is_live_thread(self._capture_thread)
 
     def _find_serial(self):
-        if not self._demo:
-            self._serial.port = find_port()
-        try:
-            self._serial.open()
-            #print("serial open")
-            logger.info("serial open")
-        except serial.SerialException as e:
-            print("serial open error waiting")
-            time.sleep(5)
-            self._serial.close()
-            self._find_serial()
+        # A loop, not a recursive call per failed attempt: a port that keeps failing to open
+        # would otherwise end in a RecursionError after about 80 minutes.
+        while True:
+            if not self._demo:
+                self._serial.port = find_port()
+            try:
+                self._serial.open()
+                logger.info("serial open")
+                return
+            except serial.SerialException as e:
+                logger.warning("serial open error, retrying in 5 s: %s", e)
+                time.sleep(5)
+                self._serial.close()
 
     def open(self):
         if self._serial and self._serial.isOpen():
