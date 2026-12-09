@@ -34,6 +34,7 @@ from adapters.ant import waterrowerant
 from adapters.smartrow import smartrowtobleant
 import pathlib
 import signal
+import sys
 
 loggerconfigpath = str(pathlib.Path(__file__).parent.absolute()) +'/' +'logging.conf'
 
@@ -61,25 +62,21 @@ def main(args=None):
 
     def BleService(out_q, ble_in_q):
         logger.info("Start BLE Advertise and BLE GATT Server")
-        bleService = waterrowerble.main(out_q, ble_in_q)
-        bleService()
+        waterrowerble.main(out_q, ble_in_q)
 
 
     def Waterrower(in_q, ble_out_q, ant_out_q):
         logger.info("Waterrower Interface started")
-        Waterrowerserial = wrtobleant.main(in_q, ble_out_q, ant_out_q)
-        Waterrowerserial()
+        wrtobleant.main(in_q, ble_out_q, ant_out_q)
 
 
     def Smartrow(in_q, ble_out_q, ant_out_q):
         logger.info("Smartrow Interface started")
-        Smartrowconnection = smartrowtobleant.main(in_q, ble_out_q, ant_out_q)
-        Smartrowconnection()
+        smartrowtobleant.main(in_q, ble_out_q, ant_out_q)
 
     def ANTService(in_q, ant_in_q):
         logger.info("Start Ant and start broadcast data")
-        antService = waterrowerant.main(in_q, ant_in_q)
-        antService()
+        waterrowerant.main(in_q, ant_in_q)
 
 
     # TODO: Switch from queue to deque
@@ -120,13 +117,18 @@ def main(args=None):
     else:
         logger.info("Ant service not used")
 
+    # Check often, so a stop request (SIGTERM from supervisord) is handled within a second
+    # instead of after up to 10 s per thread, which made supervisord kill the program.
     while grace.run:
         for thread in threads:
             if grace.run == True:
-                thread.join(timeout=10)
+                thread.join(timeout=0.5)
                 if not thread.is_alive():
-                    logger.info("Thread died - exiting")
-                    return
+                    # Exit with an error code: with exit code 0 supervisord treats the stop as
+                    # expected, so a crashed program just showed EXITED and was not restarted.
+                    logger.error("Thread %s died - exiting", thread.name)
+                    return 1
+    return 0
 
 if __name__ == '__main__':
     try:
@@ -136,7 +138,7 @@ if __name__ == '__main__':
         parser.add_argument("-a", "--antfe", action='store_true', default=False,help="Broadcast Waterrower data over Ant+")
         args = parser.parse_args()
         logger.info(args)
-        main(args)
+        sys.exit(main(args))
     except KeyboardInterrupt:
         print("code has been shutdown")
 

@@ -21,6 +21,26 @@ echo " "
 
 set -e  # Exit the script if any command fails
 
+# Optional OLED screen HAT (SH1106 display, 3 buttons and a joystick):
+#   --screen     install and enable the screen service
+#   --no-screen  disable it
+# Without either, a new installation leaves the screen off and an update keeps it as it was.
+screen_mode=keep
+for arg in "$@"; do
+    case "$arg" in
+        --screen) screen_mode=on ;;
+        --no-screen) screen_mode=off ;;
+        *) echo "Unknown option: $arg (use --screen or --no-screen)"; exit 1 ;;
+    esac
+done
+if [ "$screen_mode" = keep ]; then
+    if systemctl is-enabled --quiet screen 2>/dev/null; then
+        screen_mode=on
+    else
+        screen_mode=off
+    fi
+fi
+
 echo " "
 echo "-------------------------------------------------------------"
 echo "updates the list of latest updates available for the packages"
@@ -40,16 +60,23 @@ sudo apt-get install -y \
     python3-gi-cairo \
     gir1.2-gtk-3.0 \
     python3-pip \
-    libatlas-base-dev \
+    python3-venv \
+    python3-dev \
+    build-essential \
+    pkg-config \
     libdbus-1-dev \
     libglib2.0-dev \
     libgirepository1.0-dev \
     libcairo2-dev \
     zlib1g-dev \
-    libfreetype6-dev \
+    libfreetype-dev \
     liblcms2-dev \
     libopenjp2-7 \
-    libtiff6
+    libtiff6 \
+    rfkill \
+    net-tools \
+    swig \
+    liblgpio-dev
 
 echo " "
 echo "----------------------------------------------"
@@ -67,6 +94,8 @@ echo "----------------------------------------------"
 echo " "
 
 pip install --upgrade pip
+# rpi-lgpio replaces RPi.GPIO (same "RPi.GPIO" module name); remove the old one when updating
+pip uninstall -y RPi.GPIO > /dev/null 2>&1 || true
 pip install -r requirements.txt
 
 echo " "
@@ -112,7 +141,13 @@ echo " Change bluetooth name of the pi to PiRowFlo"
 echo "-----------------------------------------------"
 echo " "
 
-echo "PRETTY_HOSTNAME=PiRowFlo" | sudo tee -a /etc/machine-info > /dev/null
+# Set the name instead of appending it, so running install.sh again (e.g. from the updater)
+# does not add a line each time.
+if grep -q "^PRETTY_HOSTNAME=" /etc/machine-info 2>/dev/null; then
+  sudo sed -i 's/^PRETTY_HOSTNAME=.*/PRETTY_HOSTNAME=PiRowFlo/' /etc/machine-info
+else
+  echo "PRETTY_HOSTNAME=PiRowFlo" | sudo tee -a /etc/machine-info > /dev/null
+fi
 #echo "PRETTY_HOSTNAME=S4 Comms PI" | sudo tee -a /etc/machine-info > /dev/null
 
 
@@ -154,6 +189,10 @@ echo "------------------------------------------------------------"
 echo " Update bluetooth settings according to Apple specifications"
 echo "------------------------------------------------------------"
 echo " "
+# Bluetooth is soft-blocked by default on a fresh Raspberry Pi OS (trixie).
+# systemd-rfkill keeps this state across reboots.
+sudo rfkill unblock bluetooth
+
 # update bluetooth configuration and start supervisord from rc.local
 #
 cp services/update-bt-cfg.service services/update-bt-cfg.service.tmp
@@ -170,6 +209,7 @@ echo " setup screen setting to start up at boot                   "
 echo "------------------------------------------------------------"
 echo " "
 
+if [ "$screen_mode" = on ]; then
 sudo sed -i 's/#dtparam=spi=on/dtparam=spi=on/g' /boot/firmware/config.txt
 cp src/adapters/screen/settings.ini.orig src/adapters/screen/settings.ini
 sudo sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' src/adapters/screen/settings.ini
@@ -182,6 +222,12 @@ sudo mv services/screen.service.tmp /etc/systemd/system/screen.service
 sudo chown root:root /etc/systemd/system/screen.service
 sudo chmod 655 /etc/systemd/system/screen.service
 sudo systemctl enable screen
+else
+    echo "No screen HAT: screen service not enabled (install.sh --screen enables it)"
+    if [ -f /etc/systemd/system/screen.service ]; then
+        sudo systemctl disable screen
+    fi
+fi
 
 echo " "
 echo "-----------------------------------------------"
@@ -191,7 +237,7 @@ echo " present                                       "
 echo "-----------------------------------------------"
 echo " "
 
-sudo sed -i 's/hci0/hci2/g' /usr/bin/btuart
+[ -f /usr/bin/btuart ] && sudo sed -i 's/hci0/hci2/g' /usr/bin/btuart || echo "/usr/bin/btuart not found (no pi-bluetooth package), skipping"
 
 echo " "
 echo "----------------------------------------------"

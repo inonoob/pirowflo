@@ -3,6 +3,8 @@ import logging
 import threading
 from time import time
 
+from adapters import btadapters
+
 logger = logging.getLogger(__name__)
 
 #This SDK requires you to create subclasses of gatt.DeviceManager and gatt.Device. The other two classes gatt.Service and gatt.Characteristic are not supposed to be subclassed.
@@ -111,8 +113,10 @@ class SmartRowManager(gatt.DeviceManager):
                 self.discovered=True
 
 
-def connecttosmartrow():
-    manager = SmartRowManager(adapter_name='hci0')
+def connecttosmartrow(adapter_name=None):
+    if adapter_name is None:
+        adapter_name = btadapters.smartrow_adapter()
+    manager = SmartRowManager(adapter_name=adapter_name)
     logger.info("starting discovery")
     manager.start_discovery()  # from the DeviceManager class call the methode start_discorvery
     manager.run()

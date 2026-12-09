@@ -1,5 +1,7 @@
 [Unit]
 Description=set bluetooth option for apple specifications
+Wants=bluetooth.service
+After=bluetooth.service
 
 [Service]
 Type=oneshot
