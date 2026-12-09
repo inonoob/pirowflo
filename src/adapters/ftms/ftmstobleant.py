@@ -59,6 +59,8 @@ class DataLogger():
             ext_hr = self.ext_hr if self.ext_hr_time and time.time() - self.ext_hr_time < EXT_HR_TIMEOUT else 0
             start_time = self.start_time
         pace = f.get("pace", 0)
+        if pace == 0xFFFF:  # no pace (the WaterRower ComModule sends this at a standstill)
+            pace = 0
         if "elapsed_time" in f:
             elapsed = f["elapsed_time"]
         else:

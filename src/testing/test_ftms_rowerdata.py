@@ -23,6 +23,15 @@ def test_pirowflo_frame_rowing():
     assert "energy_per_hour" not in v and "energy_per_minute" not in v  # 0xFFFF / 0xFF
 
 
+def test_waterrower_commodule_frame():
+    # Sent by a WaterRower ComModule ("S4 Comm"), captured on the Pi: flags 0x0f2c,
+    # 23 strokes/min (46 half strokes), 319 m, 2:47/500 m, 12 kcal, 675 kcal/h, MET 2.9, 126 s.
+    v = rowerdata.parse(bytes.fromhex("2c0f2e1d003f0100a70000000c00a30200001d7e00"))
+    assert v == {"stroke_rate": 46, "stroke_count": 29, "total_distance": 319, "pace": 167, "power": 0,
+                 "total_energy": 12, "energy_per_hour": 675, "energy_per_minute": 0, "heart_rate": 0,
+                 "metabolic_equivalent": 29, "elapsed_time": 126}
+
+
 def test_cityrow_layout_from_pr83():
     # PR #83 read fixed offsets for flags 0x012c: rate@2, count@3, distance@5, pace@8,
     # power@10, energy@12, per hour@14, per minute@16.
