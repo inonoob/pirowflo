@@ -17,6 +17,8 @@ EXT_HR_TIMEOUT = 30    # s without a heart rate message before that heart rate c
 STANDSTILL_S = 6       # s without a new stroke before the rower counts as standing still
 CONNECT_TIMEOUT_S = 30
 RETRY_DELAY_S = 5
+MAX_STROKE_RATE = 120  # 0.5/min units: 60 strokes/min, more than any rower rows
+MAX_DISTANCE_STEP = 20  # m between two messages (they come several times a second)
 
 
 def parse_heart_rate(data):
@@ -43,6 +45,7 @@ class DataLogger():
         self.last_stroke_count = None
         self.last_stroke_time = None
         self.bad_messages = 0
+        self.pending_distance = None  # a distance jump that waits for the next message to confirm it
         if rower_interface is not None:
             self.attach(rower_interface)
 
@@ -60,6 +63,9 @@ class DataLogger():
         logger.debug("Rower Data %s: %s", bytes(data).hex(), values)
         now = self.clock()
         with self.lock:
+            if not self._plausible(values):
+                self._bad("Implausible Rower Data skipped (%s)" % values, data)
+                return
             self.fields.update(values)
             count = self.fields.get("stroke_count", 0)
             if count != self.last_stroke_count:
@@ -69,6 +75,23 @@ class DataLogger():
                 self.start_time = now
             if "elapsed_time" in values:
                 self.elapsed = self._follow_on(values["elapsed_time"], self.elapsed)
+
+    def _plausible(self, values):
+        # A WaterRower ComModule sent one message with 127 strokes/min and 1444 m between
+        # 476 and 487 m. Skip such a message. A distance jump is accepted when the next message
+        # confirms it, e.g. after reconnecting while the S4 counted on.
+        if values.get("stroke_rate", 0) > MAX_STROKE_RATE:
+            return False
+        distance = values.get("total_distance")
+        previous = self.fields.get("total_distance")
+        if distance is None or previous is None or distance - previous <= MAX_DISTANCE_STEP:
+            self.pending_distance = None
+            return True
+        if self.pending_distance is not None and abs(distance - self.pending_distance) <= MAX_DISTANCE_STEP:
+            self.pending_distance = None
+            return True
+        self.pending_distance = distance
+        return False
 
     @staticmethod
     def _follow_on(elapsed, previous):
