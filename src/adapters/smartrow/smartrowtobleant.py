@@ -28,9 +28,10 @@ class DataLogger():
     SECOND_PART_FORCE_CURVE_MESSAGE = "y"
     THIRD_PARD_FORCE_CURVE_MESSAGE = "z"
 
-    def __init__(self, rower_interface):
-        self._rower_interface = rower_interface
-        self._rower_interface.register_callback(self.on_row_event)
+    def __init__(self, rower_interface=None):
+        self._rower_interface = None
+        if rower_interface is not None:
+            self.attach(rower_interface)
 
         self.WRValues_rst = None
         self.WRValues = None
@@ -68,6 +69,11 @@ class DataLogger():
         self.kcal = 0.0
         self.last_elapsed = 0
         self.last_active = time.time()  # last time the distance changed (see rest_due)
+
+    def attach(self, rower_interface):
+        """Take the messages of this (new) SmartRow connection; replies go back to it."""
+        self._rower_interface = rower_interface
+        rower_interface.register_callback(self.on_row_event)
 
     def rest_due(self, rest_s):
         """True after rest_s seconds without rowing (0: never)."""
@@ -216,7 +222,11 @@ def reset(smartrow):
 
 def heartbeat(sr, stop):
     while not stop.is_set():
-        sr.characteristic_write_value(struct.pack("<b", 36))
+        try:
+            sr.characteristic_write_value(struct.pack("<b", 36))
+        except Exception as e:  # the connection is gone; the main loop notices and reconnects
+            logger.debug("SmartRow poll failed: %s", e)
+            return
         sleep(1)
 
 
@@ -224,71 +234,136 @@ def heartbeat(sr, stop):
 # Without the "$" every second it switches itself off about a minute later, which saves its
 # batteries; before, it stayed on as long as PiRowFlo ran. It is not looked for again during
 # REST_HOLD_S, while it switches off; after that a pull of the handle wakes it and PiRowFlo
-# connects again, as at a start. 0 keeps it connected.
+# connects again. 0 keeps it connected.
 REST_S = float(os.environ.get("PIROWFLO_SMARTROW_REST_S", "600"))
 REST_HOLD_S = 90
+CONNECT_TIMEOUT_S = 30  # from finding the SmartRow to its services being resolved
+RETRY_DELAY_S = 5       # before searching again after a lost or failed connection
+EXT_HR_TIMEOUT_S = 30   # an ANT+ strap heart rate older than this is not reported
 
 
-def main(in_q, ble_out_q,ant_out_q):
-    # this starts discovery, calls manager.run() and returns manager.smartrowmac
-    # 
-    adapter_name = btadapters.smartrow_adapter()
-    macaddresssmartrower = smartrowreader.connecttosmartrow(adapter_name)
-    manager = gatt.DeviceManager(adapter_name=adapter_name)
-    smartrow = smartrowreader.SmartRow(mac_address=macaddresssmartrower, manager=manager)
-    SRtoBLEANT = DataLogger(smartrow)
+class Publisher():
+    """Hands the values to the BLE and ANT+ threads and handles their messages, also while the
+    SmartRow is not connected, so the apps connected to PiRowFlo keep their connection."""
 
-    BC = threading.Thread(target=connectSR, args=(manager,smartrow))
-    BC.daemon = True
-    BC.start()
+    def __init__(self, data, in_q, ble_out_q, ant_out_q):
+        self.data = data
+        self.in_q = in_q
+        self.ble_out_q = ble_out_q
+        self.ant_out_q = ant_out_q
+        self.ext_hr_time = None
+        self.reset_requested = False
 
-    logger.info("SmartRow Ready and sending data to BLE and ANT Thread")
-    while not smartrow.ready() :
-      sleep(0.2)
-
-    print("starting heart beat")
-    stop_heartbeat = threading.Event()
-    HB = threading.Thread(target=heartbeat, args=(smartrow, stop_heartbeat))
-    HB.daemon = True
-    HB.start()
-    sleep(3) # this sleep is needed in order give the user time to putt back the handle after pulling it to activate it.
-    # The SmartRow device is very sensitive to touches which then triggers 1 m very easy after a reset which then already starts after a restart.
-    reset(smartrow)
-    sleep(1)
-
-    ext_hr_time = None
-    SRtoBLEANT.last_active = time.time()
-    while True:
-        if SRtoBLEANT.rest_due(REST_S):
-            logger.info("No rowing for %d min: letting go of the SmartRow so it switches itself off. "
-                        "PiRowFlo starts again in %d s and connects when the handle is pulled.",
-                        REST_S // 60, REST_HOLD_S)
-            stop_heartbeat.set()
-            smartrow.disconnect()
-            sleep(REST_HOLD_S)
-            # Ending this thread stops the program with an error, so supervisord starts it again
-            # and it waits for the SmartRow as at a normal start.
-            return
-        while not in_q.empty():  # drain: heart rate keeps coming in while we wait for the SmartRow
+    def step(self):
+        while not self.in_q.empty():
             # The queue carries reset requests from the BLE thread ("reset_ble") and heart
             # rate from an ANT+ strap ("hr <bpm>", from the ANT thread). Only the first is a
             # reset; treating every message as one reset the SmartRow with each heartbeat.
-            message = in_q.get()
-            parts = message.split()
+            parts = self.in_q.get().split()
             if parts and parts[0] == "hr":
-                SRtoBLEANT.WRValues.update({'heart_rate': int(parts[1])})
-                ext_hr_time = time.time()
-            else:
-                print(message)
-                reset(smartrow)
-        if ext_hr_time is not None and time.time() - ext_hr_time > 30:  # don't report stale values
-            SRtoBLEANT.WRValues.update({'heart_rate': 0})
-            ext_hr_time = None
+                self.data.WRValues.update({'heart_rate': int(parts[1])})
+                self.ext_hr_time = time.time()
+            elif parts:
+                logger.info("Reset requested: %s", parts[0])
+                self.reset_requested = True
+        if self.ext_hr_time is not None and time.time() - self.ext_hr_time > EXT_HR_TIMEOUT_S:
+            self.data.WRValues.update({'heart_rate': 0})
+            self.ext_hr_time = None
         # Hand out copies: the BLE thread converts the values it gets in place (to int), which
         # changed this thread's own values while it was still updating them.
-        ble_out_q.append(deepcopy(SRtoBLEANT.WRValues))
-        ant_out_q.append(deepcopy(SRtoBLEANT.WRValues))
-        sleep(0.1)
+        self.ble_out_q.append(deepcopy(self.data.WRValues))
+        self.ant_out_q.append(deepcopy(self.data.WRValues))
+
+    def wait(self, condition=lambda: False, timeout=None):
+        """Keep publishing until condition() is true (True) or timeout seconds have passed (False)."""
+        start = time.time()
+        while not condition():
+            if timeout is not None and time.time() - start >= timeout:
+                return False
+            self.step()
+            sleep(0.1)
+        return True
+
+
+def close(manager, smartrow):
+    try:
+        if smartrow.link_up():
+            smartrow.disconnect()
+    except Exception as e:
+        logger.debug("Disconnecting from the SmartRow failed: %s", e)
+    manager.stop()  # ends manager.run() in the connection thread
+
+
+def main(in_q, ble_out_q, ant_out_q):
+    adapter_name = btadapters.smartrow_adapter()
+    SRtoBLEANT = DataLogger()
+    publisher = Publisher(SRtoBLEANT, in_q, ble_out_q, ant_out_q)
+
+    while True:
+        # Search in a thread so the values keep going out meanwhile (the search only ends
+        # when the SmartRow advertises, e.g. after a pull of the handle).
+        found = {}
+        finder = threading.Thread(target=lambda: found.update(mac=smartrowreader.connecttosmartrow(adapter_name)))
+        finder.daemon = True
+        finder.start()
+        publisher.wait(lambda: 'mac' in found)
+
+        manager = gatt.DeviceManager(adapter_name=adapter_name)
+        smartrow = smartrowreader.SmartRow(mac_address=found['mac'], manager=manager)
+        SRtoBLEANT.attach(smartrow)
+        BC = threading.Thread(target=connectSR, args=(manager, smartrow))
+        BC.daemon = True
+        BC.start()
+        publisher.wait(lambda: smartrow.ready() or smartrow.connection_lost(), CONNECT_TIMEOUT_S)
+        if not smartrow.ready():
+            logger.warning("Could not connect to the SmartRow; searching again in %d s", RETRY_DELAY_S)
+            close(manager, smartrow)
+            publisher.wait(timeout=RETRY_DELAY_S)
+            continue
+
+        logger.info("SmartRow Ready and sending data to BLE and ANT Thread")
+        stop_heartbeat = threading.Event()
+        HB = threading.Thread(target=heartbeat, args=(smartrow, stop_heartbeat))
+        HB.daemon = True
+        HB.start()
+        # Give the user time to put back the handle after pulling it to wake the SmartRow: it is
+        # very sensitive to touches, which easily count 1 m right after the reset.
+        publisher.wait(timeout=3)
+        reset(smartrow)
+        publisher.wait(timeout=1)
+        publisher.reset_requested = False
+
+        SRtoBLEANT.last_active = time.time()
+        rest = False
+        while True:
+            if smartrow.connection_lost():
+                if smartrow.link_up():
+                    # BlueZ can report a disconnect right after connecting while the link stays
+                    # up (SmartRowBridge saw this at a cold boot); only a link that is down counts.
+                    logger.info("Ignoring a disconnect event: the SmartRow is still connected")
+                    smartrow.clear_lost()
+                else:
+                    break
+            if SRtoBLEANT.rest_due(REST_S):
+                rest = True
+                break
+            if publisher.reset_requested:
+                publisher.reset_requested = False
+                reset(smartrow)
+            publisher.step()
+            sleep(0.1)
+
+        stop_heartbeat.set()
+        close(manager, smartrow)
+        if rest:
+            logger.info("No rowing for %d min: let go of the SmartRow so it switches itself off. "
+                        "Pull the handle to wake it; PiRowFlo looks for it again in %d s.",
+                        REST_S // 60, REST_HOLD_S)
+            publisher.wait(timeout=REST_HOLD_S)
+        else:
+            logger.warning("Lost the connection to the SmartRow; searching again in %d s", RETRY_DELAY_S)
+            publisher.wait(timeout=RETRY_DELAY_S)
+
 
 if __name__ == '__main__':
     main()

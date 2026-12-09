@@ -22,12 +22,29 @@ class SmartRow(gatt.Device):
         super().__init__(mac_address=mac_address, manager=manager)
         self._callbacks = set()
         self.lock = threading.Lock()
-        self.is_connected = False
+        self.is_connected = False  # note: hides gatt.Device.is_connected(); see link_up()
+        self.lost = False
 
     def ready(self):
       with self.lock: #"Lock Acquired"
           return self.is_connected
-      
+
+    def connection_lost(self):
+        """True after a failed connection or a disconnect (see link_up() for spurious ones)."""
+        with self.lock:
+            return self.lost
+
+    def clear_lost(self):
+        with self.lock:
+            self.lost = False
+
+    def link_up(self):
+        """Whether BlueZ still reports the SmartRow as connected."""
+        try:
+            return gatt.Device.is_connected(self)
+        except Exception:  # the device object may be gone
+            return False
+
     def connect_succeeded(self):
         super().connect_succeeded()
         logger.info("Connected to [{}]".format(self.mac_address))
@@ -36,10 +53,14 @@ class SmartRow(gatt.Device):
     def connect_failed(self, error):
         super().connect_failed(error)
         logger.info("Connection failed [{}]: {}".format(self.mac_address, error))
+        with self.lock:
+            self.lost = True
 
     def disconnect_succeeded(self):
         super().disconnect_succeeded()
         logger.info("Disconnected [{}]".format(self.mac_address))
+        with self.lock:
+            self.lost = True
 
     def find_service(self, uuid):
         for service in self.services:
