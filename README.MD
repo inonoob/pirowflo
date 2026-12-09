@@ -42,6 +42,15 @@ Read the LICENCE first, by using this software you agree to the licence.
 |:------:|:------: |:------: |
 | Fenix 6 | :heavy_check_mark:  | currently not|
 
+ANT+ settings (environment variables, e.g. `environment=...` in the `[supervisord]` section of
+`services/supervisord.conf`):
+
+- `PIROWFLO_ANT_DEVICE_NUMBER`: the ANT+ device number of the rower. By default it is derived
+  from the Pi's `/etc/machine-id`, so it is the same after a restart and different per Pi.
+  Watches paired before this default existed (fixed number 57591) have to pair once more.
+- `PIROWFLO_ANT_HRM_DEVICE`: the device number of the heart rate strap to use. By default
+  (`0`) PiRowFlo uses the first strap it finds.
+
 
 ## Project Overview
 
