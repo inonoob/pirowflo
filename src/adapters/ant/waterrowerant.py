@@ -36,10 +36,12 @@ def main(out_q, ant_in_q):
     EventCounter = 0
     messages = []       # messages to be sent to
     Antdongle = ant.clsAntDongle() # define the ANt+ dongle
-    print(Antdongle.Message)
     if not Antdongle.OK:
-        print("ANT+ dongle not ready, exiting...")
+        # Log, not print: _exit() skips flushing stdout, so a printed reason never reached
+        # the supervisord log and the program just showed FATAL without one.
+        logger.error("ANT+ dongle not ready, exiting: %s", Antdongle.Message)
         _exit(-1)
+    logger.info(Antdongle.Message)
     Antdongle.Calibrate()   # reset the dongle and defines it as node
     sleep(0.25)
     Antdongle.DeviceNumber_FE = fe_device_number()
