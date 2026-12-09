@@ -573,7 +573,7 @@ def main(out_q,ble_in_q): #out_q
         app.get_path(),
         {},
         reply_handler=register_app_cb,
-        error_handler=[register_app_error_cb],
+        error_handler=register_app_error_cb,
     )
 
     agent_manager.RequestDefaultAgent(AGENT_PATH)
