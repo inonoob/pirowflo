@@ -25,6 +25,12 @@ Depeding on thoses cases send to the bluetooth module only the value dict with t
 
 IGNORE_LIST = ['graph', 'tank_volume', 'display_sec_dec']
 POWER_AVG_STROKES = 4
+# No paddle pulse for this long means the rower stands still. It was 300 ms, which a slow
+# recovery already exceeds: the power average was cleared every stroke and stayed 0.
+STANDSTILL_MS = 2000
+# No new stroke for this long is a standstill too, also while the paddle wheel still coasts
+# (6 s is 10 strokes per minute).
+NO_STROKE_MS = 6000
 ext_hr = 0
 ext_hr_time = -1
 
@@ -47,6 +53,8 @@ class DataLogger(object):
         self.InstantaneousPace = None
         self.DeltaPulse = None
         self.PaddleTurning = None
+        self.Standstill = None
+        self.StrokeStartTime = None
         self.rowerreset = None
         self.WRValues_rst = None
         self.WRValues = None
@@ -73,6 +81,8 @@ class DataLogger(object):
         self.InstantaneousPace = 0
         self.DeltaPulse = 0
         self.PaddleTurning = False
+        self.Standstill = True
+        self.StrokeStartTime = 0
         self.rowerreset = True
         self.WRValues_rst = {
                 'stroke_rate': 0,
@@ -125,12 +135,11 @@ class DataLogger(object):
             self.avgInstaPowercalc(self.Watts)
         if event['type'] == 'total_kcal':
             self.WRValues.update({'total_kcal': (event['value']/1000)})  # in cal now in kcal
-        if event['type'] == 'total_kcal_h':  # must calclatre it first
-            self.WRValues.update({'total_kcal': 0})
-        if event['type'] == 'total_kcal_min':  # must calclatre it first
-            self.WRValues.update({'total_kcal': 0})
         if event['type'] == 'heart_rate':
-            self.WRValues.update({'heart_rate': (event['value'])})
+            # The S4 heart rate register has bit 8 set (seen: 256 without a heart rate,
+            # 387/388 with a strap at 131/132 bpm); the heart rate is the low byte.
+            # Without masking, 256 also blocked the ANT+ strap heart rate (only used at 0).
+            self.WRValues.update({'heart_rate': event['value'] & 0xff})
         if event['type'] == 'display_sec':
             self.secondsWR = event['value']
         if event['type'] == 'display_min':
@@ -141,19 +150,35 @@ class DataLogger(object):
 
 
     def pulse(self,event):
+        # Called for every S4 event, so it also notices when the pulses stop.
         self.Lastcheckforpulse = int(round(time.time() * 1000))
         if event['type'] == 'pulse':
             self.PulseEventTime = event['at']
             self.rowerreset = False
+        elif event['type'] == 'stroke_start':
+            # Only a new stroke ends a standstill. The paddle wheel keeps turning for a while
+            # after the last stroke; its pulses alone used to switch back to the S4 values,
+            # which still hold the stroke rate and pace from before the stop, so apps kept
+            # showing those.
+            self.PulseEventTime = event['at']
+            self.StrokeStartTime = event['at']
+            if self.Standstill:
+                self.Standstill = False
+                logger.info("rowing")
         self.DeltaPulse = self.Lastcheckforpulse - self.PulseEventTime
-        if self.DeltaPulse <= 300:
-            self.PaddleTurning = True
-        else:
-            self.PaddleTurning = False
+        no_stroke = self.Lastcheckforpulse - self.StrokeStartTime > NO_STROKE_MS
+        if (self.DeltaPulse > STANDSTILL_MS or no_stroke) and not self.Standstill:
+            self.Standstill = True
+            logger.info("standstill")
             self._StrokeStart = False
-            self.PulseEventTime = 0
             self._InstaPowerStroke = []
+            self.maxpowerStroke = 0
             self.AvgInstaPower = 0
+            # The power average restarts after a pause; don't show the power from before
+            # the pause during the first strokes after it.
+            self.WRValues.update({'watts': 0})
+        self.PaddleTurning = not self.Standstill
+        if self.Standstill:
             self.WRValuesStandstill()
 
     def reset_requested(self,event):
@@ -165,6 +190,17 @@ class DataLogger(object):
         self.elapsetime = datetime.timedelta(seconds=self.secondsWR, minutes=self.minutesWR, hours=self.hoursWR)
         self.elapsetime = int(self.elapsetime.total_seconds())
         # print('sec:{0};min:{1};hr:{2}'.format(self.secondsWR,self.minutesWR,self.hoursWR))
+        # The S4 seconds, minutes and hours are separate registers, read one after the other.
+        # Around a rollover one of them can already be updated while another is not, which gave
+        # e.g. 59 -> 0 -> 60 or 119 -> 179 -> 120. Near a rollover, correct such a half-updated
+        # reading by the minute or hour that makes it follow on from the previous time again.
+        previous = self.elapsetimeprevious
+        if (previous and not 0 <= self.elapsetime - previous <= 2
+                and (self.secondsWR >= 58 or self.secondsWR <= 1)):
+            for correction in (60, -60, 3600, -3600):
+                if 0 <= self.elapsetime + correction - previous <= 2:
+                    self.elapsetime += correction
+                    break
         self.WRValues.update({'elapsedtime': self.elapsetime})
         self.elapsetimeprevious = self.elapsetime
 
@@ -172,7 +208,10 @@ class DataLogger(object):
         self.WRValues_standstill = deepcopy(self.WRValues)
         self.WRValues_standstill.update({'stroke_rate': 0})
         self.WRValues_standstill.update({'instantaneous pace': 0})
-        self.WRValues_standstill.update({'heart_rate': 0})
+        # The heart rate is not a rowing value: the S4 keeps measuring it at a standstill, so
+        # keep sending it. Setting it to 0 here switched to the ANT+ heart rate at every
+        # standstill (a jump, as the S4 lags behind the strap) and lost the heart rate without
+        # an ANT+ dongle. The ANT+ heart rate is still used when the S4 has none (0).
         self.WRValues_standstill.update({'speed': 0})
         self.WRValues_standstill.update({'watts': 0})
 
@@ -185,7 +224,9 @@ class DataLogger(object):
                 self.maxpowerStroke = 0
             while len(self._InstaPowerStroke) > POWER_AVG_STROKES:
                 self._InstaPowerStroke.pop(0)
-            if len(self._InstaPowerStroke) == POWER_AVG_STROKES:
+            # Average over the strokes so far (up to POWER_AVG_STROKES), so the power shows
+            # from the first stroke on instead of after the fourth.
+            if self._InstaPowerStroke:
                 self.AvgInstaPower = int(sum(self._InstaPowerStroke) / len(self._InstaPowerStroke))
                 self.WRValues.update({'watts': self.AvgInstaPower})
 
@@ -193,6 +234,8 @@ class DataLogger(object):
     def get_WRValues(self):                
         if self.rowerreset:
             values = deepcopy(self.WRValues_rst)
+            # The S4 measures the heart rate before the first stroke too.
+            values['heart_rate'] = self.WRValues['heart_rate']
         elif self.PaddleTurning:
             values = deepcopy(self.WRValues)
         else:
@@ -227,10 +270,12 @@ def main(in_q, ble_out_q,ant_out_q):
                 S4.reset_request()
             elif cmd == "hr":
                 new_hr = int(parts[1])
+                # Refresh the time on every message, not only on a change: a steady
+                # heart rate otherwise counted as stale after 30 s and was sent as 0.
+                ext_hr_time = time.time()
                 if new_hr != ext_hr:
                     ext_hr = new_hr
-                    ext_hr_time = time.time()
-                    print("ext_hr", ext_hr) 
+                    print("ext_hr", ext_hr)
         else:
             pass
         WRtoBLEANT.SendToBLE()
