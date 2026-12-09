@@ -1,4 +1,5 @@
 import logging
+import os
 import struct
 
 import gatt
@@ -66,6 +67,11 @@ class DataLogger():
         self.SmartRowHalt = False
         self.kcal = 0.0
         self.last_elapsed = 0
+        self.last_active = time.time()  # last time the distance changed (see rest_due)
+
+    def rest_due(self, rest_s):
+        """True after rest_s seconds without rowing (0: never)."""
+        return rest_s > 0 and time.time() - self.last_active >= rest_s
 
     def update_time_and_kcal(self, elapsed):
         # The SmartRow's own timer: it starts at the first stroke after a reset and runs on at
@@ -127,8 +133,11 @@ class DataLogger():
             return
         if self.SmartRowV3:
             event = self.v3_decrypt(event)
+        distance = self.WRValues['total_distance_m']
         try:
             self.parse_event(event)
+            if self.WRValues['total_distance_m'] != distance:
+                self.last_active = time.time()
         except (ValueError, IndexError) as e:
             self.bad_events += 1
             if self.bad_events <= 10:
@@ -205,10 +214,19 @@ def reset(smartrow):
     sleep(0.002)
     smartrow.characteristic_write_value(struct.pack("<b", 13))
 
-def heartbeat(sr):
-    while True:
+def heartbeat(sr, stop):
+    while not stop.is_set():
         sr.characteristic_write_value(struct.pack("<b", 36))
         sleep(1)
+
+
+# Pulley rest, as in SmartRowBridge: after this long without rowing, let go of the SmartRow.
+# Without the "$" every second it switches itself off about a minute later, which saves its
+# batteries; before, it stayed on as long as PiRowFlo ran. It is not looked for again during
+# REST_HOLD_S, while it switches off; after that a pull of the handle wakes it and PiRowFlo
+# connects again, as at a start. 0 keeps it connected.
+REST_S = float(os.environ.get("PIROWFLO_SMARTROW_REST_S", "600"))
+REST_HOLD_S = 90
 
 
 def main(in_q, ble_out_q,ant_out_q):
@@ -229,7 +247,8 @@ def main(in_q, ble_out_q,ant_out_q):
       sleep(0.2)
 
     print("starting heart beat")
-    HB = threading.Thread(target=heartbeat, args=([smartrow]))
+    stop_heartbeat = threading.Event()
+    HB = threading.Thread(target=heartbeat, args=(smartrow, stop_heartbeat))
     HB.daemon = True
     HB.start()
     sleep(3) # this sleep is needed in order give the user time to putt back the handle after pulling it to activate it.
@@ -238,7 +257,18 @@ def main(in_q, ble_out_q,ant_out_q):
     sleep(1)
 
     ext_hr_time = None
+    SRtoBLEANT.last_active = time.time()
     while True:
+        if SRtoBLEANT.rest_due(REST_S):
+            logger.info("No rowing for %d min: letting go of the SmartRow so it switches itself off. "
+                        "PiRowFlo starts again in %d s and connects when the handle is pulled.",
+                        REST_S // 60, REST_HOLD_S)
+            stop_heartbeat.set()
+            smartrow.disconnect()
+            sleep(REST_HOLD_S)
+            # Ending this thread stops the program with an error, so supervisord starts it again
+            # and it waits for the SmartRow as at a normal start.
+            return
         while not in_q.empty():  # drain: heart rate keeps coming in while we wait for the SmartRow
             # The queue carries reset requests from the BLE thread ("reset_ble") and heart
             # rate from an ANT+ strap ("hr <bpm>", from the ANT thread). Only the first is a

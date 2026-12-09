@@ -187,6 +187,10 @@ ANTUSB-m stick and a USB Bluetooth dongle.
   yourself, add for example `environment=PIROWFLO_BLE_ADAPTER="hci0",PIROWFLO_SMARTROW_ADAPTER="hci1"` to the
   `[supervisord]` section of `services/supervisord.conf` and restart supervisord. `bluetoothctl list` shows the
   adapters.
+- SmartRow battery: after 10 minutes without rowing PiRowFlo lets go of the SmartRow, which then switches itself
+  off. PiRowFlo starts again 90 s later and connects as soon as a pull of the handle wakes the SmartRow; apps
+  connected to PiRowFlo have to connect again. Set `PIROWFLO_SMARTROW_REST_S` (seconds, `0` = stay connected) in
+  the same place as above to change this.
 - `services/update-bt-cfg.sh` sets the iOS connection parameters on the same radio as the BLE server. To use
   another one, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (for
   example `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.
