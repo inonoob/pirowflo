@@ -1,0 +1,140 @@
+"""Connection status of PiRowFlo's input and outputs, for the OLED screen and the web page.
+
+The adapters report what they know (searching, connected to which device, data arriving,
+ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
+"connections":
+
+    "input": {"kind": "ftms", "state": "connected", "name": "WRX-1234",
+              "address": "AA:BB:CC:DD:EE:FF", "port": null, "since": 1797082898.3,
+              "drops": 0, "data_age_s": 0.4}
+        state: "searching" (looking for the rower), "connecting", "connected", "lost"
+        (connection dropped, searching again shortly) or "resting" (SmartRow let go after a
+        rest so it can switch itself off). port is set for the S4 (USB).
+        data_age_s: seconds since the last message from the rower, null before the first.
+    "ble": {"enabled": true, "clients": ["Forerunner 970"]}
+        clients: devices connected to PiRowFlo's BLE server, as BlueZ names them.
+    "ant": {"enabled": true, "state": "broadcasting", "hr_strap": true, "watch_heard": false}
+        ANT+ FE is a broadcast: a watch receives without answering, so there is no "connected".
+        watch_heard: a device sent something on the rower channel in the last 30 s (only some
+        watches do, so false does not mean no watch listens). hr_strap: an ANT+ heart rate
+        strap sent data in the last 30 s.
+"""
+
+import logging
+import threading
+import time
+
+logger = logging.getLogger(__name__)
+
+HEARD_S = 30          # how long an ANT+ message counts as recent
+BLE_POLL_S = 3        # how often the BLE clients are read from BlueZ
+
+_lock = threading.Lock()
+_input = {"kind": None, "state": "searching", "name": None, "address": None, "port": None,
+          "since": time.time(), "drops": 0}
+_last_data = None
+_ant = {"state": "starting", "hr_time": None, "watch_time": None}
+
+
+def set_input(state, **info):
+    """Report the input state; info may set name, address and port."""
+    global _last_data
+    with _lock:
+        if state == "lost" and _input["state"] == "connected":
+            _input["drops"] += 1
+        if state != _input["state"]:
+            _input["since"] = time.time()
+            logger.info("Input %s%s", state, " (%s)" % (info.get("name") or info.get("address")
+                                                        or info.get("port")) if info else "")
+        if state in ("searching", "lost"):
+            _last_data = None
+        _input["state"] = state
+        _input.update(info)
+
+
+def input_data():
+    """Call on every message from the rower."""
+    global _last_data
+    _last_data = time.time()
+
+
+def ant_state(state):
+    with _lock:
+        _ant["state"] = state
+
+
+def ant_heard(hr=False, watch=False):
+    now = time.time()
+    with _lock:
+        if hr:
+            _ant["hr_time"] = now
+        if watch:
+            if not _ant["watch_time"] or now - _ant["watch_time"] > HEARD_S:
+                logger.info("ANT+: a device sent a message on the rower channel")
+            _ant["watch_time"] = now
+
+
+def _recent(t, now):
+    return bool(t) and now - t < HEARD_S
+
+
+class BleClients:
+    """Names of the devices connected to the BLE server, read from BlueZ every few seconds."""
+
+    def __init__(self, adapter=None, poll_s=BLE_POLL_S):
+        self.adapter = adapter
+        self.poll_s = poll_s
+        self.names = []
+        self.next_poll = 0
+        self.errors = 0
+
+    def get(self, exclude=()):
+        now = time.time()
+        if now >= self.next_poll:
+            self.next_poll = now + self.poll_s
+            try:
+                self.names = connected_devices(self.adapter, exclude)
+            except Exception as e:  # no D-Bus/BlueZ: show no clients rather than fail
+                self.errors += 1
+                if self.errors <= 3:
+                    logger.warning("Could not read the BLE clients: %s", e)
+                self.names = []
+        return self.names
+
+
+def connected_devices(adapter, exclude=()):
+    """Names of the devices BlueZ shows as connected to the adapter (e.g. "hci0")."""
+    import dbus
+    bus = dbus.SystemBus()
+    manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
+    prefix = "/org/bluez/%s/" % adapter if adapter else "/org/bluez/"
+    exclude = {a.lower() for a in exclude if a}
+    names = []
+    for path, interfaces in manager.GetManagedObjects().items():
+        device = interfaces.get("org.bluez.Device1")
+        if not device or not str(path).startswith(prefix) or not device.get("Connected"):
+            continue
+        address = str(device.get("Address", ""))
+        if address.lower() in exclude:
+            continue  # our own connection to the rower (with only one radio)
+        names.append(str(device.get("Alias") or device.get("Name") or address))
+    return sorted(names)
+
+
+def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None):
+    now = time.time()
+    with _lock:
+        inp = dict(_input)
+        ant = dict(_ant)
+    inp["kind"] = kind
+    inp["data_age_s"] = round(now - _last_data, 1) if _last_data else None
+    clients = []
+    if ble_enabled and ble_clients is not None:
+        clients = ble_clients.get(exclude=[inp.get("address")])
+    return {
+        "input": inp,
+        "ble": {"enabled": ble_enabled, "clients": clients},
+        "ant": {"enabled": ant_enabled, "state": ant["state"] if ant_enabled else "off",
+                "hr_strap": _recent(ant["hr_time"], now),
+                "watch_heard": _recent(ant["watch_time"], now)},
+    }

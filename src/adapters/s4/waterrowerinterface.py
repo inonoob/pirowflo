@@ -12,6 +12,8 @@ import time
 import serial
 import serial.tools.list_ports
 
+from adapters import connstatus
+
 logger = logging.getLogger(__name__)
 
 MEMORY_MAP = {'055': {'type': 'total_distance_m', 'size': 'double', 'base': 16},
@@ -117,6 +119,7 @@ SIZE_PARSE_MAP = {'single': lambda cmd: cmd[6:8],
 
 def find_port():
     attempts = 0
+    connstatus.set_input("searching", name=None, port=None)
     while True:
         attempts += 1
         ports = serial.tools.list_ports.comports()
@@ -223,6 +226,7 @@ class Rower(object):
             try:
                 self._serial.open()
                 logger.info("serial open")
+                connstatus.set_input("connected", name="WaterRower S4", port=self._serial.port)
                 return
             except serial.SerialException as e:
                 logger.warning("serial open error, retrying in 5 s: %s", e)
@@ -263,6 +267,7 @@ class Rower(object):
             print(e)
             #print("Serial error try to reconnect")
             logger.error("Serial error try to reconnect")
+            connstatus.set_input("lost")
             self.open()
 
     def start_capturing(self):

@@ -23,6 +23,7 @@ import threading
 import dbus
 import gatt
 
+from adapters import connstatus
 from .rowerdata import is_rower
 
 logger = logging.getLogger(__name__)
@@ -213,6 +214,7 @@ class FTMSRowerManager(gatt.DeviceManager):
                 self._skip(device, "not a rower (FTMS service data %s)" % ftms_data.hex())
                 return
         logger.info("Found FTMS rower %s [%s]", name, device.mac_address)
+        connstatus.set_input("connecting", name=name, address=device.mac_address)
         with self.lock:
             self.found = device.mac_address
         self.stop()

@@ -4,7 +4,7 @@ Kept free of hardware so it can be tested on any computer: feed it button events
 system status, and render() returns the image for the display.
 
 Navigation
-  joystick left/right   switch between Home and Input / Output
+  joystick left/right   switch between Home, Input / Output and Connections
   joystick up/down      move the highlight in Input / Output
   joystick press        select the highlighted input or output
   KEY1 / KEY2 / KEY3    start PiRowFlo / stop it / restart the Pi (press KEY3 twice)
@@ -78,7 +78,7 @@ class Workout:
 
 class App:
 
-    PAGES = ("home", "settings")
+    PAGES = ("home", "settings", "connections")
 
     def __init__(self, settings, fonts, status, actions, clock=time.time):
         self.settings = settings
@@ -105,6 +105,27 @@ class App:
     def live_values(self):
         live = self.status.live
         return live.get("values") if live else None
+
+    def connections(self):
+        live = self.status.live
+        return live.get("connections") if live else None
+
+    def input_state(self):
+        return ((self.connections() or {}).get("input") or {}).get("state")
+
+    def waiting_text(self):
+        if self.status.live is None:
+            return "starting..."
+        state = self.input_state()
+        if state == "searching":
+            return "searching rower"
+        if state == "connecting":
+            return "connecting..."
+        if state == "lost":
+            return "rower lost"
+        if state == "resting":
+            return "pull the handle"
+        return "start rowing"
 
     def saver_on(self, now):
         if self.workout.active and not self.workout.paused(now):
@@ -217,6 +238,8 @@ class App:
             return img
         if self.page == "settings":
             draw.settings_screen(d, f, self.settings, self.cursor, self.running)
+        elif self.page == "connections":
+            draw.connections(d, f, self.connections(), self.running)
         elif self.actions.busy:
             draw.home(d, f, self.actions.busy.upper(), self.route(), ip)
         elif self.workout.summary:
@@ -224,9 +247,11 @@ class App:
         elif self.running:
             values = self.live_values()
             if self.workout.active:
-                draw.live(d, f, self.route(), values or self.workout.last, self.workout.paused(now))
+                state = self.input_state()
+                note = "rower lost" if state in ("lost", "searching", "connecting") else None
+                draw.live(d, f, self.route(), values or self.workout.last, self.workout.paused(now), note)
             else:
-                draw.waiting(d, f, self.route(), ip, connecting=values is None)
+                draw.waiting(d, f, self.route(), ip, self.waiting_text())
         else:
             state = self.status.state
             if state in ("BACKOFF", "FATAL"):
