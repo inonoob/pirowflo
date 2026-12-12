@@ -5,7 +5,8 @@
 <h1 align="center">PiRowFlo for Waterrower</h1>
 
 <p align="center">
-  <b>Turn a Raspberry Pi into a bridge between your rowing machine and your training apps and watches.</b>
+  <b>Turn a Raspberry Pi into a bridge between your rowing machine and your training apps and watches.</b><br>
+  WaterRower, SmartRow and any rower with Bluetooth FTMS.
 </p>
 
 <p align="center">
@@ -29,7 +30,7 @@
 
 **At a glance**
 
-- 🚣 **Inputs:** WaterRower S4 monitor (USB), SmartRow (Bluetooth), any FTMS rower, or the SmartRow app's rebroadcast
+- 🚣 **Inputs:** WaterRower S4 monitor (USB), SmartRow (Bluetooth), any rower with Bluetooth FTMS (not only WaterRower), or the SmartRow app's rebroadcast
 - 📡 **Outputs:** Bluetooth Low Energy for apps, ANT+ for Garmin and other watches, or both at once
 - 🖥️ **Control:** web interface, optional OLED screen with buttons, or the console
 - ⌚ **Record natively** on your watch while using your favourite rowing app
@@ -63,7 +64,7 @@ equipment, so you can record the workout natively on the watch.
 |---|---|---|
 | WaterRower S4 monitor | `-i s4` | USB cable from the S4 to the Pi |
 | SmartRow pulley | `-i sr` | Bluetooth, straight from the SmartRow sensor |
-| FTMS rower | `-i ftms` | Bluetooth, from any device that advertises the Fitness Machine Service (FTMS), such as a WaterRower ComModule or the SmartRow app's rebroadcast |
+| FTMS rower | `-i ftms` | Bluetooth, from any device that advertises the Fitness Machine Service (FTMS), from any brand: a WaterRower ComModule, other FTMS rowers, or the SmartRow app's rebroadcast |
 
 **Outputs** (one or both):
 
@@ -113,8 +114,9 @@ PiRowFlo lets go of the sensor so it can switch off; a pull on the handle wakes 
 FTMS rower  ==(FTMS)==>  PiRowFlo (-i ftms)  ==(ANT+ / BLE)==>  Garmin watch / apps
 ```
 
-For a rower that advertises the Bluetooth Fitness Machine Service (FTMS), for example a WaterRower with the
-Bluetooth ComModule. PiRowFlo finds it by its FTMS service, not by name, and only reads from it.
+Works with any rower that speaks the Bluetooth Fitness Machine Service (FTMS), whatever the brand, not only
+WaterRower (for example a WaterRower with the Bluetooth ComModule). If your rower or its monitor says it supports
+FTMS, PiRowFlo can use it. It finds the rower by its FTMS service, not by name, and only reads from it.
 
 ### 4. SmartRow app with FTMS rebroadcast
 
