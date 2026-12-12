@@ -21,6 +21,17 @@ echo " "
 
 set -e  # Exit the script if any command fails
 
+# Run with or without sudo: everything in the repo (venv, logs, settings) belongs to the
+# normal user, and pirowflo, the screen and supervisor jobs run as that user, not as root.
+CURRENT_USER="${SUDO_USER:-$(whoami)}"
+if [ "$CURRENT_USER" = root ]; then
+    echo "Run install.sh as your normal user (or with sudo from it), not as root."
+    exit 1
+fi
+as_user() { if [ "$(id -u)" = 0 ]; then sudo -u "$CURRENT_USER" "$@"; else "$@"; fi; }
+export repo_dir=$(cd $(dirname $0) > /dev/null 2>&1; pwd -P)
+cd "$repo_dir"
+
 # Optional OLED screen HAT (SH1106 display, 3 buttons and a joystick):
 #   --screen     install and enable the screen service
 #   --no-screen  disable it
@@ -84,8 +95,11 @@ echo "set up virtual environment        "
 echo "----------------------------------------------"
 echo " "
 
-python3 -m venv venv
-source venv/bin/activate
+# a venv made earlier by root (old "sudo ./install.sh") cannot be used by the normal user
+if [ -d venv ] && [ "$(stat -c %U venv)" != "$CURRENT_USER" ]; then
+    sudo chown -R "$CURRENT_USER:$CURRENT_USER" venv
+fi
+[ -x venv/bin/pip ] || { rm -rf venv; as_user python3 -m venv venv; }
 
 echo " "
 echo "----------------------------------------------"
@@ -93,10 +107,10 @@ echo "install needed python3 modules for the project        "
 echo "----------------------------------------------"
 echo " "
 
-pip install --upgrade pip
+as_user venv/bin/pip install --upgrade pip
 # rpi-lgpio replaces RPi.GPIO (same "RPi.GPIO" module name); remove the old one when updating
-pip uninstall -y RPi.GPIO > /dev/null 2>&1 || true
-pip install -r requirements.txt
+as_user venv/bin/pip uninstall -y RPi.GPIO > /dev/null 2>&1 || true
+as_user venv/bin/pip install -r requirements.txt
 
 echo " "
 echo "-------------------------------------------------------"
@@ -115,8 +129,9 @@ for i in "${arrayusb[@]}"
 do
   if [ $i == 1008 ]|| [ $i == 1009 ] || [ $i == 1004 ]; then
     echo "Ant dongle found"
-    echo 'ACTION=="add", ATTRS{idVendor}=="0fcf", ATTRS{idProduct}=="'$i'", RUN+="/sbin/modprobe ftdi_sio" RUN+="/bin/sh -c '"'echo 0fcf 1008 > /sys/bus/usb-serial/drivers/ftdi_sio/new_id'\""'' > /etc/udev/rules.d/99-garmin.rules
-    echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0fcf", ATTR{idProduct}=="'$i'", MODE="666"' >> /etc/udev/rules.d/99-garmin.rules
+    # sudo tee: a plain ">" fails (and stops the script) when not run as root
+    echo 'ACTION=="add", ATTRS{idVendor}=="0fcf", ATTRS{idProduct}=="'$i'", RUN+="/sbin/modprobe ftdi_sio" RUN+="/bin/sh -c '"'echo 0fcf $i > /sys/bus/usb-serial/drivers/ftdi_sio/new_id'\""'' | sudo tee /etc/udev/rules.d/99-garmin.rules > /dev/null
+    echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0fcf", ATTR{idProduct}=="'$i'", MODE="666"' | sudo tee -a /etc/udev/rules.d/99-garmin.rules > /dev/null
     echo "udev rule written to /etc/udev/rules.d/99-garmin.rules"
     break
   else
@@ -131,7 +146,6 @@ echo " Add current user to bluetooth and dialout groups"
 echo " (pirowflo should be run by this user) "
 echo "----------------------------------------------"
 
-CURRENT_USER=$(whoami)
 sudo usermod -a -G bluetooth "$CURRENT_USER"
 sudo usermod -a -G dialout "$CURRENT_USER"
 
@@ -161,10 +175,9 @@ echo " "
 
 # generate supervisord.conf from supervisord.conf.orig with updated paths
 #
-export repo_dir=$(cd $(dirname $0) > /dev/null 2>&1; pwd -P)
-export python3_path=$(which python3)
-export supervisord_path=$(which supervisord)
-export supervisorctl_path=$(which supervisorctl)
+export python3_path=$repo_dir/venv/bin/python3
+export supervisord_path=$repo_dir/venv/bin/supervisord
+export supervisorctl_path=$repo_dir/venv/bin/supervisorctl
 
 cp services/supervisord.conf.orig services/supervisord.conf
 sed -i 's@#PYTHON3#@'"$python3_path"'@g' services/supervisord.conf
@@ -211,8 +224,11 @@ echo " "
 
 if [ "$screen_mode" = on ]; then
 sudo sed -i 's/#dtparam=spi=on/dtparam=spi=on/g' /boot/firmware/config.txt
-cp src/adapters/screen/settings.ini.orig src/adapters/screen/settings.ini
-sudo sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' src/adapters/screen/settings.ini
+# keep screen settings made on the Pi when installing again (updates)
+if [ ! -f src/adapters/screen/settings.ini ]; then
+    cp src/adapters/screen/settings.ini.orig src/adapters/screen/settings.ini
+fi
+sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' src/adapters/screen/settings.ini
 
 cp services/screen.service services/screen.service.tmp
 sed -i 's@#PYTHON3#@'"$python3_path"'@g' services/screen.service.tmp
@@ -245,8 +261,12 @@ echo " Add absolut path to the logging.conf file    "
 echo "----------------------------------------------"
 echo " "
 
-cp src/logging.conf.orig src/logging.conf
+# keep log settings (e.g. console level=DEBUG) when installing again
+[ -f src/logging.conf ] || cp src/logging.conf.orig src/logging.conf
 sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' src/logging.conf
+
+# files written by root during the install must belong to the normal user
+sudo chown -R "$CURRENT_USER:$CURRENT_USER" "$repo_dir"
 
 echo " "
 echo "----------------------------------------------"
