@@ -24,8 +24,7 @@
 </header>
 
 <main class="wrap">
-  <section class="col-main">
-    <div class="card">
+    <div class="card a-session">
       <div class="row-between">
         <h1>Start a session</h1>
         <span class="status" id="status"><span class="dot"></span><span id="status-text">Connecting…</span></span>
@@ -42,9 +41,9 @@
 
       <fieldset id="outputs">
         <legend>Send data to (outputs)</legend>
-        <div class="flexrow">
+        <div class="grid3">
           <button type="button" class="choice toggle" data-output="ble" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b>Bluetooth</b><small>Watches, apps (FTMS)</small></span></button>
-          <button type="button" class="choice toggle" data-output="ant" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b>ANT+</b><small>Garmin, Zwift via USB stick</small></span></button>
+          <button type="button" class="choice toggle" data-output="ant" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b>ANT+</b><small>Garmin watches, Zwift</small></span></button>
         </div>
       </fieldset>
 
@@ -55,7 +54,7 @@
       <p id="error" class="error" role="alert" hidden></p>
     </div>
 
-    <div class="card">
+    <div class="card a-live">
       <div class="row-between">
         <h2>Live</h2>
         <span class="muted small" id="live-note">no data yet</span>
@@ -69,10 +68,8 @@
         <div class="metric"><div class="label">Heart rate</div><div class="value"><span id="m-hr">–</span><i>bpm</i></div></div>
       </div>
     </div>
-  </section>
 
-  <aside class="col-side">
-    <div class="card">
+    <div class="card a-conn">
       <h2>Connections</h2>
       <dl class="kv">
         <dt>Rower</dt><dd id="c-rower">–</dd>
@@ -84,7 +81,7 @@
       </dl>
     </div>
 
-    <div class="card">
+    <div class="card a-log">
       <div class="row-between">
         <h2>Log</h2>
         <button type="button" id="log-refresh" class="link">Refresh</button>
@@ -92,7 +89,7 @@
       <pre id="log" class="log">No program has run yet.</pre>
     </div>
 
-    <div class="card">
+    <div class="card a-system">
       <h2>System</h2>
       <div class="flexrow">
         <button type="button" id="btn-update" class="btn-ghost">Update PiRowFlo</button>
@@ -100,7 +97,6 @@
       </div>
       <p class="muted small"><span id="f-version"></span> · <a id="advanced" href="#">Advanced (supervisor)</a></p>
     </div>
-  </aside>
 </main>
 
 <script src="app.js"></script>

@@ -20,9 +20,15 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 22px; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--muted); }
 
-.wrap { max-width: 1180px; margin: 0 auto; padding: 24px; display: flex; flex-wrap: wrap; gap: 24px; }
-.col-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-.col-side { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+/* Grid, so the cards side by side share their top and bottom edges */
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px; display: grid; gap: 24px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  grid-template-areas: "session conn" "live system" "log log"; }
+.a-session { grid-area: session; } .a-live { grid-area: live; } .a-conn { grid-area: conn; }
+.a-log { grid-area: log; } .a-system { grid-area: system; }
+@media (max-width: 860px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "session" "live" "conn" "log" "system"; }
+}
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 18px; }
 .row-between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 
@@ -35,7 +41,7 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .choice b { display: block; font-size: 16px; }
 .choice small { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
 .choice[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
-.toggle { flex: 1 1 220px; max-width: 340px; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 18px; }
+.toggle { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 18px; }
 .box { flex: none; width: 20px; height: 20px; border-radius: 6px; background: var(--line2); position: relative; }
 .toggle[aria-pressed="true"] .box { background: var(--accent); }
 .toggle[aria-pressed="true"] .box::after { content: ""; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid var(--bg); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
@@ -60,12 +66,12 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0; font-size: 14px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; }
-.log { margin: 0; background: #0A0F12; border-radius: 10px; padding: 12px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; color: #B8C7CE; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+.log { margin: 0; background: #0A0F12; border-radius: 10px; padding: 12px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; color: #B8C7CE; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
 
 @media (max-width: 560px) {
   .wrap { padding: 16px; gap: 16px; }
   .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #inputs .grid3 { grid-template-columns: 1fr; }
+  #inputs .grid3, #outputs .grid3 { grid-template-columns: 1fr; }
   .metric .value { font-size: 26px; }
   .btn-run { width: 100%; }
 }
