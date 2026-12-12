@@ -20,7 +20,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#ways-to-connect-your-rower">Ways to connect</a> ·
   <a href="#installation">Install</a> ·
-  <a href="#starting-pirowflo">Start</a> ·
+  <a href="#using-pirowflo">Use</a> ·
   <a href="#configuration">Configure</a> ·
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
@@ -33,7 +33,7 @@
 
 - 🚣 **Inputs:** WaterRower S4 monitor (USB), SmartRow (Bluetooth), any rower with Bluetooth FTMS (not only WaterRower), or the SmartRow app's rebroadcast
 - 📡 **Outputs:** Bluetooth Low Energy for apps, ANT+ for Garmin and other watches, or both at once
-- 🖥️ **Control:** web interface, optional OLED screen with buttons, or the console
+- 🖥️ **Control:** a web page for PC, tablet and phone, or the optional OLED screen with buttons
 - ⌚ **Record natively** on your watch while using your favourite rowing app
 
 Read the [LICENSE](LICENSE) first. By using this software you agree to it.
@@ -43,7 +43,7 @@ Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 1. **Prepare the Pi.** Write *Raspberry Pi OS Lite* (trixie) to an SD card with Raspberry Pi Imager 2.0 or
    newer, and set the hostname, user, Wi-Fi and SSH in its settings. Plug in the ANT+ stick and, for SmartRow
    or FTMS, the USB Bluetooth dongle. Boot it (a Zero W takes 5 to 10 minutes the first time).
-2. **Install PiRowFlo** over SSH (about 10 minutes, then the Pi reboots):
+2. **Install PiRowFlo** once over SSH (about 10 minutes, then the Pi reboots):
 
        sudo apt-get update && sudo apt-get install -y git
        git clone https://github.com/inonoob/pirowflo.git
@@ -52,7 +52,8 @@ Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
 3. **Start it.** Open `http://<hostname>.local` in your browser, pick your rower and outputs, and press
    Start rowing, for example S4 with BLE and ANT+, or FTMS with ANT+ (see
-   [Ways to connect your rower](#ways-to-connect-your-rower)).
+   [Ways to connect your rower](#ways-to-connect-your-rower)). From now on the web page or the OLED screen is
+   all you need (see [Using PiRowFlo](#using-pirowflo)).
 4. **Connect your watch or app.** On a Garmin watch, start an indoor rowing activity and pair the fitness
    equipment over ANT+. In an app, pick PiRowFlo as the Bluetooth rower. Start rowing.
 
@@ -66,11 +67,12 @@ Something not working? See [Troubleshooting](#troubleshooting).
 - [In action](#in-action)
 - [Hardware](#hardware)
 - [Installation](#installation)
-- [Starting PiRowFlo](#starting-pirowflo)
+- [Using PiRowFlo](#using-pirowflo)
 - [Configuration](#configuration)
 - [Supported apps and watches](#supported-apps-and-watches)
 - [Updating](#updating)
 - [Troubleshooting](#troubleshooting)
+- [For developers and debugging](#for-developers-and-debugging)
 - [Credits](#credits)
 
 ## Overview
@@ -95,8 +97,9 @@ equipment, so you can record the workout natively on the watch.
 | BLE | `-b` | Phone and tablet apps |
 | ANT+ (FE-C) | `-a` | Garmin and other ANT+ watches (needs an ANT+ USB stick) |
 
-You start and stop PiRowFlo from the **web interface**, the optional **OLED screen** with buttons, or the
-**console**.
+You start and stop PiRowFlo from the **web page** (PC, tablet or phone) or the optional **OLED screen** with
+buttons. The `-i`, `-b` and `-a` options are only needed when you run it by hand (see
+[For developers and debugging](#for-developers-and-debugging)).
 
 ```mermaid
 flowchart LR
@@ -153,10 +156,11 @@ SmartRow sensor  ==(SmartRow protocol)==>  Phone/tablet with the SmartRow app
 Use this to keep the SmartRow app *and* record the workout on a Garmin watch or in another app:
 
 1. Connect the SmartRow sensor to the SmartRow app as usual and turn on its FTMS rebroadcast.
-2. Start PiRowFlo with the FTMS input (web interface programs `pirowflo_FTMS_Rower_*`, or
-   `venv/bin/python3 src/waterrowerthreads.py -i ftms -a` for ANT+ only).
+2. On the PiRowFlo web page (or the OLED screen), pick **FTMS rower** and **ANT+** (and Bluetooth if you
+   also want an app), then press **Start rowing**.
 3. On the watch, start an indoor rowing activity and pair the ANT+ fitness equipment (the Pi).
-4. Start rowing. The log shows `Using Rower Data 2 of 2 (it sends data)` once PiRowFlo has found the data.
+4. Start rowing. The Connections card shows the SmartRow app as connected, and the log shows
+   `Using Rower Data 2 of 2 (it sends data)` once PiRowFlo has found the data.
 
 The SmartRow app offers two FTMS services: one only sends zeros, the other sends the real data. PiRowFlo uses
 the one that sends data (force one with `PIROWFLO_FTMS_SERVICE=1` or `2`). If several FTMS devices are around,
@@ -232,35 +236,65 @@ Over SSH, run it so a dropped connection does not stop it, and follow the log:
     nohup sudo ./install.sh > ~/pirowflo-install.log 2>&1 &
     tail -f ~/pirowflo-install.log
 
-## Starting PiRowFlo
+## Using PiRowFlo
 
-**Web interface:** open `http://<pi-address>` (for example `http://raspberrypi.local`). Pick the rower (S4,
-SmartRow or FTMS) and the outputs (Bluetooth, ANT+), then press **Start rowing**. The page shows the live values
-while you row, whether the Bluetooth adapter and ANT+ stick are found, the program's log, and buttons to update
-PiRowFlo or shut down the Pi. It works on a phone too.
+Everyday use needs no SSH and no commands: use the **web page** from any PC, tablet or phone on your network,
+or the **OLED screen** on the Pi.
 
-<img src="docs/webserver/control-panel.png" width="600">
+### Web interface
 
-The page is served by `src/adapters/web/server.py` (Python standard library only) as the `pirowflo-web`
-service on port 80. It starts and stops the same supervisord programs as before, so the supervisord page on
-`http://<pi-address>:9001` still works for advanced use (each program there is one combination of input and
-output).
+Open **`http://<hostname>.local`** in a browser (for example `http://raspberrypi.local`, or the Pi's IP
+address, which the OLED screen shows).
 
-<img src="docs/webserver/Selection_023.png" width="450">
+<p align="center">
+  <img src="docs/webserver/web-pc.png" width="720" alt="Web interface on a PC">
+</p>
 
-**OLED screen** (installed with `--screen`): Home shows the status, and the live data while you row.
-Move the joystick left/right to the Input / Output page, up/down to highlight, and press it to select.
-KEY1 starts PiRowFlo, KEY2 stops it, and KEY3 pressed twice restarts the Pi. The screen dims after 5 minutes
-without use; the first press only wakes it.
+<table>
+  <tr>
+    <td align="center"><img src="docs/webserver/web-tablet.png" width="260"><br><sub>Tablet</sub></td>
+    <td align="center"><img src="docs/webserver/web-phone.png" width="190"><br><sub>Phone: start a session</sub></td>
+    <td align="center"><img src="docs/webserver/web-phone-live.png" width="190"><br><sub>Phone: live data and connections</sub></td>
+  </tr>
+</table>
+
+What is on the page:
+
+- **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth, ANT+),
+  then press **Start rowing**. While it runs, the button turns into **Stop**; stop first to change the rower
+  or outputs.
+- **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
+- **Connections:** whether the rower is connected (and which one), which app or device is connected over
+  Bluetooth, whether ANT+ is broadcasting and a watch was heard, the heart rate, and whether the Bluetooth
+  radios and the ANT+ USB stick are found.
+- **Log:** the messages of the current run, useful when something does not connect.
+- **System:** **Update PiRowFlo** (see [Updating](#updating)) and **Shut down** the Pi safely.
+- **Header:** hostname, IP address, Wi-Fi signal, CPU temperature and uptime.
+
+The page adapts to the screen size, so a phone or tablet on the rower works as a remote control.
+
+### OLED screen
+
+With the OLED screen HAT (installed with `--screen`) you can do the same on the Pi itself:
+
+- **KEY1** starts PiRowFlo, **KEY2** stops it, **KEY3** pressed twice restarts the Pi.
+- **Joystick left/right** switches between Home, Input / Output and Connections. On Input / Output, move
+  up/down to highlight and press to select.
+- **Home** shows the status and the IP address, and the live data while you row. After a pause of 60 s it
+  shows a summary of the workout.
+- **Connections** shows the rower, Bluetooth and ANT+ status, like the web page.
+- The screen dims after 5 minutes without use; the first press only wakes it.
 
 <table>
   <tr>
     <td align="center"><img src="docs/Screen/screen-home.png" width="200"><br><sub>Home: ready, input &gt; output, IP address</sub></td>
     <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>Live: pace, strokes per minute, metres, watts</sub></td>
+    <td align="center"><img src="docs/Screen/screen-connections.png" width="200"><br><sub>Connections: rower, BLE, ANT+</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/Screen/screen-settings.png" width="200"><br><sub>Input / Output page</sub></td>
     <td align="center"><img src="docs/Screen/screen-summary.png" width="200"><br><sub>Summary after the workout</sub></td>
+    <td></td>
   </tr>
 </table>
 
@@ -270,24 +304,6 @@ without use; the first press only wakes it.
 <img src="docs/Screen/screen-all-states.png" width="800">
 
 </details>
-
-**Console:** run the program inside the venv from the `pirowflo` folder:
-
-    cd ~/pirowflo
-    venv/bin/python3 src/waterrowerthreads.py -i {s4,sr,ftms} [-b] [-a]
-
-| Option | Meaning |
-|---|---|
-| `-i s4` / `-i sr` / `-i ftms` | input: S4 monitor over USB, SmartRow pulley, or FTMS rower over Bluetooth |
-| `-b` | send the data over BLE |
-| `-a` | send the data over ANT+ |
-| `-h` | show the help |
-
-Example: S4 monitor, sent over BLE and ANT+:
-
-    venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a
-
-Stop the programs in the web interface first, so they do not compete for the radios.
 
 ## Configuration
 
@@ -349,16 +365,11 @@ The app tables were last tested in February 2021.
 
 ## Updating
 
-The program `update_PiRowFlo` in the web interface runs `git pull --ff-only` on the current branch and then
-`install.sh` again, which reboots the Pi. It deletes nothing: if the folder is not a git clone, has local
-changes or cannot be fast-forwarded, it stops and leaves everything as it is. Its output is in the log of
-`update_PiRowFlo`.
+Press **Update PiRowFlo** on the web page. It runs `git pull --ff-only` and then `install.sh` again, which
+reboots the Pi. It deletes nothing: if the folder is not a git clone, has local changes or cannot be
+fast-forwarded, it stops and leaves everything as it is. Its output is shown in the log.
 
-By hand:
-
-    cd ~/pirowflo
-    git pull
-    sudo ./install.sh
+To update by hand, see [For developers and debugging](#for-developers-and-debugging).
 
 ## Troubleshooting
 
@@ -375,15 +386,57 @@ check with `sudo rfkill list bluetooth` ("Soft blocked: no").
 
 **Coxswain does not connect.** Use Coxswain 7.9 or newer.
 
+**Something does not connect.** Look at the Connections card and the Log on the web page first: they show
+whether the rower is found, which device is connected over Bluetooth and whether ANT+ is broadcasting.
+
 **Apps connect but get no data (S4 input).**
 - Listen for the reset beep of the S4 when PiRowFlo starts. No beep means the USB connection is not working:
   unplug and plug the cable in again.
 - Try another USB cable; cheap ones break from plugging in and out.
 
-**`supervisorctl` from the console.** Use `sudo venv/bin/supervisorctl status`, or the web interface.
-
 **Permission errors on `venv` or `src/pirowflo.log`.** Files were created by root, from an older installer.
 Fix with `sudo chown -R $USER:$USER ~/pirowflo`, or run `sudo ./install.sh` again.
+
+## For developers and debugging
+
+You only need this for debugging or development. Log in to the Pi over SSH (`ssh <user>@<hostname>.local`).
+
+**Supervisor page.** The web page starts and stops the supervisord programs. Their own page is still at
+`http://<hostname>.local:9001` (each program there is one combination of input and output), and from the
+console:
+
+    cd ~/pirowflo
+    sudo venv/bin/supervisorctl status
+
+**Run PiRowFlo by hand.** Stop it on the web page first, so two copies do not compete for the radios, then run
+it inside the venv:
+
+    cd ~/pirowflo
+    venv/bin/python3 src/waterrowerthreads.py -i {s4,sr,ftms} [-b] [-a]
+
+| Option | Meaning |
+|---|---|
+| `-i s4` / `-i sr` / `-i ftms` | input: S4 monitor over USB, SmartRow pulley, or FTMS rower over Bluetooth |
+| `-b` | send the data over BLE |
+| `-a` | send the data over ANT+ |
+| `-h` | show the help |
+
+Example, S4 monitor sent over BLE and ANT+: `venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a`
+
+**Services.** `pirowflo-web` (web page on port 80, `src/adapters/web/server.py`, Python standard library only),
+`supervisord` (the rower programs and the page on port 9001) and `screen` (OLED). Check them with
+`systemctl status pirowflo-web supervisord screen`.
+
+**Logs.** `src/pirowflo.log`, and for more console output set `level=DEBUG` under `[handler_consoleHandler]`
+in `src/logging.conf`.
+
+**Update by hand.**
+
+    cd ~/pirowflo
+    git pull
+    sudo ./install.sh
+
+More notes on the code are in [docs/Develop.MD](docs/Develop.MD).
 
 ## Credits
 
@@ -394,4 +447,3 @@ Parts of the code are based on these projects, rewritten for PiRowFlo:
 - [WouterJD/FortiusANT](https://github.com/WouterJD/FortiusANT): ANT+
 - [techdiem/RasPi-OLED-Menu](https://github.com/techdiem/RasPi-OLED-Menu): the screen
 
-Developer notes are in [docs/Develop.MD](docs/Develop.MD).
