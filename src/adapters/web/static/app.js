@@ -123,11 +123,41 @@
     setText("live-note", live ? "updates every second" : (running ? "waiting for the rower…" : "start a session to see live data"));
 
     // connections
-    setText("c-rower", live ? "Receiving" : (running ? "Waiting…" : "–"));
+    setText("c-hr", live && live.heart_rate > 0 ? live.heart_rate + " bpm" : "No signal");
+    renderConnections(running && st.live ? st.live.connections : null, live, running);
     var radios = sys.bluetooth_adapters || [];
     setText("c-bt", radios.length ? radios.map(function (r) { return r.usb ? "USB" : "built-in"; }).join(" + ") : "Not found");
     setText("c-ant", sys.ant_dongle ? "Found" : "Not found");
-    setText("c-hr", live && live.heart_rate > 0 ? live.heart_rate + " bpm" : "No signal");
+  }
+
+  // "connections" in the live file (rower program): what the rower, Bluetooth and ANT+ are doing
+  function renderConnections(c, live, running) {
+    var dash = running ? "Waiting…" : "–";
+    if (!c) {  // older rower program without connection data
+      setText("c-rower", live ? "Receiving" : dash);
+      setText("c-ble", dash); setText("c-antout", dash);
+      return;
+    }
+    var i = c.input || {}, who = i.name || i.port || i.address || LABELS[i.kind] || "rower", t;
+    switch (i.state) {
+      case "searching": t = "Searching…"; break;
+      case "connecting": t = "Connecting to " + who + "…"; break;
+      case "connected": t = who + (i.data_age_s == null || i.data_age_s > 5 ? " · no data" : ""); break;
+      case "lost": t = "Lost " + who + ", reconnecting…"; break;
+      case "resting": t = "Resting, row to reconnect"; break;
+      default: t = live ? "Receiving" : dash;
+    }
+    if (i.drops) t += " (" + i.drops + (i.drops === 1 ? " drop)" : " drops)");
+    setText("c-rower", t);
+
+    var b = c.ble || {};
+    setText("c-ble", !b.enabled ? "Off" : (b.clients && b.clients.length ? b.clients.join(", ") : "Nothing connected"));
+
+    var a = c.ant || {};
+    var ant = { off: "Off", starting: "Starting…", error: "Error, see the log",
+                broadcasting: a.watch_heard ? "Broadcasting · watch heard" : "Broadcasting" }[a.enabled ? a.state : "off"];
+    setText("c-antout", ant || dash);
+    if (!(live && live.heart_rate > 0)) setText("c-hr", a.enabled && a.hr_strap ? "Strap paired, no beat" : "No signal");
   }
 
   // --- data ---
