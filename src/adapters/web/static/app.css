@@ -88,6 +88,8 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
 .using { margin: 0; font-size: 14px; }
 .using b { font-weight: 600; }
+.listhead.row-between { flex-wrap: nowrap; }
+.listhead button { text-transform: none; letter-spacing: 0; }
 .listhead { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
 .devlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .devlist li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; }

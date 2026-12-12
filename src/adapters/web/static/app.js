@@ -223,7 +223,10 @@
         c.rower_mode.mode !== store.modes.rower) using += " · " + MODE[store.modes.rower] + " from the next start";
     setHtml("rower-using", using);
 
-    var rows = (c && c.seen || []).map(function (d) {
+    var scan = st.scan || { bt: { state: "idle" }, ant: { state: "idle" } };
+    var anyScan = scan.bt.state === "running" || scan.ant.state === "running";
+    var rows = [];
+    function rowerRow(d) {
       var saved = savedById(store, d.kind + "-" + d.address.replace(/:/g, "").toLowerCase());
       var inuse = input.address && input.address.toUpperCase() === d.address && input.state === "connected";
       return devRow({
@@ -233,10 +236,24 @@
         rssi: d.rssi, dbm: d.rssi != null ? d.rssi + " dBm" : "",
         button: saved ? "" : saveButton(d.kind, { address: d.address, name: d.name })
       });
-    });
+    }
+    var bs = $("scan-bt");
+    bs.disabled = running || anyScan;
+    bs.textContent = scan.bt.state === "running" ? "Scanning…" : (scan.bt.state === "idle" ? "Scan" : "Scan again");
+    if (running) {
+      setText("rower-listtitle", "Found this session");
+      rows = (c && c.seen || []).map(rowerRow);
+      if (!rows.length) rows.push('<li class="empty">' + (c && bt ? "Searching… rowers show up here as they are found." : "No Bluetooth rower in this session.") + "</li>");
+    } else {
+      setText("rower-listtitle", scan.bt.time ? "Nearby · scanned " + new Date(scan.bt.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Nearby");
+      rows = (scan.bt.found || []).map(rowerRow);
+      var msg = { idle: "Press Scan to look for SmartRow pulleys and FTMS rowers nearby. Wake the rower first (pull the handle).",
+                  running: "Scanning for 10 s… wake the rower now if it sleeps.",
+                  error: "Scan failed: " + esc(scan.bt.error),
+                  done: "Nothing found. Wake the rower (pull the handle, or open the app that rebroadcasts) and scan again." }[scan.bt.state];
+      if (!rows.length || scan.bt.state === "error") rows.unshift('<li class="empty">' + msg + "</li>");
+    }
     if (st.system && st.system.s4_usb) rows.push(devRow({ name: "S4 Monitor", detail: "WaterRower over USB · " + st.system.s4_usb, tag: input.kind === "s4" ? "inuse" : "" }));
-    if (!rows.length) rows.push('<li class="empty">' + (c && bt ? "Searching… rowers show up here as they are found."
-      : "Start a session with the SmartRow or an FTMS rower to see the rowers in range.") + "</li>");
     setHtml("rower-list", rows.join(""));
 
     // heart rate
@@ -254,16 +271,34 @@
     if (a && a.enabled && a.hr_mode && a.hr_mode !== "pinned" && a.hr_mode !== store.modes.hr)
       using += " · " + MODE[store.modes.hr] + " from the next start";
     setHtml("hr-using", using);
-    if (a && a.hr_number) {
-      var sv = savedById(store, "hr-" + a.hr_number);
-      var label = (a.hr_maker ? a.hr_maker + " " : "") + "HR strap #" + a.hr_number;
-      hrRows.push(devRow({
-        name: sv ? sv.nick : label, hi: a.hr_strap, tag: a.hr_strap ? "inuse" : (sv ? "saved" : "new"),
-        detail: "ANT+ heart rate · #" + a.hr_number + (bpm > 0 ? " · " + bpm + " bpm" : ""),
-        button: sv ? "" : saveButton("hr", { ant_number: a.hr_number, name: label })
-      }));
-    } else hrRows.push('<li class="empty">' + (a && a.enabled ? "No strap paired yet. Put the strap on, it pairs within a few seconds."
-      : "Start a session with ANT+ to pair a strap.") + "</li>");
+    function hrRow(number, maker, bpmNow, rssi, inuse) {
+      var sv = savedById(store, "hr-" + number);
+      var label = (maker ? maker + " " : "") + "HR strap #" + number;
+      return devRow({
+        name: sv ? sv.nick : label, hi: inuse, tag: inuse ? "inuse" : (sv ? "saved" : "new"),
+        detail: "ANT+ heart rate · #" + number + (bpmNow > 0 ? " · " + bpmNow + " bpm" : ""),
+        rssi: rssi, dbm: rssi != null ? rssi + " dBm" : undefined,
+        button: sv ? "" : saveButton("hr", { ant_number: number, name: label })
+      });
+    }
+    var as = $("scan-ant");
+    as.disabled = running || anyScan || !(st.system && st.system.ant_dongle);
+    as.textContent = scan.ant.state === "running" ? "Scanning…" : (scan.ant.state === "idle" ? "Scan" : "Scan again");
+    if (running) {
+      setText("hr-listtitle", "Paired strap");
+      if (a && a.hr_number) hrRows.push(hrRow(a.hr_number, a.hr_maker, bpm, null, a.hr_strap));
+      else hrRows.push('<li class="empty">' + (a && a.enabled ? "No strap paired yet. Put the strap on, it pairs within a few seconds."
+        : "ANT+ is off in this session.") + "</li>");
+    } else {
+      setText("hr-listtitle", scan.ant.time ? "Nearby · scanned " + new Date(scan.ant.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Nearby");
+      (scan.ant.found || []).forEach(function (d) { hrRows.push(hrRow(d.ant_number, d.maker, d.bpm, d.rssi, false)); });
+      var hmsg = { idle: st.system && st.system.ant_dongle ? "Press Scan to list the heart rate straps in range. Wear the strap (or wet it) so it sends."
+                         : "No ANT+ USB stick found.",
+                   running: "Listening for 10 s…",
+                   error: "Scan failed: " + esc(scan.ant.error),
+                   done: "No strap heard. Put the strap on (wet the contacts) and scan again." }[scan.ant.state];
+      if (!hrRows.length || scan.ant.state === "error") hrRows.unshift('<li class="empty">' + hmsg + "</li>");
+    }
     setHtml("hr-list", hrRows.join(""));
 
     // saved devices
@@ -393,6 +428,14 @@
         devAction("remove", { id: d.id });
       }
     }
+  });
+  document.querySelectorAll("[data-scan]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      devError = "";
+      api("POST", "/api/scan", { what: b.dataset.scan }).then(function (data) {
+        if (last) last.scan = data.scan;
+      }).catch(function (e) { devError = e.message; }).then(render);
+    });
   });
   $("forget-all").addEventListener("click", function () {
     if (confirm("Forget all saved devices? PiRowFlo then takes the first rower and strap it finds.")) devAction("forget");

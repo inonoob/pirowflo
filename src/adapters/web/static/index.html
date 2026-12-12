@@ -104,7 +104,7 @@
 </main>
 
 <main class="wrap devices" id="view-devices" hidden>
-    <p class="note a-note" id="dev-note" hidden>PiRowFlo is running. Device changes apply at the next start.</p>
+    <p class="note a-note" id="dev-note" hidden>PiRowFlo is running. Device changes apply at the next start, and Scan works once you stop it.</p>
 
     <div class="card a-rower">
       <div>
@@ -116,7 +116,7 @@
       </div>
       <p class="using" id="rower-using">–</p>
       <div>
-        <div class="listhead">Found this session</div>
+        <div class="listhead row-between"><span id="rower-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-bt" data-scan="bt">Scan</button></div>
         <ul class="devlist" id="rower-list"></ul>
       </div>
     </div>
@@ -131,10 +131,10 @@
       </div>
       <p class="using" id="hr-using">–</p>
       <div>
-        <div class="listhead">Paired strap</div>
+        <div class="listhead row-between"><span id="hr-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-ant" data-scan="ant">Scan</button></div>
         <ul class="devlist" id="hr-list"></ul>
       </div>
-      <p class="muted small">While it broadcasts to your watch, the ANT+ stick listens to one strap at a time, so this shows the strap it paired with, not every strap in range.</p>
+      <p class="muted small" id="hr-hint">Scan while PiRowFlo is stopped to see every strap in range. During a session the ANT+ stick listens to one strap, the one it paired with.</p>
     </div>
 
     <div class="card a-saved">

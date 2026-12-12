@@ -22,6 +22,7 @@ import socket
 import socketserver
 import subprocess
 import sys
+import threading
 import time
 import xmlrpc.client
 
@@ -312,7 +313,56 @@ def status():
             "version": VERSION,
         },
         "devices": devices.load(),
+        "scan": scan_status(),
     }
+
+
+# --- scans (Devices tab), only while PiRowFlo is stopped -----------------------------------
+
+ACTIVE_STATES = ("RUNNING", "STARTING", "STOPPING", "BACKOFF")
+_scan_lock = threading.Lock()
+_scan = {"bt": {"state": "idle"}, "ant": {"state": "idle"}}
+
+
+def scan_running():
+    return any(s["state"] == "running" for s in _scan.values())
+
+
+def scan_status():
+    with _scan_lock:
+        return {k: dict(v) for k, v in _scan.items()}
+
+
+def start_scan(what, scanners=None):
+    """Start a Bluetooth ("bt") or ANT+ ("ant") scan in the background."""
+    if what not in _scan:
+        raise ValueError("unknown scan: %r" % (what,))
+    try:
+        active = pick_active(supervisor(timeout=3).supervisor.getAllProcessInfo())
+    except (OSError, xmlrpc.client.Error):
+        active = None  # no supervisor: nothing of ours can be running
+    if active and active["statename"] in ACTIVE_STATES:
+        raise ValueError("Stop PiRowFlo first: it uses the Bluetooth radio and the ANT+ stick.")
+    if scanners is None:
+        from adapters import scan
+        scanners = {"bt": scan.scan_bluetooth, "ant": scan.scan_ant}
+    with _scan_lock:
+        if scan_running():
+            raise ValueError("A scan is already running.")
+        _scan[what] = {"state": "running", "started": time.time(), "seconds": 10}
+
+    def run():
+        try:
+            found = scanners[what]()
+            result = {"state": "done", "found": found}
+        except Exception as e:  # shown on the page
+            logger.warning("Scan %s failed: %s", what, e)
+            result = {"state": "error", "error": str(e) or e.__class__.__name__}
+        result["time"] = time.time()
+        with _scan_lock:
+            _scan[what] = result
+
+    threading.Thread(target=run, name="scan-" + what, daemon=True).start()
 
 
 def devices_action(action, body):
@@ -401,6 +451,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         try:
             if self.path == "/api/start":
+                if scan_running():
+                    raise ValueError("Wait for the scan to finish.")
                 name = start_program(body.get("input"), body.get("outputs") or [])
                 self.send_json({"ok": True, "program": name})
             elif self.path == "/api/stop":
@@ -413,6 +465,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 stop_all(supervisor())
                 run_once(SHUTDOWN_PROGRAM)
                 self.send_json({"ok": True})
+            elif self.path == "/api/scan":
+                start_scan(body.get("what"))
+                self.send_json({"ok": True, "scan": scan_status()})
             elif self.path.startswith("/api/devices/"):
                 action = self.path[len("/api/devices/"):]
                 if action not in DEVICE_ACTIONS:

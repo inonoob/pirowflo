@@ -197,6 +197,50 @@ def test_seen_list_newest_first():
     assert "time" not in seen[0] and seen[1]["age_s"] >= 5
 
 
+# --- scans ---------------------------------------------------------------------------------
+
+def test_parse_ant_scan_message():
+    from adapters import scan
+    # channel 0, HR page 2 (manufacturer 123 = Polar), 70 bpm, flag channel id + rssi,
+    # device #20817 type 120 trans 1, rssi -60
+    info = bytes([0, 0x82, 123, 0, 0, 0, 0, 0, 70, 0xC0, 0x51, 0x51, 120, 1, 0x20, 0xC4, 0x80])
+    number, dev_type, data, rssi = scan.parse_scan_message(info)
+    assert (number, dev_type, data[7], rssi) == (20817, 120, 70, -60)
+    assert scan.parse_scan_message(info[:9]) is None
+
+
+def test_classify_bluetooth():
+    from adapters import scan
+    assert scan.classify("SmartRow 4821", [], {}) == "sr"
+    assert scan.classify("Fire Tablet", [scan.FTMS_SERVICE_UUID], {}) == "ftms"  # no service data
+    bike = {scan.FTMS_SERVICE_UUID: bytes([1, 0x20, 0])}  # machine type: indoor bike
+    assert scan.classify("Bike", [scan.FTMS_SERVICE_UUID], bike) is None
+    assert scan.classify(scan.OWN_NAME, [scan.FTMS_SERVICE_UUID], {}) is None
+    assert scan.classify("Phone", [], {}) is None
+
+
+def test_scan_runs_in_background_and_blocks_a_second_one():
+    import time
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "adapters", "web"))
+    import server
+    server.supervisor = lambda timeout=15: (_ for _ in ()).throw(OSError("no supervisor"))
+    gate = []
+    scanners = {"bt": lambda: (gate.append(1), time.sleep(0.2), [{"kind": "sr"}])[2],
+                "ant": lambda: (_ for _ in ()).throw(RuntimeError("ANT+ stick not ready"))}
+    server.start_scan("bt", scanners)
+    try:
+        server.start_scan("ant", scanners)
+        raise AssertionError("second scan started")
+    except ValueError:
+        pass
+    time.sleep(0.4)
+    assert server.scan_status()["bt"]["found"] == [{"kind": "sr"}]
+    server.start_scan("ant", scanners)
+    time.sleep(0.1)
+    st = server.scan_status()["ant"]
+    assert st["state"] == "error" and "not ready" in st["error"]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
