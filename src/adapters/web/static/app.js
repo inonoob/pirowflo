@@ -105,11 +105,12 @@
 
     // header facts
     var sys = st.system;
-    setText("f-host", sys.hostname + ".local" + (sys.ip ? " · " + sys.ip : " · no network"));
-    setText("f-wifi", sys.wifi_dbm != null ? "Wi‑Fi " + sys.wifi_dbm + " dBm" : "");
-    setText("f-temp", sys.cpu_temp_c != null ? "CPU " + Math.round(sys.cpu_temp_c) + " °C" : "");
-    setText("f-up", duration(sys.uptime_s));
-    setText("f-version", sys.version || "");
+    setText("f-host", sys.hostname + ".local");
+    setText("s-host", sys.hostname + ".local" + (sys.ip ? " · " + sys.ip : " · no network"));
+    setText("s-wifi", sys.wifi_dbm != null ? sys.wifi_dbm + " dBm" : "–");
+    setText("s-temp", sys.cpu_temp_c != null ? Math.round(sys.cpu_temp_c) + " °C" : "–");
+    setText("s-up", sys.uptime_s != null ? duration(sys.uptime_s).replace(/^Up /, "") : "–");
+    setText("f-version", sys.version || "–");
 
     // live values
     var live = running && st.live && st.live.values && Object.keys(st.live.values).length ? st.live.values : null;
@@ -335,8 +336,8 @@
   }
 
   function showView() {
-    var view = { "#devices": "devices", "#settings": "settings" }[location.hash] || "session";
-    ["session", "devices", "settings"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
+    var view = { "#devices": "devices", "#system": "system", "#settings": "system" }[location.hash] || "session";
+    ["session", "devices", "system"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
     document.querySelectorAll(".tabs a").forEach(function (a) {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });

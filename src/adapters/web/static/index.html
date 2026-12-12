@@ -27,13 +27,10 @@
   <nav class="tabs" aria-label="Views">
     <a href="#" data-view="session">Session</a>
     <a href="#devices" data-view="devices">Devices</a>
-    <a href="#settings" data-view="settings">Settings</a>
+    <a href="#system" data-view="system">System</a>
   </nav>
   <div class="facts" id="facts">
     <span id="f-host">–</span>
-    <span id="f-wifi"></span>
-    <span id="f-temp"></span>
-    <span id="f-up"></span>
   </div>
 </header>
 
@@ -90,27 +87,9 @@
         <dt>Bluetooth out</dt><dd id="c-ble">–</dd>
         <dt>ANT+ out</dt><dd id="c-antout">–</dd>
         <dt>Heart rate</dt><dd id="c-hr">–</dd>
-        <dt>Bluetooth radios</dt><dd id="c-bt">–</dd>
-        <dt>ANT+ USB stick</dt><dd id="c-ant">–</dd>
       </dl>
     </div>
 
-    <div class="card a-log">
-      <div class="row-between">
-        <h2>Log</h2>
-        <button type="button" id="log-refresh" class="link">Refresh</button>
-      </div>
-      <pre id="log" class="log">No program has run yet.</pre>
-    </div>
-
-    <div class="card a-system">
-      <h2>System</h2>
-      <div class="flexrow">
-        <button type="button" id="btn-update" class="btn-ghost">Update PiRowFlo</button>
-        <button type="button" id="btn-shutdown" class="btn-ghost danger">Shut down</button>
-      </div>
-      <p class="muted small"><span id="f-version"></span> · <a id="advanced" href="#">Advanced (supervisor)</a></p>
-    </div>
 </main>
 
 <main class="wrap devices" id="view-devices" hidden>
@@ -168,18 +147,41 @@
     </div>
 </main>
 
-<main class="wrap settings" id="view-settings" hidden>
-    <div class="card">
-      <h2>Settings</h2>
+<main class="wrap system" id="view-system" hidden>
+    <div class="card a-pi">
+      <h2>Raspberry Pi</h2>
+      <dl class="kv">
+        <dt>Address</dt><dd id="s-host">–</dd>
+        <dt>Wi‑Fi signal</dt><dd id="s-wifi">–</dd>
+        <dt>CPU temperature</dt><dd id="s-temp">–</dd>
+        <dt>Running for</dt><dd id="s-up">–</dd>
+        <dt>Bluetooth radios</dt><dd id="c-bt">–</dd>
+        <dt>ANT+ USB stick</dt><dd id="c-ant">–</dd>
+        <dt>PiRowFlo version</dt><dd id="f-version">–</dd>
+      </dl>
+      <div class="flexrow">
+        <button type="button" id="btn-update" class="btn-ghost">Update PiRowFlo</button>
+        <button type="button" id="btn-shutdown" class="btn-ghost danger">Shut down</button>
+      </div>
+      <p class="muted small"><a id="advanced" href="#">Advanced (supervisor page)</a></p>
+    </div>
+
+    <div class="card a-look">
+      <h2>Appearance</h2>
       <div class="setting">
-        <div>
-          <b>Appearance</b>
-          <p class="muted small">Day mode is easier to read in a bright room. Auto follows this phone or computer. Saved in this browser.</p>
-        </div>
+        <p class="muted small">Day mode is easier to read in a bright room. Auto follows this phone or computer. Saved in this browser.</p>
         <div class="seg" role="group" aria-label="Appearance" id="theme">
           <button type="button" data-t="dark">Night</button><button type="button" data-t="day">Day</button><button type="button" data-t="auto">Auto</button>
         </div>
       </div>
+    </div>
+
+    <div class="card a-log">
+      <div class="row-between">
+        <h2>Log</h2>
+        <button type="button" id="log-refresh" class="link">Refresh</button>
+      </div>
+      <pre id="log" class="log">No program has run yet.</pre>
     </div>
 </main>
 
