@@ -218,6 +218,21 @@ sudo systemctl enable update-bt-cfg
 
 echo " "
 echo "------------------------------------------------------------"
+echo " setup the PiRowFlo web interface (port 80)                 "
+echo "------------------------------------------------------------"
+echo " "
+
+cp services/web.service services/web.service.tmp
+sed -i 's@#PYTHON3#@'"$python3_path"'@g' services/web.service.tmp
+sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' services/web.service.tmp
+sed -i 's@#USER#@'"$CURRENT_USER"'@g' services/web.service.tmp
+sudo mv services/web.service.tmp /etc/systemd/system/pirowflo-web.service
+sudo chown root:root /etc/systemd/system/pirowflo-web.service
+sudo chmod 644 /etc/systemd/system/pirowflo-web.service
+sudo systemctl enable pirowflo-web
+
+echo " "
+echo "------------------------------------------------------------"
 echo " setup screen setting to start up at boot                   "
 echo "------------------------------------------------------------"
 echo " "

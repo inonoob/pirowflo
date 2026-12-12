@@ -1,0 +1,384 @@
+"""PiRowFlo web interface: a small control panel to start and stop PiRowFlo from a browser.
+
+It replaces the supervisord page on port 9001 for everyday use (that page stays available for
+advanced use). Only the Python standard library is used, so it runs light on a Pi Zero W:
+
+- The page is three static files in static/ (no build step, no framework).
+- Programs are started and stopped through supervisord's XML-RPC interface on 127.0.0.1:9001,
+  the same programs the supervisord page and the OLED screen use.
+- Live values come from /tmp/pirowflo-live.json, which the rower process writes every 0.5 s.
+
+Run: python3 src/adapters/web/server.py [--port 80] [--host 0.0.0.0]
+"""
+
+import argparse
+import glob
+import http.server
+import json
+import logging
+import os
+import socket
+import socketserver
+import subprocess
+import time
+import xmlrpc.client
+
+logger = logging.getLogger("pirowflo.web")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(HERE, "static")
+REPO_DIR = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+
+SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
+LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
+LIVE_MAX_AGE_S = 3
+
+# Same program names as services/supervisord.conf.orig and the OLED screen (screen/settings.py)
+INPUTS = {"s4": "pirowflo_S4_Monitor", "sr": "pirowflo_SR_SmartRow", "ftms": "pirowflo_FTMS_Rower"}
+OUTPUT_SUFFIX = {("ble", "ant"): "Bluetooth_AntPlus", ("ble",): "Bluetooth_only", ("ant",): "AntPlus_only"}
+UPDATE_PROGRAM = "update_PiRowFlo"
+SHUTDOWN_PROGRAM = "shutdown_Raspberry_pi"
+ANT_USB_VENDOR = "0fcf"  # Dynastream (Garmin) ANT+ USB sticks
+
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+                ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml",
+                ".png": "image/png", ".ico": "image/x-icon"}
+
+
+# --- PiRowFlo programs ---------------------------------------------------------------------
+
+def program_name(interface, outputs):
+    """Supervisor program for an input ("s4", "sr", "ftms") and outputs (["ble"], ["ant"], both)."""
+    if interface not in INPUTS:
+        raise ValueError("unknown input: %r" % (interface,))
+    key = tuple(o for o in ("ble", "ant") if o in outputs)
+    if key not in OUTPUT_SUFFIX:
+        raise ValueError("pick at least one output (ble, ant)")
+    return INPUTS[interface] + "_" + OUTPUT_SUFFIX[key]
+
+
+def parse_program(name):
+    """(input, outputs) of a PiRowFlo program name, or (None, []) for another program."""
+    for interface, prefix in INPUTS.items():
+        if name.startswith(prefix + "_"):
+            suffix = name[len(prefix) + 1:]
+            for outputs, s in OUTPUT_SUFFIX.items():
+                if s == suffix:
+                    return interface, list(outputs)
+    return None, []
+
+
+def pick_active(processes):
+    """The PiRowFlo program that is not stopped: running first, then failed. None if all stopped."""
+    ours = [p for p in processes if parse_program(p["name"])[0]]
+    for states in (("RUNNING", "STARTING", "STOPPING"), ("BACKOFF", "FATAL", "EXITED")):
+        for p in ours:
+            if p["statename"] in states:
+                return p
+    return None
+
+
+class TimeoutTransport(xmlrpc.client.Transport):
+    def __init__(self, timeout):
+        super().__init__()
+        self.timeout = timeout
+
+    def make_connection(self, host):
+        conn = super().make_connection(host)
+        conn.timeout = self.timeout
+        return conn
+
+
+def supervisor(timeout=15):
+    """A new XML-RPC proxy per call: ServerProxy objects are not safe to share between threads."""
+    return xmlrpc.client.ServerProxy(SUPERVISOR_URL, transport=TimeoutTransport(timeout))
+
+
+def stop_all(rpc):
+    """Stop every running PiRowFlo program, so two never compete for the radios."""
+    for p in rpc.supervisor.getAllProcessInfo():
+        if parse_program(p["name"])[0] and p["statename"] in ("RUNNING", "STARTING", "BACKOFF"):
+            try:
+                rpc.supervisor.stopProcess(p["name"], True)
+            except xmlrpc.client.Fault as e:
+                if "NOT_RUNNING" not in e.faultString:
+                    raise
+
+
+def start_program(interface, outputs):
+    name = program_name(interface, outputs)
+    rpc = supervisor()
+    stop_all(rpc)
+    try:
+        rpc.supervisor.startProcess(name, False)  # don't wait: the page shows STARTING meanwhile
+    except xmlrpc.client.Fault as e:
+        if "ALREADY_STARTED" not in e.faultString:
+            raise
+    return name
+
+
+def run_once(name):
+    """Start a one-shot program (update, shutdown)."""
+    try:
+        supervisor().supervisor.startProcess(name, False)
+    except xmlrpc.client.Fault as e:
+        if "ALREADY_STARTED" not in e.faultString:
+            raise
+
+
+def program_log(name, length=6000):
+    """The end of a program's output (stdout and stderr), as text."""
+    rpc = supervisor(timeout=5)
+    parts = []
+    for tail in (rpc.supervisor.tailProcessStdoutLog, rpc.supervisor.tailProcessStderrLog):
+        try:
+            text, _offset, _overflow = tail(name, 0, length)
+            parts.append(text)
+        except xmlrpc.client.Fault:
+            pass
+    lines = "".join(parts).splitlines()
+    # Python log lines start with the time, so sorting merges the two streams in order
+    if all(line[:4].isdigit() for line in lines if line):
+        lines.sort()
+    return "\n".join(lines[-60:])
+
+
+# --- System facts --------------------------------------------------------------------------
+
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def get_ip():
+    try:
+        # No packet is sent: connecting a UDP socket only picks the outgoing interface.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            ip = s.getsockname()[0]
+        if ip and not ip.startswith("127.") and ip != "0.0.0.0":
+            return ip
+    except OSError:
+        pass
+    return None
+
+
+def cpu_temp_c():
+    text = read_text("/sys/class/thermal/thermal_zone0/temp")
+    try:
+        return round(int(text) / 1000, 1)
+    except (TypeError, ValueError):
+        return None
+
+
+def uptime_s():
+    text = read_text("/proc/uptime")
+    try:
+        return int(float(text.split()[0]))
+    except (AttributeError, IndexError, ValueError):
+        return None
+
+
+def wifi_dbm():
+    """Signal level of the first Wi-Fi interface, from /proc/net/wireless."""
+    text = read_text("/proc/net/wireless") or ""
+    for line in text.splitlines()[2:]:
+        parts = line.split()
+        if len(parts) > 3:
+            try:
+                return int(float(parts[3].rstrip(".")))
+            except ValueError:
+                pass
+    return None
+
+
+def ant_dongle_found():
+    for path in glob.glob("/sys/bus/usb/devices/*/idVendor"):
+        if (read_text(path) or "").strip() == ANT_USB_VENDOR:
+            return True
+    return False
+
+
+def bluetooth_adapters():
+    return len(glob.glob("/sys/class/bluetooth/hci*"))
+
+
+def read_live(now=None):
+    """The live data of the rower process, or None if missing or older than 3 s."""
+    text = read_text(LIVE_FILE)
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    now = time.time() if now is None else now
+    if now - data.get("time", 0) > LIVE_MAX_AGE_S:
+        return None
+    return data
+
+
+def git_version():
+    try:
+        out = subprocess.run(["git", "-C", REPO_DIR, "log", "-1", "--format=%h %cs"],
+                             capture_output=True, text=True, timeout=5)
+        branch = subprocess.run(["git", "-C", REPO_DIR, "rev-parse", "--abbrev-ref", "HEAD"],
+                                capture_output=True, text=True, timeout=5)
+        if out.returncode == 0:
+            return (branch.stdout.strip() + " " + out.stdout.strip()).strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+VERSION = None
+
+
+def status():
+    program = {"name": None, "state": "STOPPED", "input": None, "outputs": [], "since": None,
+               "description": ""}
+    supervisor_ok = True
+    try:
+        active = pick_active(supervisor(timeout=3).supervisor.getAllProcessInfo())
+        if active:
+            interface, outputs = parse_program(active["name"])
+            program.update(name=active["name"], state=active["statename"], input=interface,
+                           outputs=outputs, since=active.get("start") or None,
+                           description=active.get("description", ""))
+    except (OSError, xmlrpc.client.Error) as e:
+        supervisor_ok = False
+        program["state"] = "NO SUPERVISOR"
+        logger.debug("supervisor not reachable: %s", e)
+    return {
+        "time": time.time(),
+        "supervisor": supervisor_ok,
+        "program": program,
+        "live": read_live(),
+        "system": {
+            "hostname": socket.gethostname(),
+            "ip": get_ip(),
+            "cpu_temp_c": cpu_temp_c(),
+            "uptime_s": uptime_s(),
+            "wifi_dbm": wifi_dbm(),
+            "ant_dongle": ant_dongle_found(),
+            "bluetooth_adapters": bluetooth_adapters(),
+            "version": VERSION,
+        },
+    }
+
+
+# --- HTTP ----------------------------------------------------------------------------------
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "PiRowFlo"
+
+    def log_message(self, fmt, *args):
+        logger.debug("%s " + fmt, self.address_string(), *args)
+
+    def send_json(self, data, code=200):
+        body = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_static(self, name):
+        path = os.path.realpath(os.path.join(STATIC_DIR, name))
+        ext = os.path.splitext(path)[1]
+        if not path.startswith(STATIC_DIR + os.sep) or ext not in STATIC_TYPES or not os.path.isfile(path):
+            self.send_error(404)
+            return
+        with open(path, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", STATIC_TYPES[ext])
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/":
+            self.send_static("index.html")
+        elif path == "/api/status":
+            self.send_json(status())
+        elif path == "/api/log":
+            st = status()["program"]
+            name = st["name"]
+            text = ""
+            if name:
+                try:
+                    text = program_log(name)
+                except (OSError, xmlrpc.client.Error) as e:
+                    text = "Could not read the log: %s" % e
+            self.send_json({"program": name, "text": text})
+        else:
+            self.send_static(path.lstrip("/"))
+
+    def do_POST(self):
+        # Only JSON bodies: a browser can't send one from another site without asking first,
+        # so a web page elsewhere can't start or shut down the Pi behind the user's back.
+        if not self.headers.get("Content-Type", "").startswith("application/json"):
+            self.send_json({"error": "JSON body required"}, 415)
+            return
+        try:
+            length = min(int(self.headers.get("Content-Length", 0)), 10000)
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            self.send_json({"error": "bad JSON"}, 400)
+            return
+        try:
+            if self.path == "/api/start":
+                name = start_program(body.get("input"), body.get("outputs") or [])
+                self.send_json({"ok": True, "program": name})
+            elif self.path == "/api/stop":
+                stop_all(supervisor())
+                self.send_json({"ok": True})
+            elif self.path == "/api/update":
+                run_once(UPDATE_PROGRAM)
+                self.send_json({"ok": True})
+            elif self.path == "/api/shutdown":
+                stop_all(supervisor())
+                run_once(SHUTDOWN_PROGRAM)
+                self.send_json({"ok": True})
+            else:
+                self.send_json({"error": "not found"}, 404)
+        except ValueError as e:
+            self.send_json({"error": str(e)}, 400)
+        except xmlrpc.client.Fault as e:
+            self.send_json({"error": "supervisor: " + e.faultString}, 502)
+        except (OSError, xmlrpc.client.Error) as e:
+            self.send_json({"error": "supervisor not reachable: %s" % e}, 503)
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def main():
+    global VERSION
+    parser = argparse.ArgumentParser(description="PiRowFlo web interface")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PIROWFLO_WEB_PORT", 80)))
+    parser.add_argument("--debug", action="store_true")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
+                        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    VERSION = git_version()
+    server = Server((args.host, args.port), Handler)
+    logger.info("PiRowFlo web interface on http://%s:%d", args.host, args.port)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

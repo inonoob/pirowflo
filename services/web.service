@@ -1,0 +1,15 @@
+[Unit]
+Description=PiRowFlo web interface (http://<hostname>.local)
+After=network.target supervisord.service
+
+[Service]
+User=#USER#
+Group=#USER#
+ExecStart=#PYTHON3# #REPO_DIR#/src/adapters/web/server.py --port 80
+# port 80 without running as root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
