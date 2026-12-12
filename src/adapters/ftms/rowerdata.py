@@ -6,9 +6,15 @@ several messages (the "More Data" bit), and some send a field only now and then.
 
 Values are returned in the units of the spec: stroke rate in 0.5/min, distance in m,
 pace in s/500 m, power in W, energy in kcal, time in s.
+
+A message cut off before its last fields (as when a sender fills it beyond the 20 bytes that
+fit a default BLE notification, like the SmartRow app does) still gives the fields before the cut.
 """
 
+import logging
 import struct
+
+logger = logging.getLogger(__name__)
 
 # Flag bit -> fields, in the order they appear in the message: (name, struct format).
 # Bit 0 ("More Data") is inverted: the stroke rate and stroke count are present when it is 0.
@@ -38,7 +44,8 @@ MACHINE_TYPE_ROWER = 1 << 4
 def parse(data):
     """Return a dict with the fields present in one Rower Data message.
 
-    Raises ValueError if the message is shorter than its flags announce.
+    Raises ValueError if the message is too short for its flags. A message that is cut off
+    after at least one complete field gives the complete fields before the cut.
     """
     data = bytes(data)
     if len(data) < 2:
@@ -46,22 +53,24 @@ def parse(data):
     flags = struct.unpack_from("<H", data, 0)[0]
     offset = 2
     values = {}
+    parsed = 0
     for bit, fields in _FIELDS:
         present = not flags & 1 if bit == 0 else flags & (1 << bit)
         if not present:
             continue
         for name, fmt in fields:
+            size = 3 if fmt == "3" else struct.calcsize("<" + fmt)
+            if offset + size > len(data):
+                if parsed == 0:
+                    raise ValueError("Rower Data too short for %s (flags 0x%04x)" % (name, flags))
+                logger.debug("Rower Data cut off at %s after %d bytes (flags 0x%04x)", name, len(data), flags)
+                return values
             if fmt == "3":
-                if offset + 3 > len(data):
-                    raise ValueError("Rower Data too short for %s (flags 0x%04x)" % (name, flags))
                 value = int.from_bytes(data[offset:offset + 3], "little")
-                offset += 3
             else:
-                size = struct.calcsize("<" + fmt)
-                if offset + size > len(data):
-                    raise ValueError("Rower Data too short for %s (flags 0x%04x)" % (name, flags))
                 value = struct.unpack_from("<" + fmt, data, offset)[0]
-                offset += size
+            offset += size
+            parsed += 1
             if _NOT_AVAILABLE.get(name) == value:
                 continue
             values[name] = value
