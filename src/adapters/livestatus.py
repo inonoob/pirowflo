@@ -45,6 +45,8 @@ def snapshot(values):
         "heart_rate": values.get("heart_rate", 0),
         "elapsed_s": values.get("elapsedtime", 0),
         "kcal": values.get("total_kcal", 0),
+        "drive_s": values.get("drive_time", 0),             # S4 only, 0 = unknown
+        "ratio": values.get("stroke_ratio", 0),             # recovery / drive, S4 only
     }
 
 

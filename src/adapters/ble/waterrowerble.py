@@ -503,9 +503,9 @@ def Waterrower_poll():
     global WaterrowerValuesRaw_polled
 
     if ble_in_q_value:
-        WaterrowerValuesRaw = ble_in_q_value.pop()
-        for keys in WaterrowerValuesRaw:
-            WaterrowerValuesRaw[keys] = int(WaterrowerValuesRaw[keys])
+        # Convert a copy: the dict is also the latest value the OLED screen and web page show
+        # (LatestDeque), and converting it in place cut off their decimals (pace, drive time).
+        WaterrowerValuesRaw = {k: int(v) for k, v in ble_in_q_value.pop().items()}
 
         if WaterrowerValuesRaw_polled != WaterrowerValuesRaw:
             WaterrowerValuesRaw_polled = WaterrowerValuesRaw

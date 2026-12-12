@@ -117,7 +117,8 @@ def waiting(d, fonts, route, ip, text):
 
 
 def live(d, fonts, route, v, paused, note=None):
-    """Live workout: pace big, then strokes/min, metres and watts."""
+    """Live workout: pace big (with drive time and ratio from an S4), then strokes/min, metres
+    and watts."""
     d.text((1, 0), route, font=fonts.px(8), fill=1)
     rtext(d, 127, 0, mmss(v.get("elapsed_s")), fonts.px(8))
     d.line((0, 9, 127, 9), fill=1)
@@ -126,6 +127,9 @@ def live(d, fonts, route, v, paused, note=None):
         ctext(d, 31, note, fonts.px(8))
     elif paused:
         ctext(d, 31, "paused", fonts.px(8))
+    elif v.get("ratio"):
+        # S4 only: drive time and recovery:drive ratio next to the pace unit
+        ctext(d, 31, "/500m  %.1fs 1:%.1f" % (v.get("drive_s") or 0, v["ratio"]), fonts.px(8))
     else:
         ctext(d, 31, "/500m", fonts.px(8))
     d.line((0, 40, 127, 40), fill=1)

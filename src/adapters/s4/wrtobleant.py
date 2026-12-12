@@ -26,6 +26,8 @@ Depeding on thoses cases send to the bluetooth module only the value dict with t
 
 IGNORE_LIST = ['graph', 'tank_volume', 'display_sec_dec']
 POWER_AVG_STROKES = 4
+# The S4 stroke timers (avg_time_stroke_whole / _pull) count in 25 ms steps.
+S4_TIMER_S = 0.025
 # No paddle pulse for this long means the rower stands still. It was 300 ms, which a slow
 # recovery already exceeds: the power average was cleared every stroke and stayed 0.
 STANDSTILL_MS = 2000
@@ -97,7 +99,12 @@ class DataLogger(object):
                 'total_kcal_min': 0,
                 'heart_rate': 0,
                 'elapsedtime': 0.0,
+                'drive_time': 0.0,      # s, average drive (pull) of the last strokes
+                'recovery_time': 0.0,   # s, average recovery
+                'stroke_ratio': 0.0,    # recovery / drive, e.g. 2.0 for 1 : 2
             }
+        self._stroke_whole = 0
+        self._stroke_pull = 0
         self.WRValues = deepcopy(self.WRValues_rst)
         self.WRValues_standstill = deepcopy(self.WRValues_rst)
         self.BLEvalues = deepcopy(self.WRValues_rst)
@@ -142,6 +149,12 @@ class DataLogger(object):
             # 387/388 with a strap at 131/132 bpm); the heart rate is the low byte.
             # Without masking, 256 also blocked the ANT+ strap heart rate (only used at 0).
             self.WRValues.update({'heart_rate': event['value'] & 0xff})
+        if event['type'] == 'avg_time_stroke_whole':
+            self._stroke_whole = event['value']
+            self.StrokeTimes()
+        if event['type'] == 'avg_time_stroke_pull':
+            self._stroke_pull = event['value']
+            self.StrokeTimes()
         if event['type'] == 'display_sec':
             self.secondsWR = event['value']
         if event['type'] == 'display_min':
@@ -206,6 +219,20 @@ class DataLogger(object):
         self.WRValues.update({'elapsedtime': self.elapsetime})
         self.elapsetimeprevious = self.elapsetime
 
+    def StrokeTimes(self):
+        # Drive time, recovery time and their ratio from the S4's average stroke and drive
+        # times. Before the first stroke both are 0; a drive as long as the whole stroke
+        # would give no recovery, so only use pairs that make sense.
+        whole, pull = self._stroke_whole, self._stroke_pull
+        if pull > 0 and whole > pull:
+            drive = pull * S4_TIMER_S
+            recovery = (whole - pull) * S4_TIMER_S
+            self.WRValues.update({'drive_time': round(drive, 2),
+                                  'recovery_time': round(recovery, 2),
+                                  'stroke_ratio': round(recovery / drive, 1)})
+        else:
+            self.WRValues.update({'drive_time': 0.0, 'recovery_time': 0.0, 'stroke_ratio': 0.0})
+
     def WRValuesStandstill(self):
         self.WRValues_standstill = deepcopy(self.WRValues)
         self.WRValues_standstill.update({'stroke_rate': 0})
@@ -216,6 +243,8 @@ class DataLogger(object):
         # an ANT+ dongle. The ANT+ heart rate is still used when the S4 has none (0).
         self.WRValues_standstill.update({'speed': 0})
         self.WRValues_standstill.update({'watts': 0})
+        self.WRValues_standstill.update({'drive_time': 0.0, 'recovery_time': 0.0,
+                                         'stroke_ratio': 0.0})
 
     def avgInstaPowercalc(self,watts):
         if self._StrokeStart:
