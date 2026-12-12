@@ -5,6 +5,7 @@
   --ok: #6FD39A; --warn: #E8C26A; --bad: #F2A79E; --bad-bg: #3A2422;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 h1, h2 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 h1 { font-size: 24px; }
@@ -68,7 +69,54 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .kv dd { margin: 0; text-align: right; }
 .log { margin: 0; background: #0A0F12; border-radius: 10px; padding: 12px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; color: #B8C7CE; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
 
+/* Header tabs */
+.tabs { display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.tabs a { padding: 8px 16px; border-radius: 9px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+.tabs a[aria-current="page"] { background: var(--accent-bg); color: var(--text); }
+
+/* Devices view */
+.devices { grid-template-areas: "note note" "rower hr" "saved help"; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.a-note { grid-area: note; } .a-rower { grid-area: rower; } .a-hr { grid-area: hr; }
+.a-saved { grid-area: saved; } .a-help { grid-area: help; }
+@media (max-width: 860px) {
+  .devices { grid-template-columns: minmax(0, 1fr); grid-template-areas: "note" "rower" "hr" "saved" "help"; }
+}
+.note { margin: 0; padding: 12px 16px; border-radius: 12px; background: #2E2A1C; color: var(--warn); font-size: 14px; }
+.sub { margin: 4px 0 0; }
+.seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--line2); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; color: #B8C7CE; padding: 8px 16px; border-radius: 8px; font-size: 14px; min-height: 38px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
+.using { margin: 0; font-size: 14px; }
+.using b { font-weight: 600; }
+.listhead { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.devlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.devlist li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; }
+.devlist li.hi { background: #132A31; }
+.devlist li.empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
+.devlist .grow { flex: 1; min-width: 0; }
+.devlist .name { font-weight: 600; overflow-wrap: anywhere; }
+.devlist .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; vertical-align: 2px; }
+.tag.inuse { background: #17332A; color: var(--ok); } .tag.saved { background: var(--accent-bg); color: #9BE0EF; }
+.tag.new { background: #2A2F35; color: #B8C7CE; }
+.star { color: var(--warn); }
+.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.bars i { width: 3px; background: var(--line2); border-radius: 1px; }
+.bars i.on { background: var(--accent); }
+.dbm { font-size: 12px; color: var(--muted); width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+.btn-sm { min-height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; font-size: 13px; }
+.btn-sm.save { border-color: var(--accent); color: var(--accent); }
+.btn-sm.danger { border-color: #6B3A36; color: var(--bad); }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.help { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; font-size: 14px; }
+.help dt { font-weight: 600; } .help dd { margin: 0; color: #B8C7CE; }
+
 @media (max-width: 560px) {
+  .top { padding: 12px 16px; }
+  .devlist li { flex-wrap: wrap; }
+  .devlist .grow { flex-basis: 55%; }
+  .devlist .actions { flex-basis: 100%; justify-content: flex-start; }
+  .dbm { width: auto; }
   .wrap { padding: 16px; gap: 16px; }
   .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #inputs .grid3, #outputs .grid3 { grid-template-columns: 1fr; }

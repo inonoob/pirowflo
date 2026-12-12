@@ -21,6 +21,7 @@ import re
 import socket
 import socketserver
 import subprocess
+import sys
 import time
 import xmlrpc.client
 
@@ -29,6 +30,9 @@ logger = logging.getLogger("pirowflo.web")
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
 REPO_DIR = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.join(REPO_DIR, "src"))
+
+from adapters import devices  # noqa: E402  (saved devices, shared with the rower process)
 
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
@@ -223,6 +227,15 @@ def ant_dongle_found():
     return False
 
 
+def s4_usb():
+    """The tty of a WaterRower S4 on USB (its USB product name has "WR" in it), or None."""
+    for path in sorted(glob.glob("/sys/class/tty/ttyACM*")):
+        product = read_text(os.path.join(path, "device", "..", "product")) or ""
+        if "WR" in product:
+            return "/dev/" + os.path.basename(path)
+    return None
+
+
 def bluetooth_adapters():
     """The Bluetooth radios, e.g. [{"name": "hci0", "usb": False}, {"name": "hci1", "usb": True}].
 
@@ -295,9 +308,32 @@ def status():
             "wifi_dbm": wifi_dbm(),
             "ant_dongle": ant_dongle_found(),
             "bluetooth_adapters": bluetooth_adapters(),
+            "s4_usb": s4_usb(),
             "version": VERSION,
         },
+        "devices": devices.load(),
     }
+
+
+def devices_action(action, body):
+    """Change the saved devices (POST /api/devices/<action>); returns the new store."""
+    if action == "mode":
+        return devices.set_mode(body.get("which"), body.get("mode"))
+    if action == "save":
+        return devices.add(body.get("kind"), body.get("address"), body.get("ant_number"),
+                           body.get("name"), body.get("nick"))
+    if action == "rename":
+        return devices.rename(body.get("id"), body.get("nick"))
+    if action == "default":
+        return devices.set_default(body.get("id"))
+    if action == "remove":
+        return devices.remove(body.get("id"))
+    if action == "forget":
+        return devices.forget_all()
+    raise ValueError("unknown action: %r" % (action,))
+
+
+DEVICE_ACTIONS = ("mode", "save", "rename", "default", "remove", "forget")
 
 
 # --- HTTP ----------------------------------------------------------------------------------
@@ -377,9 +413,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 stop_all(supervisor())
                 run_once(SHUTDOWN_PROGRAM)
                 self.send_json({"ok": True})
+            elif self.path.startswith("/api/devices/"):
+                action = self.path[len("/api/devices/"):]
+                if action not in DEVICE_ACTIONS:
+                    self.send_json({"error": "not found"}, 404)
+                    return
+                try:
+                    store = devices_action(action, body)
+                except OSError as e:
+                    self.send_json({"error": "could not save the devices: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True, "devices": store})
             else:
                 self.send_json({"error": "not found"}, 404)
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             self.send_json({"error": str(e)}, 400)
         except xmlrpc.client.Fault as e:
             self.send_json({"error": "supervisor: " + e.faultString}, 502)

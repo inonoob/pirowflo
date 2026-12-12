@@ -128,6 +128,7 @@
     var radios = sys.bluetooth_adapters || [];
     setText("c-bt", radios.length ? radios.map(function (r) { return r.usb ? "USB" : "built-in"; }).join(" + ") : "Not found");
     setText("c-ant", sys.ant_dongle ? "Found" : "Not found");
+    renderDevices(st, running);
   }
 
   // "connections" in the live file (rower program): what the rower, Bluetooth and ANT+ are doing
@@ -158,6 +159,153 @@
                 broadcasting: a.watch_heard ? "Broadcasting · watch heard" : "Broadcasting" }[a.enabled ? a.state : "off"];
     setText("c-antout", ant || dash);
     if (!(live && live.heart_rate > 0)) setText("c-hr", a.enabled && a.hr_strap ? "Strap paired, no beat" : "No signal");
+  }
+
+  // --- Devices view ---
+  var KIND = { ftms: "FTMS rower", sr: "SmartRow", hr: "ANT+ heart rate" };
+  var MODE = { auto: "Auto", fav: "Favourites", manual: "Manual", pinned: "Fixed in the settings" };
+  var devError = "";
+
+  function esc(t) {
+    return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function setHtml(id, html) { var el = $(id); if (el.innerHTML !== html) el.innerHTML = html; }
+  function bars(rssi) {
+    // -50 dBm or better: 4 bars, -90 or worse: 1
+    var n = rssi == null ? 0 : Math.max(1, Math.min(4, Math.round((rssi + 100) / 12.5)));
+    var h = [5, 8, 11, 14], out = '<span class="bars" aria-label="Signal ' + n + ' of 4">';
+    for (var i = 0; i < 4; i++) out += '<i class="' + (i < n ? "on" : "") + '" style="height:' + h[i] + 'px"></i>';
+    return out + "</span>";
+  }
+  function savedById(store, id) {
+    for (var i = 0; i < store.saved.length; i++) if (store.saved[i].id === id) return store.saved[i];
+    return null;
+  }
+  function devRow(o) {  // o: name, tag, detail, rssi, dbm, button (html), hi
+    return '<li class="' + (o.hi ? "hi" : "") + '"><div class="grow"><div class="name">' + esc(o.name) +
+      (o.tag ? ' <span class="tag ' + o.tag + '">' + { inuse: "In use", saved: "Saved", "new": "New" }[o.tag] + "</span>" : "") +
+      '</div><div class="detail">' + esc(o.detail) + "</div></div>" +
+      (o.dbm !== undefined ? bars(o.rssi) + '<span class="dbm">' + esc(o.dbm) + "</span>" : "") +
+      (o.button || "") + "</li>";
+  }
+  function saveButton(kind, attrs) {
+    var a = 'data-act="save" data-kind="' + kind + '"';
+    for (var k in attrs) a += " data-" + k + '="' + esc(attrs[k]) + '"';
+    return '<button type="button" class="btn-sm save" ' + a + ">Save</button>";
+  }
+
+  function renderDevices(st, running) {
+    var store = st.devices || { modes: { rower: "fav", hr: "fav" }, saved: [] };
+    var c = running && st.live ? st.live.connections : null;
+    $("dev-note").hidden = !running;
+    document.querySelectorAll("[data-mode]").forEach(function (g) {
+      g.querySelectorAll("button").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(store.modes[g.dataset.mode] === b.dataset.m));
+      });
+    });
+
+    // rower
+    var input = c && c.input ? c.input : {};
+    var bt = input.kind === "sr" || input.kind === "ftms";
+    var using;
+    if (!c) using = "Not running. " + MODE[store.modes.rower] + " is used at the next start.";
+    else if (input.kind === "s4") using = "S4 Monitor over USB" + (input.port ? " (" + input.port + ")" : "") + ": no choice needed.";
+    else {
+      var rm = c.rower_mode || {}, mode = MODE[rm.mode] || MODE[store.modes.rower];
+      var who = input.address ? (nickFor(store, input.address) || input.name || input.address) : null;
+      if (input.state === "connected" || input.state === "connecting") using = mode + " · using <b>" + esc(who) + "</b>";
+      else if (rm.wanted && rm.wanted.length) using = mode + " · looking for <b>" + esc(rm.wanted.join(", ")) + "</b>…";
+      else using = mode + " · searching…";
+    }
+    if (c && input.kind !== "s4" && c.rower_mode && MODE[c.rower_mode.mode] && c.rower_mode.mode !== "pinned" &&
+        c.rower_mode.mode !== store.modes.rower) using += " · " + MODE[store.modes.rower] + " from the next start";
+    setHtml("rower-using", using);
+
+    var rows = (c && c.seen || []).map(function (d) {
+      var saved = savedById(store, d.kind + "-" + d.address.replace(/:/g, "").toLowerCase());
+      var inuse = input.address && input.address.toUpperCase() === d.address && input.state === "connected";
+      return devRow({
+        name: saved ? saved.nick : d.name, hi: inuse,
+        tag: inuse ? "inuse" : (saved ? "saved" : "new"),
+        detail: KIND[d.kind] + " · " + (saved && saved.nick !== d.name ? d.name + " · " : "") + d.address,
+        rssi: d.rssi, dbm: d.rssi != null ? d.rssi + " dBm" : "",
+        button: saved ? "" : saveButton(d.kind, { address: d.address, name: d.name })
+      });
+    });
+    if (st.system && st.system.s4_usb) rows.push(devRow({ name: "S4 Monitor", detail: "WaterRower over USB · " + st.system.s4_usb, tag: input.kind === "s4" ? "inuse" : "" }));
+    if (!rows.length) rows.push('<li class="empty">' + (c && bt ? "Searching… rowers show up here as they are found."
+      : "Start a session with the SmartRow or an FTMS rower to see the rowers in range.") + "</li>");
+    setHtml("rower-list", rows.join(""));
+
+    // heart rate
+    var a = c && c.ant ? c.ant : null, hrRows = [];
+    var bpm = st.live && st.live.values ? st.live.values.heart_rate : 0;
+    if (!a || !a.enabled) using = c ? "ANT+ is off in this session." : "Not running. " + MODE[store.modes.hr] + " is used at the next start.";
+    else {
+      var hm = MODE[a.hr_mode] || MODE[store.modes.hr];
+      if (a.hr_number) {
+        var nick = nickForHr(store, a.hr_number);
+        using = hm + " · using <b>" + esc(nick || "strap #" + a.hr_number) + "</b>" + (bpm > 0 ? " · " + bpm + " bpm" : "");
+      } else if (a.hr_strap) using = hm + " · strap paired, reading its number…";
+      else using = hm + " · " + (a.hr_wanted ? "looking for <b>" + esc(a.hr_wanted) + "</b>…" : "listening for a strap…");
+    }
+    if (a && a.enabled && a.hr_mode && a.hr_mode !== "pinned" && a.hr_mode !== store.modes.hr)
+      using += " · " + MODE[store.modes.hr] + " from the next start";
+    setHtml("hr-using", using);
+    if (a && a.hr_number) {
+      var sv = savedById(store, "hr-" + a.hr_number);
+      var label = (a.hr_maker ? a.hr_maker + " " : "") + "HR strap #" + a.hr_number;
+      hrRows.push(devRow({
+        name: sv ? sv.nick : label, hi: a.hr_strap, tag: a.hr_strap ? "inuse" : (sv ? "saved" : "new"),
+        detail: "ANT+ heart rate · #" + a.hr_number + (bpm > 0 ? " · " + bpm + " bpm" : ""),
+        button: sv ? "" : saveButton("hr", { ant_number: a.hr_number, name: label })
+      }));
+    } else hrRows.push('<li class="empty">' + (a && a.enabled ? "No strap paired yet. Put the strap on, it pairs within a few seconds."
+      : "Start a session with ANT+ to pair a strap.") + "</li>");
+    setHtml("hr-list", hrRows.join(""));
+
+    // saved devices
+    var defaults = 0, saved = store.saved.map(function (d) {
+      if (d.default) defaults++;
+      var detail = KIND[d.kind] + " · " + (d.kind === "hr" ? "#" + d.ant_number : d.address) + (d.nick !== d.name ? " · " + d.name : "");
+      return '<li><div class="grow"><div class="name">' + esc(d.nick) + (d.default ? ' <span class="star" title="Default">★</span>' : "") +
+        '</div><div class="detail">' + esc(detail) + '</div></div><div class="actions">' +
+        '<button type="button" class="btn-sm" data-act="rename" data-id="' + esc(d.id) + '">Rename</button>' +
+        (d.default ? "" : '<button type="button" class="btn-sm" data-act="default" data-id="' + esc(d.id) + '">★ Default</button>') +
+        '<button type="button" class="btn-sm danger" data-act="remove" data-id="' + esc(d.id) + '">Remove</button></div></li>';
+    });
+    setHtml("saved-list", saved.join("") || '<li class="empty">Nothing saved yet. Save a rower or strap from the lists above while a session runs.</li>');
+    $("forget-all").hidden = !store.saved.length;
+    var de = $("dev-error"); de.textContent = devError; de.hidden = !devError;
+  }
+  function nickFor(store, address) {
+    for (var i = 0; i < store.saved.length; i++) {
+      var d = store.saved[i];
+      if (d.address && d.address.toUpperCase() === String(address).toUpperCase()) return d.nick;
+    }
+    return null;
+  }
+  function nickForHr(store, number) {
+    var d = savedById(store, "hr-" + number);
+    return d ? d.nick : null;
+  }
+
+  function devAction(action, body) {
+    devError = "";
+    return api("POST", "/api/devices/" + action, body || {}).then(function (data) {
+      if (last) last.devices = data.devices;
+    }).catch(function (e) { devError = e.message; }).then(render);
+  }
+
+  function showView() {
+    var view = location.hash === "#devices" ? "devices" : "session";
+    $("view-session").hidden = view !== "session";
+    $("view-devices").hidden = view !== "devices";
+    document.querySelectorAll(".tabs a").forEach(function (a) {
+      if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
   }
 
   // --- data ---
@@ -222,6 +370,36 @@
       action("/api/shutdown", {});
     }
   });
+  document.querySelectorAll("[data-mode] button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      devAction("mode", { which: b.parentNode.dataset.mode, mode: b.dataset.m });
+    });
+  });
+  $("view-devices").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-act]");
+    if (!b) return;
+    var act = b.dataset.act, store = last && last.devices, d = store && savedById(store, b.dataset.id);
+    if (act === "save") {
+      devAction("save", { kind: b.dataset.kind, address: b.dataset.address, ant_number: b.dataset.ant_number ? Number(b.dataset.ant_number) : undefined, name: b.dataset.name });
+    } else if (act === "rename" && d) {
+      var nick = prompt("Name for " + d.name, d.nick);
+      if (nick !== null) devAction("rename", { id: d.id, nick: nick });
+    } else if (act === "default" && d) {
+      devAction("default", { id: d.id });
+    } else if (act === "remove" && d) {
+      var alone = !store.saved.some(function (o) { return o.kind === d.kind && o.id !== d.id; });
+      var manual = store.modes[d.kind === "hr" ? "hr" : "rower"] === "manual";
+      if (confirm("Remove " + d.nick + "?" + (manual && alone ? " Manual then has no device to wait for and takes the first one it finds." : ""))) {
+        devAction("remove", { id: d.id });
+      }
+    }
+  });
+  $("forget-all").addEventListener("click", function () {
+    if (confirm("Forget all saved devices? PiRowFlo then takes the first rower and strap it finds.")) devAction("forget");
+  });
+  window.addEventListener("hashchange", showView);
+  showView();
+
   $("advanced").href = location.protocol + "//" + location.hostname + ":9001/";
 
   render();

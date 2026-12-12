@@ -15,6 +15,10 @@
     <img src="logo.png" width="40" height="41" alt="">
     <span>PiRowFlo</span>
   </div>
+  <nav class="tabs" aria-label="Views">
+    <a href="#" data-view="session">Session</a>
+    <a href="#devices" data-view="devices">Devices</a>
+  </nav>
   <div class="facts" id="facts">
     <span id="f-host">–</span>
     <span id="f-wifi"></span>
@@ -23,7 +27,7 @@
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="view-session">
     <div class="card a-session">
       <div class="row-between">
         <h1>Start a session</h1>
@@ -96,6 +100,61 @@
         <button type="button" id="btn-shutdown" class="btn-ghost danger">Shut down</button>
       </div>
       <p class="muted small"><span id="f-version"></span> · <a id="advanced" href="#">Advanced (supervisor)</a></p>
+    </div>
+</main>
+
+<main class="wrap devices" id="view-devices" hidden>
+    <p class="note a-note" id="dev-note" hidden>PiRowFlo is running. Device changes apply at the next start.</p>
+
+    <div class="card a-rower">
+      <div>
+        <h2>Rower (source)</h2>
+        <p class="muted small sub">Which Bluetooth rower PiRowFlo connects to (SmartRow and FTMS)</p>
+      </div>
+      <div class="seg" role="group" aria-label="How to pick the rower" data-mode="rower">
+        <button type="button" data-m="auto">Auto</button><button type="button" data-m="fav">Favourites</button><button type="button" data-m="manual">Manual</button>
+      </div>
+      <p class="using" id="rower-using">–</p>
+      <div>
+        <div class="listhead">Found this session</div>
+        <ul class="devlist" id="rower-list"></ul>
+      </div>
+    </div>
+
+    <div class="card a-hr">
+      <div>
+        <h2>Heart rate (ANT+ received)</h2>
+        <p class="muted small sub">The heart rate strap the ANT+ stick pairs with</p>
+      </div>
+      <div class="seg" role="group" aria-label="How to pick the heart rate strap" data-mode="hr">
+        <button type="button" data-m="auto">Auto</button><button type="button" data-m="fav">Favourites</button><button type="button" data-m="manual">Manual</button>
+      </div>
+      <p class="using" id="hr-using">–</p>
+      <div>
+        <div class="listhead">Paired strap</div>
+        <ul class="devlist" id="hr-list"></ul>
+      </div>
+      <p class="muted small">While it broadcasts to your watch, the ANT+ stick listens to one strap at a time, so this shows the strap it paired with, not every strap in range.</p>
+    </div>
+
+    <div class="card a-saved">
+      <div class="row-between">
+        <h2>Saved devices</h2>
+        <span class="muted small">used first in Favourites</span>
+      </div>
+      <ul class="devlist" id="saved-list"></ul>
+      <div><button type="button" class="btn-ghost danger" id="forget-all">Forget all</button></div>
+      <p id="dev-error" class="error" role="alert" hidden></p>
+    </div>
+
+    <div class="card a-help">
+      <h2>How the modes work</h2>
+      <dl class="help">
+        <dt>Auto</dt><dd>Takes the first device it finds.</dd>
+        <dt>Favourites</dt><dd>Takes a saved device first (★ is the default strap). If none shows up, takes any rower after 10 s, or any strap after 20 s without a beat.</dd>
+        <dt>Manual</dt><dd>Uses only the ★ default device and waits for it.</dd>
+      </dl>
+      <p class="muted small">Saved on the Pi in devices.json, so every browser sees the same list. The S4 Monitor uses USB and needs no choice.</p>
     </div>
 </main>
 
