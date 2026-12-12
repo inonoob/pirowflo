@@ -310,6 +310,8 @@ Last tested in February 2021.
 | Watch | Native rowing app | ErgIQ |
 |:------:|:------:|:------:|
 | Garmin Fenix 6 | :heavy_check_mark: | not yet |
+| Garmin Fenix 7 | :heavy_check_mark: | not tested |
+| Garmin Fenix 8 | :heavy_check_mark: | not tested |
 
 ## Updating
 
