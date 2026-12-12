@@ -289,7 +289,7 @@ Other settings:
 
 ## Supported apps and watches
 
-Last tested in February 2021.
+The app tables were last tested in February 2021.
 
 **Apps with the S4 monitor**
 
