@@ -257,24 +257,38 @@ address, which the OLED screen shows).
 
 <table>
   <tr>
-    <td align="center"><img src="docs/webserver/web-tablet.png" width="260"><br><sub>Tablet</sub></td>
+    <td align="center"><img src="docs/webserver/web-tablet.png" width="260"><br><sub>Tablet: Devices</sub></td>
     <td align="center"><img src="docs/webserver/web-phone.png" width="190"><br><sub>Phone: start a session</sub></td>
-    <td align="center"><img src="docs/webserver/web-phone-live.png" width="190"><br><sub>Phone: live data and connections</sub></td>
+    <td align="center"><img src="docs/webserver/web-phone-live.png" width="190"><br><sub>Phone: connections and live data</sub></td>
   </tr>
 </table>
 
-What is on the page:
+The page has three tabs:
 
-- **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth, ANT+),
-  then press **Start rowing**. While it runs, the button turns into **Stop**; stop first to change the rower
-  or outputs.
-- **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
-- **Connections:** whether the rower is connected (and which one), which app or device is connected over
-  Bluetooth, whether ANT+ is broadcasting and a watch was heard, the heart rate, and whether the Bluetooth
-  radios and the ANT+ USB stick are found.
-- **Log:** the messages of the current run, useful when something does not connect.
-- **System:** **Update PiRowFlo** (see [Updating](#updating)) and **Shut down** the Pi safely.
-- **Header:** hostname, IP address, Wi-Fi signal, CPU temperature and uptime.
+- **Session**, for rowing:
+  - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
+    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop**; stop first to change
+    the rower or outputs.
+  - **Connections:** which rower is connected, which app or device is connected over Bluetooth, whether
+    ANT+ is broadcasting (and a watch was heard) and the heart rate.
+  - **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
+- **Devices**, to choose and save the Bluetooth rower and the ANT+ heart rate strap:
+  - **Auto** takes the first one found, **Favourites** (the default) takes a saved one first, **Manual**
+    uses only the ★ default device and waits for it. Set separately for the rower and the strap.
+  - **Scan** (while PiRowFlo is stopped) lists the SmartRow pulleys and FTMS rowers nearby, and every ANT+
+    heart rate strap in range. During a session the page shows the rowers found and the paired strap.
+  - **Saved devices** can be renamed, set as default or removed. They are kept on the Pi in `devices.json`,
+    so every browser sees the same list; changes apply at the next start.
+- **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
+  stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
+  and the **Log** of the current run, useful when something does not connect.
+
+<p align="center">
+  <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">
+</p>
+<p align="center">
+  <img src="docs/webserver/web-system.png" width="720" alt="System tab: Pi information, update, shut down, appearance and log">
+</p>
 
 The page adapts to the screen size, so a phone or tablet on the rower works as a remote control.
 
