@@ -226,7 +226,7 @@ def connections(d, fonts, conns, running):
     if not running:
         ctext(d, 22, "PiRowFlo is", fonts.px())
         ctext(d, 34, "not running", fonts.px())
-        ctext(d, 50, "KEY1 starts it", fonts.px(8))
+        ctext(d, 50, "KEY1 = start", fonts.px())
         return
     if not conns:
         ctext(d, 28, "waiting for data...", fonts.px())
