@@ -314,7 +314,7 @@ The app tables were last tested in February 2021.
 | Garmin Fenix 6 | :heavy_check_mark: | not yet |
 | Garmin Fenix 7 | :heavy_check_mark: | not tested |
 | Garmin Fenix 8 | :heavy_check_mark: | not tested |
-| Garmin Forerunner 970 | :heavy_check_mark: | not tested |
+| Garmin Forerunner 970 | :heavy_check_mark: (tested December 2026) | not tested |
 
 ## Updating
 
