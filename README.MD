@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="#quick-start">Quick start</a> ·
   <a href="#ways-to-connect-your-rower">Ways to connect</a> ·
   <a href="#installation">Install</a> ·
   <a href="#starting-pirowflo">Start</a> ·
@@ -37,8 +38,28 @@
 
 Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
+## Quick start
+
+1. **Prepare the Pi.** Write *Raspberry Pi OS Lite* (trixie) to an SD card with Raspberry Pi Imager 2.0 or
+   newer, and set the hostname, user, Wi-Fi and SSH in its settings. Plug in the ANT+ stick and, for SmartRow
+   or FTMS, the USB Bluetooth dongle. Boot it (a Zero W takes 5 to 10 minutes the first time).
+2. **Install PiRowFlo** over SSH (about 10 minutes, then the Pi reboots):
+
+       sudo apt-get update && sudo apt-get install -y git
+       git clone https://github.com/inonoob/pirowflo.git
+       cd pirowflo
+       sudo ./install.sh          # add --screen if you have the OLED screen
+
+3. **Start it.** Open `http://<hostname>.local:9001` in your browser and start the program for your setup, for
+   example S4 with BLE and ANT+, or FTMS with ANT+ (see [Ways to connect your rower](#ways-to-connect-your-rower)).
+4. **Connect your watch or app.** On a Garmin watch, start an indoor rowing activity and pair the fitness
+   equipment over ANT+. In an app, pick PiRowFlo as the Bluetooth rower. Start rowing.
+
+Something not working? See [Troubleshooting](#troubleshooting).
+
 ## Contents
 
+- [Quick start](#quick-start)
 - [Overview](#overview)
 - [Ways to connect your rower](#ways-to-connect-your-rower)
 - [In action](#in-action)
