@@ -127,8 +127,28 @@ def run_once(name):
             raise
 
 
-def program_log(name, length=6000):
-    """The end of a program's output (stdout and stderr), as text."""
+def log_time(line):
+    """Epoch of a Python log line ("2026-12-12 17:21:47,101 - ..."), or None for other lines."""
+    try:
+        return time.mktime(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def current_run(lines, since):
+    """The lines written since the program started: supervisord keeps the earlier runs in the
+    same log, which made it look as if the old runs were still going on."""
+    if not since:
+        return lines
+    for i, line in enumerate(lines):
+        t = log_time(line)
+        if t is not None and t >= since - 2:
+            return lines[i:]
+    return []
+
+
+def program_log(name, since=None, length=12000):
+    """The end of a program's output (stdout and stderr) since it started, as text."""
     rpc = supervisor(timeout=5)
     parts = []
     for tail in (rpc.supervisor.tailProcessStdoutLog, rpc.supervisor.tailProcessStderrLog):
@@ -141,7 +161,7 @@ def program_log(name, length=6000):
     # Python log lines start with the time, so sorting merges the two streams in order
     if all(line[:4].isdigit() for line in lines if line):
         lines.sort()
-    return "\n".join(lines[-60:])
+    return "\n".join(current_run(lines, since)[-60:])
 
 
 # --- System facts --------------------------------------------------------------------------
@@ -324,7 +344,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             text = ""
             if name:
                 try:
-                    text = program_log(name)
+                    text = program_log(name, st["since"])
                 except (OSError, xmlrpc.client.Error) as e:
                     text = "Could not read the log: %s" % e
             self.send_json({"program": name, "text": text})

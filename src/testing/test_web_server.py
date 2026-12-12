@@ -44,6 +44,19 @@ def test_pick_active_prefers_running():
     assert server.pick_active([{"name": "pirowflo_SR_SmartRow_Bluetooth_only", "statename": "STOPPED"}]) is None
 
 
+def test_log_shows_only_the_current_run():
+    import time
+    start = time.mktime(time.strptime("2026-12-12 18:11:29", "%Y-%m-%d %H:%M:%S"))
+    lines = ["2026-12-12 17:21:47,101 - __main__ - INFO - S4 not selected",
+             "create ANT+ FE Channel",
+             "2026-12-12 17:22:49,000 - __main__ - INFO - Quit gracefully",
+             "2026-12-12 18:11:29,050 - __main__ - INFO - S4 not selected",
+             "create ANT+ FE Channel"]
+    assert server.current_run(lines, start) == lines[3:]
+    assert server.current_run(lines, None) == lines
+    assert server.current_run(lines[:3], start) == []
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
