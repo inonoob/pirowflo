@@ -6,6 +6,7 @@ from time import sleep
 
 from . import antdongle as ant
 from . import antfe as fe
+from adapters import connstatus
 
 from collections import deque
 
@@ -40,6 +41,7 @@ def main(out_q, ant_in_q):
         # Log, not print: _exit() skips flushing stdout, so a printed reason never reached
         # the supervisord log and the program just showed FATAL without one.
         logger.error("ANT+ dongle not ready, exiting: %s", Antdongle.Message)
+        connstatus.ant_state("error")
         _exit(-1)
     logger.info(Antdongle.Message)
     Antdongle.Calibrate()   # reset the dongle and defines it as node
@@ -55,6 +57,8 @@ def main(out_q, ant_in_q):
     sleep(0.25)
 
     Waterrower = fe.antFE(Antdongle) # hand over the class to antfe to give acces to the dongle
+    connstatus.ant_state("broadcasting")
+    fe_messages = (Antdongle.msgID_BroadcastData, Antdongle.msgID_AcknowledgedData, Antdongle.msgID_BurstData)
 
     while True:
         if len(ant_in_q) != 0: #as long as the deque data from WR are not empty
@@ -71,8 +75,13 @@ def main(out_q, ant_in_q):
             events = Antdongle.Read(False)
             for evt in events:
                 synch, length, id, info, checksum, _rest, Channel, DataPageNumber = Antdongle.DecomposeMessage(evt)
+                if Channel == Antdongle.channel_FE and id in fe_messages:
+                    # FE is a broadcast; only some watches send anything back (e.g. a page
+                    # request). Seen: a device listens. Not seen: says nothing either way.
+                    connstatus.ant_heard(watch=True)
                 if id == Antdongle.msgID_BroadcastData:
                     if Channel == Antdongle.channel_HRM_s:
+                        connstatus.ant_heard(hr=True)
                         if DataPageNumber & 0x7f in (0,1,2,3,4,5,6,7,89):
                             Channel, DataPageNumber, Spec1, Spec2, Spec3, HeartBeatEventTime, HeartBeatCount, HRM_HeartRate = Antdongle.msgUnpage_Hrm(info)
                             #print("hr: %d" % HRM_HeartRate)

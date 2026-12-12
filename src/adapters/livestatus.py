@@ -13,6 +13,8 @@ import threading
 import time
 from collections import deque
 
+from adapters import connstatus
+
 logger = logging.getLogger(__name__)
 
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
@@ -55,11 +57,17 @@ class LiveStatus(threading.Thread):
         self.outputs = outputs
         self.path = path
         self.stop_event = threading.Event()
+        self.ble_clients = None
+        if "BLE" in outputs:
+            from adapters import btadapters
+            self.ble_clients = connstatus.BleClients(btadapters.server_adapter())
 
     def write_once(self):
         values = next((s.latest for s in self.sources if s.latest is not None), None)
         data = {"time": time.time(), "interface": self.interface, "outputs": self.outputs,
-                "values": snapshot(values)}
+                "values": snapshot(values),
+                "connections": connstatus.snapshot(self.interface, "BLE" in self.outputs,
+                                                   "ANT+" in self.outputs, self.ble_clients)}
         tmp = self.path + ".tmp"
         with open(tmp, "w") as f:
             json.dump(data, f)

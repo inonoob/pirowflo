@@ -9,6 +9,7 @@ import datetime
 import logging
 from copy import deepcopy
 
+from adapters import connstatus
 from . import waterrowerinterface
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,7 @@ class DataLogger(object):
         self.elapsetimeprevious = 0
 
     def on_rower_event(self, event):
+        connstatus.input_data()
         if event['type'] in IGNORE_LIST:
             return
         if event['type'] == 'stroke_start':

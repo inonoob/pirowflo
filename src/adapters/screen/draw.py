@@ -6,6 +6,7 @@ W, H = 128, 64
 ICON = dict(wifi="", play="", stop="", reboot="", dot="",
             ring="", box="", cbox="", warn="", lock="",
             pause="")
+ICON.update(check="\uf00c", cross="\uf00d")
 
 
 class Fonts:
@@ -103,25 +104,27 @@ def home(d, fonts, status_text, route, ip, sub=None):
     key_rail(d, fonts)
 
 
-def waiting(d, fonts, route, ip, connecting):
-    """PiRowFlo runs, no strokes yet."""
+def waiting(d, fonts, route, ip, text):
+    """PiRowFlo runs, no strokes yet; text says what the input does (e.g. "start rowing")."""
     d.text((1, 0), route, font=fonts.px(8), fill=1)
     if ip:
         d.text((117, 0), ICON["wifi"], font=fonts.fa(8), fill=1)
     d.line((0, 9, 127, 9), fill=1)
     ctext(d, 14, "-:--", fonts.big(20))
-    ctext(d, 36, "connecting..." if connecting else "start rowing", fonts.px())
+    ctext(d, 36, text, fonts.px())
     d.line((0, 48, 127, 48), fill=1)
     ip_line(d, fonts, 52, ip, x1=W)
 
 
-def live(d, fonts, route, v, paused):
+def live(d, fonts, route, v, paused, note=None):
     """Live workout: pace big, then strokes/min, metres and watts."""
     d.text((1, 0), route, font=fonts.px(8), fill=1)
     rtext(d, 127, 0, mmss(v.get("elapsed_s")), fonts.px(8))
     d.line((0, 9, 127, 9), fill=1)
     ctext(d, 12, pace_text(v.get("pace_s")), fonts.big(20))
-    if paused:
+    if note:
+        ctext(d, 31, note, fonts.px(8))
+    elif paused:
         ctext(d, 31, "paused", fonts.px(8))
     else:
         ctext(d, 31, "/500m", fonts.px(8))
@@ -179,6 +182,73 @@ def settings_screen(d, fonts, settings, cursor, locked):
         d.text((3, y), ICON[icon], font=fonts.fa(9), fill=fg)
         d.text((16, y + 1), label, font=fonts.px(), fill=fg)
         y += 10
+
+
+INPUT_STATES = {"searching": "searching", "connecting": "connecting", "connected": "connected",
+                "lost": "lost", "resting": "asleep"}
+INPUT_NAMES = {"sr": "SmartRow", "s4": "S4", "ftms": "FTMS"}
+NO_DATA_S = 5
+
+
+def input_line(inp):
+    """Short state of the input, e.g. "connected" or "no data" (connected, nothing arriving)."""
+    state = inp.get("state")
+    age = inp.get("data_age_s")
+    if state == "connected" and (age is None or age > NO_DATA_S):
+        return "no data"
+    return INPUT_STATES.get(state, state or "?")
+
+
+def fit_text(d, fonts, text, width):
+    """(text, font): the normal font if the text fits, else the small one, cut if needed."""
+    for size in (10, 8):
+        if d.textlength(text, font=fonts.px(size)) <= width:
+            return text, fonts.px(size)
+    f = fonts.px(8)
+    while text and d.textlength(text, font=f) > width:
+        text = text[:-1]
+    return text, f
+
+
+def status_row(d, fonts, y, label, ok, text, detail=None):
+    """One row of the connections page: label, a check or cross, then the state."""
+    d.text((1, y), label, font=fonts.px(), fill=1)
+    d.text((36, y - 1), ICON["check" if ok else "cross"], font=fonts.fa(9), fill=1)
+    for i, t in enumerate([text] + ([detail] if detail else [])):
+        t, f = fit_text(d, fonts, t, 127 - 46)
+        d.text((46, y + 10 * i + (1 if f.size < 10 else 0)), t, font=f, fill=1)
+
+
+def connections(d, fonts, conns, running):
+    """Input, BLE and ANT+ status (third page)."""
+    d.rectangle((0, 0, 127, 10), fill=1)
+    d.text((2, 1), "Connections", font=fonts.px(), fill=0)
+    if not running:
+        ctext(d, 22, "PiRowFlo is", fonts.px())
+        ctext(d, 34, "not running", fonts.px())
+        ctext(d, 50, "KEY1 starts it", fonts.px(8))
+        return
+    if not conns:
+        ctext(d, 28, "waiting for data...", fonts.px())
+        return
+    inp, ble, ant = conns.get("input", {}), conns.get("ble", {}), conns.get("ant", {})
+    state = input_line(inp)
+    name = inp.get("port") or inp.get("name") or ""
+    status_row(d, fonts, 13, INPUT_NAMES.get(inp.get("kind"), "IN"), state == "connected",
+               state, name)
+    y = 35
+    if ble.get("enabled"):
+        clients = ble.get("clients") or []
+        status_row(d, fonts, y, "BLE", bool(clients),
+                   ", ".join(clients) if clients else "no device")
+        y += 13
+    if ant.get("enabled"):
+        if ant.get("state") != "broadcasting":
+            text, ok = ant.get("state", "?"), False
+        else:
+            extras = [t for t, on in (("watch", ant.get("watch_heard")), ("HR", ant.get("hr_strap"))) if on]
+            text, ok = ", ".join(["on air"] + extras), True
+        status_row(d, fonts, y, "ANT+", ok, text)
 
 
 def saver(d, fonts, line1, line2, step):

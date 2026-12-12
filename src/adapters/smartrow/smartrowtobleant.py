@@ -9,6 +9,7 @@ import time
 from copy import deepcopy
 
 from adapters import btadapters
+from adapters import connstatus
 from . import smartrowreader
 
 logger = logging.getLogger(__name__)
@@ -135,6 +136,7 @@ class DataLogger():
         return event[0] + ''.join(chr(ord(c) & 15 | 0x30) for c in event[1:6]) + event[6:]
 
     def on_row_event(self, event):
+        connstatus.input_data()
         if "V3." in event:
             logger.info("SmartRow V3 (%s): asking for the KEYLOCK challenge", event.strip())
             self.SmartRowV3 = True
@@ -322,12 +324,14 @@ def main(in_q, ble_out_q, ant_out_q):
         # Search in a thread so the values keep going out meanwhile (the search only ends
         # when the SmartRow advertises, e.g. after a pull of the handle).
         found = {}
+        connstatus.set_input("searching", name=None, address=None)
         finder = threading.Thread(target=lambda: found.update(mac=smartrowreader.connecttosmartrow(adapter_name)))
         finder.daemon = True
         finder.start()
         publisher.wait(lambda: 'mac' in found)
 
         manager = gatt.DeviceManager(adapter_name=adapter_name)
+        connstatus.set_input("connecting", name="SmartRow", address=found['mac'])
         smartrow = smartrowreader.SmartRow(mac_address=found['mac'], manager=manager)
         SRtoBLEANT.attach(smartrow)
         BC = threading.Thread(target=connectSR, args=(manager, smartrow))
@@ -336,10 +340,12 @@ def main(in_q, ble_out_q, ant_out_q):
         publisher.wait(lambda: smartrow.ready() or smartrow.connection_lost(), CONNECT_TIMEOUT_S)
         if not smartrow.ready():
             logger.warning("Could not connect to the SmartRow; searching again in %d s", RETRY_DELAY_S)
+            connstatus.set_input("lost")
             close(manager, smartrow)
             publisher.wait(timeout=RETRY_DELAY_S)
             continue
 
+        connstatus.set_input("connected")
         logger.info("SmartRow Ready and sending data to BLE and ANT Thread")
         stop_heartbeat = threading.Event()
         HB = threading.Thread(target=heartbeat, args=(smartrow, stop_heartbeat))
@@ -376,6 +382,7 @@ def main(in_q, ble_out_q, ant_out_q):
 
         stop_heartbeat.set()
         close(manager, smartrow)
+        connstatus.set_input("resting" if rest else "lost")
         if rest:
             logger.info("No rowing for %d min: let go of the SmartRow so it switches itself off. "
                         "Pull the handle to wake it; PiRowFlo looks for it again in %d s.",

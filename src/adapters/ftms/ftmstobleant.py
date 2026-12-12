@@ -8,6 +8,7 @@ from copy import deepcopy
 import gatt
 
 from adapters import btadapters
+from adapters import connstatus
 from . import ftmsreader
 from . import rowerdata
 
@@ -60,6 +61,7 @@ class DataLogger():
         except ValueError as e:
             self._bad(e, data)
             return
+        connstatus.input_data()
         logger.debug("Rower Data %s: %s", bytes(data).hex(), values)
         now = self.clock()
         with self.lock:
@@ -229,6 +231,7 @@ def main(in_q, ble_out_q, ant_out_q):
     # while the next one works.
     while True:
         found = {}
+        connstatus.set_input("searching", name=None, address=None)
         finder = threading.Thread(target=lambda: found.update(mac=ftmsreader.find_rower(adapter_name)))
         finder.daemon = True
         finder.start()
@@ -243,10 +246,12 @@ def main(in_q, ble_out_q, ant_out_q):
         publisher.wait(lambda: rower.ready() or rower.connection_lost(), CONNECT_TIMEOUT_S)
         if not rower.ready():
             logger.warning("Could not connect to the FTMS rower; searching again in %d s", RETRY_DELAY_S)
+            connstatus.set_input("lost")
             close(manager, rower)
             publisher.wait(timeout=RETRY_DELAY_S)
             continue
 
+        connstatus.set_input("connected")
         logger.info("FTMS rower ready and sending data to BLE and ANT thread")
         while True:
             if rower.connection_lost():
@@ -258,6 +263,7 @@ def main(in_q, ble_out_q, ant_out_q):
             publisher.step()
             time.sleep(0.1)
 
+        connstatus.set_input("lost")
         close(manager, rower)
         logger.warning("Lost the connection to the FTMS rower; searching again in %d s", RETRY_DELAY_S)
         publisher.wait(timeout=RETRY_DELAY_S)
