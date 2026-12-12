@@ -22,7 +22,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* Grid, so the cards side by side share their top and bottom edges */
 .wrap { max-width: 1180px; margin: 0 auto; padding: 24px; display: grid; gap: 24px;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
   grid-template-areas: "session conn" "live system" "log log"; }
 .a-session { grid-area: session; } .a-live { grid-area: live; } .a-conn { grid-area: conn; }
 .a-log { grid-area: log; } .a-system { grid-area: system; }
