@@ -55,6 +55,8 @@ flowchart LR
     Pi -- ANT+ --> Watch["Garmin watch"]
 ```
 
+<img src="docs/Project-overview.png" width=100% height=100%>
+
 ## SmartRow app and Garmin watch at the same time
 
 The SmartRow sensor is normally connected to the SmartRow app. To use the SmartRow app *and* record the
@@ -106,6 +108,8 @@ Good to know:
 | USB hub | Zero W with more than one USB device | a USB hub HAT keeps it compact |
 | OLED screen HAT (SH1106, 3 keys and a joystick) | optional | see [docs/Hardware](docs/Hardware) |
 
+<img src="docs/Hardware/IMG_20210104_155756.jpg" width=45% height=45%> <img src="docs/Hardware/IMG_20210104_155825.jpg" width=45% height=45%>
+
 A Raspberry Pi kit with case, SD card and power supply covers most of the list.
 
 ## Installation
@@ -150,7 +154,7 @@ Move the joystick left/right to the Input / Output page, up/down to highlight, a
 KEY1 starts PiRowFlo, KEY2 stops it, and KEY3 pressed twice restarts the Pi. The screen dims after 5 minutes
 without use; the first press only wakes it.
 
-<img src="docs/Screen/screenPiRowFlo.gif" width=36% height=36%>
+<img src="docs/Screen/screenPiRowFlo.gif" width=36% height=36%> <img src="docs/Screen/IMG_20210221_235228.jpg" width=45% height=45%>
 
 **Console:** run the program inside the venv from the `pirowflo` folder:
 
