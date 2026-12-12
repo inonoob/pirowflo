@@ -27,6 +27,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: 0.55; }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--muted); }
+/* Icons: Lucide sprite in icons.svg (ISC licence, see LICENSE-icons.txt) */
+.ic { width: 1.1em; height: 1.1em; vertical-align: -0.18em; flex: none; }
+.ic.big { display: block; width: 22px; height: 22px; margin-bottom: 8px; color: var(--accent); }
+h2 .ic { color: var(--accent); margin-right: 6px; }
+.tabs a .ic { margin-right: 6px; }
+.btn-run .ic, .btn-ghost .ic, .btn-sm .ic { margin-right: 6px; }
+.label .ic, .strip dt .ic, .kv dt .ic { margin-right: 4px; opacity: 0.8; }
 .small { font-size: 13px; }
 
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); }
@@ -57,6 +64,8 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .choice b { display: block; font-size: 16px; }
 .choice small { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
 .choice[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
+.choice:disabled { opacity: 0.4; }
+.choice:disabled[aria-pressed="true"] { opacity: 1; }  /* while running: the chosen ones stay clear */
 .toggle { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 18px; }
 .box { flex: none; width: 20px; height: 20px; border-radius: 6px; background: var(--line2); position: relative; }
 .toggle[aria-pressed="true"] .box { background: var(--accent); }

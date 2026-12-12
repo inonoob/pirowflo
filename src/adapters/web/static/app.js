@@ -3,6 +3,11 @@
   "use strict";
 
   var $ = function (id) { return document.getElementById(id); };
+  function ic(name) { return '<svg class="ic" aria-hidden="true"><use href="icons.svg#i-' + name + '"/></svg>'; }
+  function setLabel(el, icon, text) {  // button with an icon; only touched when it changes
+    var html = ic(icon) + text;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
   var LABELS = { s4: "S4 Monitor", sr: "SmartRow", ftms: "FTMS rower", ble: "Bluetooth", ant: "ANT+" };
   var ACTIVE = ["RUNNING", "STARTING", "STOPPING", "BACKOFF"];
 
@@ -87,14 +92,14 @@
     var run = $("run"), hint = "";
     var noOutput = choice.outputs.length === 0;
     if (running) {
-      run.textContent = "Stop";
+      setLabel(run, "square", "Stop");
       run.className = "btn-run stop";
       run.disabled = busy || prog.state === "STOPPING";
       var since = prog.since ? new Date(prog.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       hint = (prog.input ? LABELS[prog.input] + " → " + prog.outputs.map(function (o) { return LABELS[o]; }).join(" + ") : prog.name) +
         (since ? " · since " + since : "") + ". Stop to change the rower or outputs.";
     } else {
-      run.textContent = busy ? "Starting…" : "Start rowing";
+      setLabel(run, "play", busy ? "Starting…" : "Start rowing");
       run.className = "btn-run";
       run.disabled = busy || noOutput || !st || !st.supervisor;
       hint = noOutput ? "Pick at least one output." : "Starts PiRowFlo for this rower and these outputs.";
@@ -194,7 +199,7 @@
   function saveButton(kind, attrs) {
     var a = 'data-act="save" data-kind="' + kind + '"';
     for (var k in attrs) a += " data-" + k + '="' + esc(attrs[k]) + '"';
-    return '<button type="button" class="btn-sm save" ' + a + ">Save</button>";
+    return '<button type="button" class="btn-sm save" ' + a + ">" + ic("star") + "Save</button>";
   }
 
   function renderDevices(st, running) {
@@ -240,7 +245,7 @@
     }
     var bs = $("scan-bt");
     bs.disabled = running || anyScan;
-    bs.textContent = scan.bt.state === "running" ? "Scanning…" : (scan.bt.state === "idle" ? "Scan" : "Scan again");
+    setLabel(bs, "radar", scan.bt.state === "running" ? "Scanning…" : (scan.bt.state === "idle" ? "Scan" : "Scan again"));
     if (running) {
       setText("rower-listtitle", "Found this session");
       rows = (c && c.seen || []).map(rowerRow);
@@ -284,7 +289,7 @@
     }
     var as = $("scan-ant");
     as.disabled = running || anyScan || !(st.system && st.system.ant_dongle);
-    as.textContent = scan.ant.state === "running" ? "Scanning…" : (scan.ant.state === "idle" ? "Scan" : "Scan again");
+    setLabel(as, "radar", scan.ant.state === "running" ? "Scanning…" : (scan.ant.state === "idle" ? "Scan" : "Scan again"));
     if (running) {
       setText("hr-listtitle", "Paired strap");
       if (a && a.hr_number) hrRows.push(hrRow(a.hr_number, a.hr_maker, bpm, null, a.hr_strap));
@@ -308,9 +313,9 @@
       var detail = KIND[d.kind] + " · " + (d.kind === "hr" ? "#" + d.ant_number : d.address) + (d.nick !== d.name ? " · " + d.name : "");
       return '<li><div class="grow"><div class="name">' + esc(d.nick) + (d.default ? ' <span class="star" title="Default">★</span>' : "") +
         '</div><div class="detail">' + esc(detail) + '</div></div><div class="actions">' +
-        '<button type="button" class="btn-sm" data-act="rename" data-id="' + esc(d.id) + '">Rename</button>' +
-        (d.default ? "" : '<button type="button" class="btn-sm" data-act="default" data-id="' + esc(d.id) + '">★ Default</button>') +
-        '<button type="button" class="btn-sm danger" data-act="remove" data-id="' + esc(d.id) + '">Remove</button></div></li>';
+        '<button type="button" class="btn-sm" data-act="rename" data-id="' + esc(d.id) + '">' + ic("pencil") + 'Rename</button>' +
+        (d.default ? "" : '<button type="button" class="btn-sm" data-act="default" data-id="' + esc(d.id) + '">' + ic("star") + 'Default</button>') +
+        '<button type="button" class="btn-sm danger" data-act="remove" data-id="' + esc(d.id) + '">' + ic("trash-2") + 'Remove</button></div></li>';
     });
     setHtml("saved-list", saved.join("") || '<li class="empty">Nothing saved yet. Save a rower or strap from the lists above while a session runs.</li>');
     $("forget-all").hidden = !store.saved.length;
