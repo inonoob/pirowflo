@@ -124,7 +124,8 @@
 
     // connections
     setText("c-rower", live ? "Receiving" : (running ? "Waiting…" : "–"));
-    setText("c-bt", sys.bluetooth_adapters ? (sys.bluetooth_adapters > 1 ? sys.bluetooth_adapters + " found" : "Found") : "Not found");
+    var radios = sys.bluetooth_adapters || [];
+    setText("c-bt", radios.length ? radios.map(function (r) { return r.usb ? "USB" : "built-in"; }).join(" + ") : "Not found");
     setText("c-ant", sys.ant_dongle ? "Found" : "Not found");
     setText("c-hr", live && live.heart_rate > 0 ? live.heart_rate + " bpm" : "No signal");
   }

@@ -17,6 +17,7 @@ import http.server
 import json
 import logging
 import os
+import re
 import socket
 import socketserver
 import subprocess
@@ -203,7 +204,16 @@ def ant_dongle_found():
 
 
 def bluetooth_adapters():
-    return len(glob.glob("/sys/class/bluetooth/hci*"))
+    """The Bluetooth radios, e.g. [{"name": "hci0", "usb": False}, {"name": "hci1", "usb": True}].
+
+    Open connections also show up in /sys/class/bluetooth, as e.g. "hci0:64"; those are skipped.
+    """
+    radios = []
+    for path in glob.glob("/sys/class/bluetooth/hci*"):
+        name = os.path.basename(path)
+        if re.fullmatch(r"hci\d+", name):
+            radios.append({"name": name, "usb": "/usb" in os.path.realpath(path)})
+    return sorted(radios, key=lambda r: int(r["name"][3:]))
 
 
 def read_live(now=None):
