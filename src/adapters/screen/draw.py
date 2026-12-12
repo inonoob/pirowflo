@@ -226,7 +226,12 @@ def connections(d, fonts, conns, running):
     if not running:
         ctext(d, 22, "PiRowFlo is", fonts.px())
         ctext(d, 34, "not running", fonts.px())
-        ctext(d, 50, "KEY1 = start", fonts.px())
+        # The pixel font draws 1 like I ("KEYI"), so show the key's play icon instead.
+        f = fonts.px()
+        text = "key starts it"
+        x = (W - 12 - int(d.textlength(text, font=f))) // 2
+        d.text((x, 49), ICON["play"], font=fonts.fa(9), fill=1)
+        d.text((x + 12, 50), text, font=f, fill=1)
         return
     if not conns:
         ctext(d, 28, "waiting for data...", fonts.px())
