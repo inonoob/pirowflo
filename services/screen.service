@@ -4,6 +4,9 @@ After=network.target supervisord.service
 
 [Service]
 Environment=PATH=#REPO_DIR#/venv/bin:/usr/local/bin:/usr/bin:/bin
+# lgpio (rpi-lgpio) writes its notification pipes (.lgd-nfy*) into the current folder, which is
+# "/" for a service and not writable by the user: the display then never starts.
+Environment=LG_WD=/tmp
 User=#USER#
 Group=#USER#
 ExecStart=#PYTHON3# #REPO_DIR#/src/adapters/screen/oled.py
