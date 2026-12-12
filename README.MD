@@ -1,14 +1,38 @@
-# PiRowFlo for Waterrower
+<p align="center">
+  <img src="docs/logo/PIROWFLO2.png" width="140" alt="PiRowFlo logo">
+</p>
 
-<img src="docs/logo/PIROWFLO2.png" width=36% height=36%>
+<h1 align="center">PiRowFlo for Waterrower</h1>
 
-<img src="docs/Hardware/IMG_20210104_155432.jpg" width=36% height=36%> <img src="docs/Hardware/Selection_015.png" width=30% height=30%> <img src="docs/Hardware/SmartRow.png" width=30% height=30%>
+<p align="center">
+  <b>Turn a Raspberry Pi into a bridge between your rowing machine and your training apps and watches.</b>
+</p>
 
-PiRowFlo turns a Raspberry Pi into a bridge between your rowing machine and your training apps and watches.
+<p align="center">
+  <img src="https://img.shields.io/badge/status-working-brightgreen" alt="status: working">
+  <img src="https://img.shields.io/badge/Raspberry%20Pi%20OS-trixie-c51a4a?logo=raspberrypi" alt="Raspberry Pi OS trixie">
+  <img src="https://img.shields.io/badge/python-3.13-3776ab?logo=python&logoColor=white" alt="Python 3.13">
+  <img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License GPLv3">
+</p>
+
+<p align="center">
+  <a href="#ways-to-connect-your-rower">Ways to connect</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="#starting-pirowflo">Start</a> ·
+  <a href="#configuration">Configure</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
 
 > **Status: working again (revised December 2026).** Updated for Raspberry Pi OS based on Debian 13 "trixie"
 > (Python 3.13) and tested on a Raspberry Pi 3 and a Pi Zero W. New: FTMS input (including the SmartRow app's
 > rebroadcast), a redesigned OLED screen with live workout data, and a fixed installer.
+
+**At a glance**
+
+- 🚣 **Inputs:** WaterRower S4 monitor (USB), SmartRow (Bluetooth), any FTMS rower, or the SmartRow app's rebroadcast
+- 📡 **Outputs:** Bluetooth Low Energy for apps, ANT+ for Garmin and other watches, or both at once
+- 🖥️ **Control:** web interface, optional OLED screen with buttons, or the console
+- ⌚ **Record natively** on your watch while using your favourite rowing app
 
 Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
@@ -16,6 +40,7 @@ Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
 - [Overview](#overview)
 - [Ways to connect your rower](#ways-to-connect-your-rower)
+- [In action](#in-action)
 - [Hardware](#hardware)
 - [Installation](#installation)
 - [Starting PiRowFlo](#starting-pirowflo)
@@ -58,8 +83,6 @@ flowchart LR
     Pi["Raspberry Pi<br/>running PiRowFlo"] -- BLE --> Apps["Apps<br/>Kinomap, CityRow Go,<br/>Coxswain, Holofit, ..."]
     Pi -- ANT+ --> Watch["Garmin watch"]
 ```
-
-<img src="docs/Project-overview.png" width=100% height=100%>
 
 ## Ways to connect your rower
 
@@ -115,9 +138,25 @@ The SmartRow app offers two FTMS services: one only sends zeros, the other sends
 the one that sends data (force one with `PIROWFLO_FTMS_SERVICE=1` or `2`). If several FTMS devices are around,
 set `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
 
-## Hardware
+## In action
 
-<img src="docs/Hardware/IMG_20210104_155452.jpg" width=50% height=50%>
+<table>
+  <tr>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155432.jpg" width="220"><br><sub>Pi on the S4 monitor</sub></td>
+    <td align="center"><img src="docs/Hardware/Selection_015.png" width="130"><br><sub>App and S4 in sync</sub></td>
+    <td align="center"><img src="docs/Hardware/SmartRow.png" width="200"><br><sub>SmartRow</sub></td>
+    <td align="center"><img src="docs/Screen/screenPiRowFlo.gif" width="200"><br><sub>OLED screen</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>Original project overview</summary>
+
+<img src="docs/Project-overview.png" width="600">
+
+</details>
+
+## Hardware
 
 | Part | Needed for | Notes |
 |---|---|---|
@@ -129,7 +168,13 @@ set `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
 | USB hub | Zero W with more than one USB device | a USB hub HAT keeps it compact |
 | OLED screen HAT (SH1106, 3 keys and a joystick) | optional | see [docs/Hardware](docs/Hardware) |
 
-<img src="docs/Hardware/IMG_20210104_155756.jpg" width=45% height=45%> <img src="docs/Hardware/IMG_20210104_155825.jpg" width=45% height=45%>
+<table>
+  <tr>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155452.jpg" width="200"><br><sub>ANT+ stick and dongle</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155756.jpg" width="200"><br><sub>Pi 3 kit</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155825.jpg" width="150"><br><sub>Pi Zero W kit</sub></td>
+  </tr>
+</table>
 
 A Raspberry Pi kit with case, SD card and power supply covers most of the list.
 
@@ -168,14 +213,14 @@ Over SSH, run it so a dropped connection does not stop it, and follow the log:
 **Web interface:** open `http://<pi-address>:9001` (for example `http://raspberrypi.local:9001`) and start one of
 the programs. Each program is one combination of input and output.
 
-<img src="docs/webserver/Selection_023.png" width=60% height=60%>
+<img src="docs/webserver/Selection_023.png" width="450">
 
 **OLED screen** (installed with `--screen`): Home shows the status, and the live data while you row.
 Move the joystick left/right to the Input / Output page, up/down to highlight, and press it to select.
 KEY1 starts PiRowFlo, KEY2 stops it, and KEY3 pressed twice restarts the Pi. The screen dims after 5 minutes
 without use; the first press only wakes it.
 
-<img src="docs/Screen/screenPiRowFlo.gif" width=36% height=36%> <img src="docs/Screen/IMG_20210221_235228.jpg" width=45% height=45%>
+<img src="docs/Screen/IMG_20210221_235228.jpg" width="250">
 
 **Console:** run the program inside the venv from the `pirowflo` folder:
 
