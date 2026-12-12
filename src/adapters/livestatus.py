@@ -1,0 +1,83 @@
+"""Share the live rowing values with the OLED screen.
+
+The rower adapters (S4, SmartRow, FTMS) hand their values to the BLE and ANT+ threads through
+deques that those threads empty. LatestDeque remembers the last value appended, and LiveStatus
+writes it every 0.5 s to a small JSON file that the screen process reads. The file is written
+to a temporary name and renamed, so the screen never reads half a file.
+"""
+
+import json
+import logging
+import os
+import threading
+import time
+from collections import deque
+
+logger = logging.getLogger(__name__)
+
+LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
+INTERVAL_S = 0.5
+
+
+class LatestDeque(deque):
+    """A deque that also keeps the last value appended, even after a reader popped it."""
+
+    latest = None
+
+    def append(self, value):
+        self.latest = value
+        super().append(value)
+
+
+def snapshot(values):
+    """The values the screen shows, in plain units."""
+    if not values:
+        return {}
+    return {
+        "spm": values.get("stroke_rate", 0) / 2,            # adapters send 0.5/min units
+        "strokes": values.get("total_strokes", 0),
+        "distance_m": values.get("total_distance_m", 0),
+        "pace_s": values.get("instantaneous pace", 0),      # s per 500 m, 0 = standing still
+        "watts": values.get("watts", 0),
+        "watts_avg": values.get("watts_avg", 0),
+        "heart_rate": values.get("heart_rate", 0),
+        "elapsed_s": values.get("elapsedtime", 0),
+        "kcal": values.get("total_kcal", 0),
+    }
+
+
+class LiveStatus(threading.Thread):
+
+    def __init__(self, sources, interface, outputs, path=LIVE_FILE):
+        super().__init__(name="LiveStatus", daemon=True)
+        self.sources = sources        # LatestDeques; the first one with a value is used
+        self.interface = interface
+        self.outputs = outputs
+        self.path = path
+        self.stop_event = threading.Event()
+
+    def write_once(self):
+        values = next((s.latest for s in self.sources if s.latest is not None), None)
+        data = {"time": time.time(), "interface": self.interface, "outputs": self.outputs,
+                "values": snapshot(values)}
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, self.path)
+
+    def run(self):
+        errors = 0
+        while not self.stop_event.wait(INTERVAL_S):
+            try:
+                self.write_once()
+            except Exception as e:  # the screen is optional: never stop the rower for it
+                errors += 1
+                if errors <= 3:
+                    logger.warning("Could not write live data for the screen: %s", e)
+
+    def stop(self):
+        self.stop_event.set()
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass

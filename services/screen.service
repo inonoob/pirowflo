@@ -1,6 +1,6 @@
 [Unit]
 Description=PiRowFlo OLED screen, joystick and 3 buttons
-After=network.target
+After=network.target supervisord.service
 
 [Service]
 Environment=PATH=#REPO_DIR#/venv/bin:/usr/local/bin:/usr/bin:/bin
@@ -8,6 +8,9 @@ User=#USER#
 Group=#USER#
 ExecStart=#PYTHON3# #REPO_DIR#/src/adapters/screen/oled.py
 KillMode=process
+# Start again after any crash (before, one error left the display off until the next boot)
+Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

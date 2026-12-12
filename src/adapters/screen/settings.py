@@ -1,0 +1,86 @@
+"""Settings of the OLED screen (settings.ini): pins, fonts and which input/outputs PiRowFlo uses."""
+
+import configparser
+import pathlib
+
+DEFAULT_PATH = str(pathlib.Path(__file__).parent.absolute()) + '/settings.ini'
+INTERFACE_LABELS = {"sr": "SmartRow", "s4": "S4", "ftms": "FTMS"}
+PROGRAM_PREFIX = {"sr": "pirowflo_SR_SmartRow", "s4": "pirowflo_S4_Monitor", "ftms": "pirowflo_FTMS_Rower"}
+
+
+class Settings():
+    def __init__(self, path=DEFAULT_PATH):
+        self.path = path
+        self.config = configparser.ConfigParser()
+        self.config.read(self.path)
+
+        self.font_icons = self.config.get("Fonts", "icons")
+        self.font_text = self.config.get("Fonts", "text")
+
+        def get(key, default):
+            return int(self.config.get("PiRowFloSettings", key, fallback=default))
+        self.SmartRowOn = get("SmartRowOn", "0")
+        self.S4MonitorOn = get("S4MonitorOn", "1")
+        # FTMS rower (-i ftms). Settings files from before it have no FTMSOn: off then.
+        self.FTMSOn = get("FTMSOn", "0")
+        self.BluetoothOn = get("BluetoothOn", "1")
+        self.AntplusOn = get("AntplusOn", "0")
+        if not (self.BluetoothOn or self.AntplusOn):
+            self.BluetoothOn = 1
+
+    def pin(self, name):
+        return int(self.config.get('Pins', name))
+
+    @property
+    def interface(self):
+        if self.FTMSOn:
+            return "ftms"
+        if self.SmartRowOn:
+            return "sr"
+        return "s4"
+
+    def selectInterface(self, interface):
+        """Use one input: "sr", "s4" or "ftms" (only one can be on)."""
+        self.SmartRowOn = int(interface == "sr")
+        self.S4MonitorOn = int(interface == "s4")
+        self.FTMSOn = int(interface == "ftms")
+
+    def toggleOutput(self, name):
+        """Switch Bluetooth ("ble") or ANT+ ("ant") on or off; one of them always stays on."""
+        if name == "ble":
+            self.BluetoothOn = 0 if self.BluetoothOn else 1
+            if not self.BluetoothOn:
+                self.AntplusOn = 1
+        else:
+            self.AntplusOn = 0 if self.AntplusOn else 1
+            if not self.AntplusOn:
+                self.BluetoothOn = 1
+
+    def outputs(self):
+        return [n for n, on in (("ANT+", self.AntplusOn), ("BLE", self.BluetoothOn)) if on]
+
+    def route_label(self, interface=None, outputs=None):
+        """E.g. "FTMS > ANT+ BLE"."""
+        interface = interface or self.interface
+        outputs = self.outputs() if outputs is None else outputs
+        return INTERFACE_LABELS.get(interface, interface) + " > " + " ".join(outputs)
+
+    def save(self):
+        if not self.config.has_section("PiRowFloSettings"):
+            self.config.add_section("PiRowFloSettings")
+        for key, value in (("SmartRowOn", self.SmartRowOn), ("S4MonitorOn", self.S4MonitorOn),
+                           ("FTMSOn", self.FTMSOn), ("BluetoothOn", self.BluetoothOn),
+                           ("AntplusOn", self.AntplusOn)):
+            self.config.set("PiRowFloSettings", key, str(value))
+        with open(self.path, "w") as f:
+            self.config.write(f)
+
+    def program(self):
+        """Name of the supervisord program for the chosen input and outputs."""
+        if self.BluetoothOn and self.AntplusOn:
+            suffix = "Bluetooth_AntPlus"
+        elif self.BluetoothOn:
+            suffix = "Bluetooth_only"
+        else:
+            suffix = "AntPlus_only"
+        return PROGRAM_PREFIX[self.interface] + "_" + suffix

@@ -1,68 +1,88 @@
-import threading
-from time import sleep
-from globalParameters import globalParameters
-from setupHandler import device, shutdown
-import time
+"""PiRowFlo OLED screen: run by screen.service (see ui.py for what the screens and buttons do)."""
+
+import logging
+import os
+import queue
 import signal
-import screens.mainmenu
-import screens.pirowflosettings
-import screens.buttonhelp
-import screens.emptyscreen
+import sys
+import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import draw
+import hardware
+from settings import Settings
+from system import Actions, SystemStatus
+from ui import App
 
-updaterun = threading.Event()
+FRAME_S = 0.2
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
-Mainlock = threading.Lock()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logger = logging.getLogger("screen")
 
 
 class Graceful:
-
     def __init__(self):
         self.run = True
-        signal.signal(signal.SIGINT, self.exit_gracefully)
-        signal.signal(signal.SIGTERM, self.exit_gracefully)
+        signal.signal(signal.SIGINT, self.stop)
+        signal.signal(signal.SIGTERM, self.stop)
 
-    def exit_gracefully(self,signum, frame):
-        Mainlock.acquire()
+    def stop(self, signum, frame):
         self.run = False
-        Mainlock.release()
-
-grace = Graceful()
-
-while grace.run:
-    try:
-        sleep(0.2)
-
-        if time.time() - globalParameters.lastbuttonpressed >= 10:
-            globalParameters.blackscreen = True
-            screens.emptyscreen.draw(device)
 
 
-        elif globalParameters.activemenu == 0:
-            screens.mainmenu.draw(device)
+def main():
+    settings = Settings()
+    fonts = draw.Fonts(settings.font_text, settings.font_icons,
+                       os.path.join(FONT_DIR, "Syncopate-Bold.ttf"))
+    device = hardware.open_display()
+    from PIL import Image, ImageDraw
+    img = Image.new("1", (draw.W, draw.H))
+    draw.startup(ImageDraw.Draw(img), fonts)
+    device.display(img)
 
-        elif globalParameters.activemenu == 1:
-            screens.pirowflosettings.draw(device)
+    events = hardware.new_event_queue()
+    gpio = hardware.setup_buttons(settings, events)
+    status = SystemStatus()
+    status.start()
+    actions = Actions(status)
+    actions.start()
+    app = App(settings, fonts, status, actions)
 
-        elif globalParameters.activemenu == 2:
-            screens.buttonhelp.draw(device)
+    grace = Graceful()
+    last_frame = None
+    last_contrast = None
+    errors = 0
+    while grace.run:
+        try:
+            while True:
+                try:
+                    app.handle(events.get_nowait())
+                except queue.Empty:
+                    break
+            app.update()
+            frame = app.render()
+            data = frame.tobytes()
+            if data != last_frame:   # only send changed frames over SPI
+                device.display(frame)
+                last_frame = data
+            contrast = app.contrast()
+            if contrast != last_contrast:
+                device.contrast(contrast)
+                last_contrast = contrast
+            errors = 0
+        except Exception:
+            # Never let one error end the screen: log it and carry on with the next frame.
+            errors += 1
+            logger.exception("Screen update failed")
+            last_frame = None
+            if errors >= 50:
+                raise  # something is badly wrong: let systemd restart the service
+            time.sleep(1)
+        time.sleep(FRAME_S)
+    gpio.cleanup()
 
-        #Send trigger event to active screen
-        if globalParameters.trigger == True:
-            globalParameters.trigger = False
-            if globalParameters.blackscreen == True:
-                screens.emptyscreen.trigger(device)
-            else:
-                if globalParameters.activemenu == 0: screens.mainmenu.trigger()
-                elif globalParameters.activemenu == 1: screens.pirowflosettings.trigger()
-                elif globalParameters.activemenu == 2: screens.buttonhelp.trigger()
 
-
-        sleep(0.2)
-    except KeyboardInterrupt:
-        print("Exiting...")
-        break
-
-updaterun.set() #Stop screen update procedure
-shutdown()
+if __name__ == "__main__":
+    main()

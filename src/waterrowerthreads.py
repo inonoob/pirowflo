@@ -33,6 +33,7 @@ from adapters.s4 import wrtobleant
 from adapters.ant import waterrowerant
 from adapters.smartrow import smartrowtobleant
 from adapters.ftms import ftmstobleant
+from adapters.livestatus import LatestDeque, LiveStatus
 import pathlib
 import signal
 import sys
@@ -86,8 +87,9 @@ def main(args=None):
 
     # TODO: Switch from queue to deque
     q = Queue()
-    ble_q = deque(maxlen=1)
-    ant_q = deque(maxlen=1)
+    # LatestDeque: like deque, but also keeps the last values for the OLED screen
+    ble_q = LatestDeque(maxlen=1)
+    ant_q = LatestDeque(maxlen=1)
     threads = []
     if args.interface == "s4":
         logger.info("inferface S4 monitor will be used for data input")
@@ -129,6 +131,17 @@ def main(args=None):
     else:
         logger.info("Ant service not used")
 
+    outputs = [name for name, on in (("BLE", args.blue), ("ANT+", args.antfe)) if on]
+    live = LiveStatus([ble_q, ant_q], args.interface, outputs)
+    live.start()
+
+    try:
+        return wait_for_threads(threads, grace)
+    finally:
+        live.stop()
+
+
+def wait_for_threads(threads, grace):
     # Check often, so a stop request (SIGTERM from supervisord) is handled within a second
     # instead of after up to 10 s per thread, which made supervisord kill the program.
     while grace.run:
