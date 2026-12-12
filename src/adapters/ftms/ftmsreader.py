@@ -6,6 +6,11 @@ Devices that announce another machine type (bike, treadmill) are skipped, and so
 PiRowFlo's own advertisement. Set PIROWFLO_FTMS_DEVICE to a MAC address or name to use
 only that rower.
 
+Some devices offer more than one Fitness Machine service with Rower Data (the SmartRow app,
+for example, has one that only ever sends zeros and one with the real data). Notifications are
+enabled on all of them, and the first one that sends a non-zero value is used from then on.
+Set PIROWFLO_FTMS_SERVICE to 1, 2, ... to always use that Rower Data characteristic instead.
+
 Rower Data (0x2AD1) is read, and the Heart Rate Measurement (0x2A37) when the rower has a
 Heart Rate service (the ComModule advertises one). Nothing is written to the Fitness Machine
 Control Point: some rowers (like the ComModule) only send data and cannot be controlled.
@@ -56,6 +61,9 @@ class FTMSRower(gatt.Device):
         self.lock = threading.Lock()
         self.is_ready = False
         self.lost = False
+        self._rower_chars = []    # every Rower Data characteristic, in service order
+        self._active = None       # the one whose data is passed on
+        self._service_pin = os.environ.get("PIROWFLO_FTMS_SERVICE", "").strip()
 
     def ready(self):
         with self.lock:
@@ -97,31 +105,66 @@ class FTMSRower(gatt.Device):
 
     def services_resolved(self):
         super().services_resolved()
-        rower_data = None
+        rower_chars = []
         heart_rate = None
         for service in self.services:
             logger.info("[%s] Service [%s]", self.mac_address, service.uuid)
             for characteristic in service.characteristics:
                 logger.info("[%s]     Characteristic [%s]", self.mac_address, characteristic.uuid)
                 if service.uuid == FTMS_SERVICE_UUID and characteristic.uuid == ROWER_DATA_UUID:
-                    rower_data = characteristic
+                    rower_chars.append(characteristic)
                 if characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
                     heart_rate = characteristic
-        if rower_data is None:
+        if not rower_chars:
             logger.error("[%s] has no FTMS Rower Data characteristic", self.mac_address)
             self._set_lost()
             return
-        rower_data.enable_notifications()
+        active = None
+        if len(rower_chars) == 1:
+            active = rower_chars[0]
+        else:
+            logger.info("[%s] has %d Rower Data characteristics", self.mac_address, len(rower_chars))
+            if self._service_pin:
+                try:
+                    active = rower_chars[int(self._service_pin) - 1]
+                    logger.info("Using Rower Data %s (PIROWFLO_FTMS_SERVICE)", self._service_pin)
+                except (ValueError, IndexError):
+                    logger.error("PIROWFLO_FTMS_SERVICE=%s is not between 1 and %d; choosing automatically",
+                                 self._service_pin, len(rower_chars))
+            if active is None:
+                logger.info("Using the first one that sends a non-zero value")
+        with self.lock:
+            self._rower_chars = rower_chars
+            self._active = active
+        for characteristic in rower_chars if active is None else [active]:
+            characteristic.enable_notifications()
         if heart_rate is not None:
             heart_rate.enable_notifications()
         with self.lock:
             self.is_ready = True
 
+    def _pass_on(self, characteristic, value):
+        """Whether Rower Data from this characteristic is passed on; picks the active one."""
+        with self.lock:
+            if self._active is not None:
+                return characteristic is self._active
+            # Not decided yet: pass zeros on from any of them (harmless), and take the first
+            # characteristic whose message has a non-zero byte after the flags.
+            if any(value[2:]):
+                self._active = characteristic
+                number = next((i + 1 for i, c in enumerate(self._rower_chars) if c is characteristic), "?")
+                logger.info("[%s] Using Rower Data %s of %d (it sends data)",
+                            self.mac_address, number, len(self._rower_chars))
+            return True
+
     def characteristic_value_updated(self, characteristic, value):
         super().characteristic_value_updated(characteristic, value)
         if characteristic.uuid == ROWER_DATA_UUID:
+            value = bytes(value)
+            if not self._pass_on(characteristic, value):
+                return
             for cb in list(self._callbacks):
-                cb(bytes(value))
+                cb(value)
         elif characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
             for cb in list(self._hr_callbacks):
                 cb(bytes(value))
