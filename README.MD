@@ -465,4 +465,5 @@ Parts of the code are based on these projects, rewritten for PiRowFlo:
 - [PunchThrough/espresso-ble](https://github.com/PunchThrough/espresso-ble): BLE GATT server and advertiser, based on the BlueZ example
 - [WouterJD/FortiusANT](https://github.com/WouterJD/FortiusANT): ANT+
 - [techdiem/RasPi-OLED-Menu](https://github.com/techdiem/RasPi-OLED-Menu): the screen
+- [Lucide](https://lucide.dev): the icons of the web page (ISC licence, `src/adapters/web/static/LICENSE-icons.txt`)
 
