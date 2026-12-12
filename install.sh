@@ -169,7 +169,7 @@ fi
 
 echo " "
 echo "------------------------------------------------------"
-echo " configuring web interface on http://${HOSTNAME}:9001 "
+echo " configuring supervisor (advanced page on http://${HOSTNAME}:9001) "
 echo "------------------------------------------------------"
 echo " "
 
@@ -285,7 +285,9 @@ sudo chown -R "$CURRENT_USER:$CURRENT_USER" "$repo_dir"
 
 echo " "
 echo "----------------------------------------------"
-echo " installation done ! rebooting in 3, 2, 1 "
+echo " installation done ! After the reboot open      "
+echo " http://${HOSTNAME}.local in your browser       "
+echo " rebooting in 3, 2, 1 "
 echo "----------------------------------------------"
 sleep 3
 sudo reboot
