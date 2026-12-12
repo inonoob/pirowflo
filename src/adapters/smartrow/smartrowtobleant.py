@@ -325,13 +325,13 @@ def main(in_q, ble_out_q, ant_out_q):
         # when the SmartRow advertises, e.g. after a pull of the handle).
         found = {}
         connstatus.set_input("searching", name=None, address=None)
-        finder = threading.Thread(target=lambda: found.update(mac=smartrowreader.connecttosmartrow(adapter_name)))
+        finder = threading.Thread(target=lambda: found.update(mac=smartrowreader.connecttosmartrow(adapter_name, found)))
         finder.daemon = True
         finder.start()
         publisher.wait(lambda: 'mac' in found)
 
         manager = gatt.DeviceManager(adapter_name=adapter_name)
-        connstatus.set_input("connecting", name="SmartRow", address=found['mac'])
+        connstatus.set_input("connecting", name=found.get('name') or "SmartRow", address=found['mac'])
         smartrow = smartrowreader.SmartRow(mac_address=found['mac'], manager=manager)
         SRtoBLEANT.attach(smartrow)
         BC = threading.Thread(target=connectSR, args=(manager, smartrow))

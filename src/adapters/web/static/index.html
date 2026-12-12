@@ -8,6 +8,15 @@
 <link rel="icon" href="logo.png" type="image/png">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="app.css">
+<script>
+  // Day / night mode before the page draws, so it doesn't flash dark first
+  (function () {
+    var t = "dark";
+    try { t = localStorage.getItem("pirowflo-theme") || "dark"; } catch (e) {}
+    if (t === "auto") t = matchMedia("(prefers-color-scheme: light)").matches ? "day" : "dark";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 </head>
 <body>
 <header class="top">
@@ -15,87 +24,164 @@
     <img src="logo.png" width="40" height="41" alt="">
     <span>PiRowFlo</span>
   </div>
+  <nav class="tabs" aria-label="Views">
+    <a href="#" data-view="session"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg>Session</a>
+    <a href="#devices" data-view="devices"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Devices</a>
+    <a href="#system" data-view="system"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg>System</a>
+  </nav>
   <div class="facts" id="facts">
     <span id="f-host">–</span>
-    <span id="f-wifi"></span>
-    <span id="f-temp"></span>
-    <span id="f-up"></span>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="view-session">
     <div class="card a-session">
       <div class="row-between">
-        <h1>Start a session</h1>
+        <h1><svg class="ic" aria-hidden="true"><use href="icons.svg#i-circle-play"/></svg> Start a session</h1>
         <span class="status" id="status"><span class="dot"></span><span id="status-text">Connecting…</span></span>
       </div>
 
       <fieldset id="inputs">
         <legend>Rower (input)</legend>
         <div class="grid3">
-          <button type="button" class="choice" data-input="s4" aria-pressed="false"><b>S4 Monitor</b><small>WaterRower over USB</small></button>
-          <button type="button" class="choice" data-input="sr" aria-pressed="false"><b>SmartRow</b><small>Bluetooth sensor</small></button>
-          <button type="button" class="choice" data-input="ftms" aria-pressed="false"><b>FTMS rower</b><small>Any Bluetooth FTMS</small></button>
+          <button type="button" class="choice" data-input="s4" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-usb"/></svg><b>S4 Monitor</b><small>WaterRower over USB</small></button>
+          <button type="button" class="choice" data-input="sr" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-disc-3"/></svg><b>SmartRow</b><small>Bluetooth sensor</small></button>
+          <button type="button" class="choice" data-input="ftms" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg><b>FTMS rower</b><small>Any Bluetooth FTMS</small></button>
         </div>
       </fieldset>
 
       <fieldset id="outputs">
         <legend>Send data to (outputs)</legend>
         <div class="grid3">
-          <button type="button" class="choice toggle" data-output="ble" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b>Bluetooth</b><small>Watches, apps (FTMS)</small></span></button>
-          <button type="button" class="choice toggle" data-output="ant" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b>ANT+</b><small>Garmin watches, Zwift</small></span></button>
+          <button type="button" class="choice toggle" data-output="ble" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b><svg class="ic" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg> Bluetooth</b><small>Watches, apps (FTMS)</small></span></button>
+          <button type="button" class="choice toggle" data-output="ant" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radio-tower"/></svg> ANT+</b><small>Garmin watches, Zwift</small></span></button>
         </div>
       </fieldset>
 
       <div class="run">
-        <button type="button" id="run" class="btn-run">Start rowing</button>
+        <button type="button" id="run" class="btn-run"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start rowing</button>
         <span id="run-hint" class="muted"></span>
       </div>
       <p id="error" class="error" role="alert" hidden></p>
     </div>
 
+    <div class="card a-conn">
+      <h2 class="sr-only">Connections</h2>
+      <dl class="strip">
+        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-waves"/></svg> Rower</dt><dd id="c-rower">–</dd></div>
+        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg> Bluetooth out</dt><dd id="c-ble">–</dd></div>
+        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radio-tower"/></svg> ANT+ out</dt><dd id="c-antout">–</dd></div>
+        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-heart"/></svg> Heart rate</dt><dd id="c-hr">–</dd></div>
+      </dl>
+    </div>
+
     <div class="card a-live">
       <div class="row-between">
-        <h2>Live</h2>
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg> Live</h2>
         <span class="muted small" id="live-note">no data yet</span>
       </div>
       <div class="grid3 metrics">
-        <div class="metric"><div class="label">Pace /500 m</div><div class="value" id="m-pace">–</div></div>
-        <div class="metric"><div class="label">Stroke rate</div><div class="value"><span id="m-spm">–</span><i>spm</i></div></div>
-        <div class="metric"><div class="label">Power</div><div class="value"><span id="m-watts">–</span><i>W</i></div></div>
-        <div class="metric"><div class="label">Distance</div><div class="value"><span id="m-dist">–</span><i>m</i></div></div>
-        <div class="metric"><div class="label">Time</div><div class="value" id="m-time">–</div></div>
-        <div class="metric"><div class="label">Heart rate</div><div class="value"><span id="m-hr">–</span><i>bpm</i></div></div>
+        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-timer"/></svg> Pace /500 m</div><div class="value" id="m-pace">–</div></div>
+        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-rotate-cw"/></svg> Stroke rate</div><div class="value"><span id="m-spm">–</span><i>spm</i></div></div>
+        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-zap"/></svg> Power</div><div class="value"><span id="m-watts">–</span><i>W</i></div></div>
+        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-ruler"/></svg> Distance</div><div class="value"><span id="m-dist">–</span><i>m</i></div></div>
+        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-clock"/></svg> Time</div><div class="value" id="m-time">–</div></div>
+        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-heart"/></svg> Heart rate</div><div class="value"><span id="m-hr">–</span><i>bpm</i></div></div>
       </div>
     </div>
 
-    <div class="card a-conn">
-      <h2>Connections</h2>
-      <dl class="kv">
-        <dt>Rower</dt><dd id="c-rower">–</dd>
-        <dt>Bluetooth out</dt><dd id="c-ble">–</dd>
-        <dt>ANT+ out</dt><dd id="c-antout">–</dd>
-        <dt>Heart rate</dt><dd id="c-hr">–</dd>
-        <dt>Bluetooth radios</dt><dd id="c-bt">–</dd>
-        <dt>ANT+ USB stick</dt><dd id="c-ant">–</dd>
+</main>
+
+<main class="wrap devices" id="view-devices" hidden>
+    <p class="note a-note" id="dev-note" hidden>PiRowFlo is running. Device changes apply at the next start, and Scan works once you stop it.</p>
+
+    <div class="card a-rower">
+      <div>
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-waves"/></svg> Rower (source)</h2>
+        <p class="muted small sub">Which Bluetooth rower PiRowFlo connects to (SmartRow and FTMS)</p>
+      </div>
+      <div class="seg" role="group" aria-label="How to pick the rower" data-mode="rower">
+        <button type="button" data-m="auto">Auto</button><button type="button" data-m="fav">Favourites</button><button type="button" data-m="manual">Manual</button>
+      </div>
+      <p class="using" id="rower-using">–</p>
+      <div>
+        <div class="listhead row-between"><span id="rower-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-bt" data-scan="bt"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Scan</button></div>
+        <ul class="devlist" id="rower-list"></ul>
+      </div>
+    </div>
+
+    <div class="card a-hr">
+      <div>
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-heart"/></svg> Heart rate (ANT+ received)</h2>
+        <p class="muted small sub">The heart rate strap the ANT+ stick pairs with</p>
+      </div>
+      <div class="seg" role="group" aria-label="How to pick the heart rate strap" data-mode="hr">
+        <button type="button" data-m="auto">Auto</button><button type="button" data-m="fav">Favourites</button><button type="button" data-m="manual">Manual</button>
+      </div>
+      <p class="using" id="hr-using">–</p>
+      <div>
+        <div class="listhead row-between"><span id="hr-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-ant" data-scan="ant"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Scan</button></div>
+        <ul class="devlist" id="hr-list"></ul>
+      </div>
+      <p class="muted small" id="hr-hint">Scan while PiRowFlo is stopped to see every strap in range. During a session the ANT+ stick listens to one strap, the one it paired with.</p>
+    </div>
+
+    <div class="card a-saved">
+      <div class="row-between">
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-star"/></svg> Saved devices</h2>
+        <span class="muted small">used first in Favourites</span>
+      </div>
+      <ul class="devlist" id="saved-list"></ul>
+      <div><button type="button" class="btn-ghost danger" id="forget-all"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-trash-2"/></svg> Forget all</button></div>
+      <p id="dev-error" class="error" role="alert" hidden></p>
+    </div>
+
+    <div class="card a-help">
+      <h2>How the modes work</h2>
+      <dl class="help">
+        <dt>Auto</dt><dd>Takes the first device it finds.</dd>
+        <dt>Favourites</dt><dd>Takes a saved device first (★ is the default strap). If none shows up, takes any rower after 10 s, or any strap after 20 s without a beat.</dd>
+        <dt>Manual</dt><dd>Uses only the ★ default device and waits for it.</dd>
       </dl>
+      <p class="muted small">Saved on the Pi in devices.json, so every browser sees the same list. The S4 Monitor uses USB and needs no choice.</p>
+    </div>
+</main>
+
+<main class="wrap system" id="view-system" hidden>
+    <div class="card a-pi">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-cpu"/></svg> Raspberry Pi</h2>
+      <dl class="kv">
+        <dt>Address</dt><dd id="s-host">–</dd>
+        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wifi"/></svg> Wi‑Fi signal</dt><dd id="s-wifi">–</dd>
+        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-thermometer"/></svg> CPU temperature</dt><dd id="s-temp">–</dd>
+        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-clock"/></svg> Running for</dt><dd id="s-up">–</dd>
+        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg> Bluetooth radios</dt><dd id="c-bt">–</dd>
+        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-usb"/></svg> ANT+ USB stick</dt><dd id="c-ant">–</dd>
+        <dt>PiRowFlo version</dt><dd id="f-version">–</dd>
+      </dl>
+      <div class="flexrow">
+        <button type="button" id="btn-update" class="btn-ghost"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg> Update PiRowFlo</button>
+        <button type="button" id="btn-shutdown" class="btn-ghost danger"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-power"/></svg> Shut down</button>
+      </div>
+      <p class="muted small"><a id="advanced" href="#">Advanced (supervisor page)</a></p>
+    </div>
+
+    <div class="card a-look">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun-moon"/></svg> Appearance</h2>
+      <div class="setting">
+        <p class="muted small">Day mode is easier to read in a bright room. Auto follows this phone or computer. Saved in this browser.</p>
+        <div class="seg" role="group" aria-label="Appearance" id="theme">
+          <button type="button" data-t="dark"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-moon"/></svg> Night</button><button type="button" data-t="day"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun"/></svg> Day</button><button type="button" data-t="auto"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun-moon"/></svg> Auto</button>
+        </div>
+      </div>
     </div>
 
     <div class="card a-log">
       <div class="row-between">
-        <h2>Log</h2>
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg> Log</h2>
         <button type="button" id="log-refresh" class="link">Refresh</button>
       </div>
       <pre id="log" class="log">No program has run yet.</pre>
-    </div>
-
-    <div class="card a-system">
-      <h2>System</h2>
-      <div class="flexrow">
-        <button type="button" id="btn-update" class="btn-ghost">Update PiRowFlo</button>
-        <button type="button" id="btn-shutdown" class="btn-ghost danger">Shut down</button>
-      </div>
-      <p class="muted small"><span id="f-version"></span> · <a id="advanced" href="#">Advanced (supervisor)</a></p>
     </div>
 </main>
 

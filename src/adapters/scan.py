@@ -1,0 +1,149 @@
+"""Scan for rowers (Bluetooth) and heart rate straps (ANT+) from the web page.
+
+Only while PiRowFlo is stopped: the rower program needs the Bluetooth adapter and the ANT+
+stick for itself. Each scan takes a few seconds and returns a list of devices that the
+web page offers to save (see devices.py).
+
+Bluetooth: BlueZ discovery over D-Bus, no main loop needed: discovery runs for SCAN_S, then
+the devices BlueZ saw with a signal (RSSI) are read. FTMS rowers are recognised by the FTMS
+service (0x1826, machine type rower), SmartRow pulleys by their name.
+
+ANT+: the stick's continuous scan mode with the channel id in each message (extended
+messages), so every heart rate strap in range shows up with its device number, not just the
+first one as on a normal channel.
+"""
+
+import logging
+import struct
+import time
+
+logger = logging.getLogger(__name__)
+
+SCAN_S = 10
+FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
+OWN_NAME = "PiRowFlo"
+HR_DEVICE_TYPE = 120
+HR_MAKERS = {1: "Garmin", 15: "Garmin", 23: "Suunto", 32: "Wahoo", 123: "Polar"}
+
+# ANT message ids not in antdongle.py
+MSG_LIB_CONFIG = 0x6E
+MSG_OPEN_RX_SCAN = 0x5B
+EXT_CHANNEL_ID = 0x80
+EXT_RSSI = 0x40
+
+
+# --- Bluetooth ------------------------------------------------------------------------------
+
+def classify(name, uuids, service_data):
+    """"sr", "ftms" or None for a Bluetooth device."""
+    from adapters.ftms.rowerdata import is_rower
+    if name.startswith("SmartRow"):
+        return "sr"
+    if FTMS_SERVICE_UUID in uuids and name != OWN_NAME:
+        data = next((bytes(v) for k, v in service_data.items() if str(k).lower() == FTMS_SERVICE_UUID), None)
+        if is_rower(data):
+            return "ftms"
+    return None
+
+
+def scan_bluetooth(seconds=SCAN_S, adapter=None):
+    import dbus
+    from adapters import btadapters
+    adapter = adapter or btadapters.ftms_adapter()
+    bus = dbus.SystemBus()
+    path = "/org/bluez/" + adapter
+    ad = dbus.Interface(bus.get_object("org.bluez", path), "org.bluez.Adapter1")
+    manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
+    local = {str(p["org.bluez.Adapter1"]["Address"]).upper()
+             for p in manager.GetManagedObjects().values() if "org.bluez.Adapter1" in p}
+    try:
+        ad.SetDiscoveryFilter({"Transport": "le", "DuplicateData": dbus.Boolean(False)})
+    except dbus.exceptions.DBusException as e:
+        logger.info("Scan: no discovery filter: %s", e)
+    logger.info("Scan: Bluetooth on %s for %d s", adapter, seconds)
+    ad.StartDiscovery()
+    try:
+        time.sleep(seconds)
+        objects = manager.GetManagedObjects()
+    finally:
+        try:
+            ad.StopDiscovery()
+        except dbus.exceptions.DBusException:
+            pass
+    found = []
+    for obj_path, interfaces in objects.items():
+        dev = interfaces.get("org.bluez.Device1")
+        if not dev or not str(obj_path).startswith(path + "/") or "RSSI" not in dev:
+            continue  # no RSSI: cached from earlier, not in range now
+        address = str(dev.get("Address", "")).upper()
+        name = str(dev.get("Alias") or dev.get("Name") or address)
+        uuids = [str(u).lower() for u in dev.get("UUIDs", [])]
+        kind = classify(name, uuids, dev.get("ServiceData", {}))
+        if kind and address not in local:
+            found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"])})
+    return sorted(found, key=lambda d: -d["rssi"])
+
+
+# --- ANT+ -----------------------------------------------------------------------------------
+
+def parse_scan_message(info):
+    """(device number, device type, heart rate page bytes, rssi) of a scan mode broadcast.
+
+    info: channel, 8 data bytes, flag byte, then the extended data the flag announces
+    (channel id: number 2 bytes, type, transmission type; rssi: measurement type, rssi,
+    threshold). None if the message carries no channel id.
+    """
+    if len(info) < 14 or not info[9] & EXT_CHANNEL_ID:
+        return None
+    number, dev_type, _trans = struct.unpack("<HBB", bytes(info[10:14]))
+    rssi = None
+    if info[9] & EXT_RSSI and len(info) >= 17:
+        rssi = struct.unpack("<b", bytes(info[15:16]))[0]
+    return number, dev_type & 0x7F, bytes(info[1:9]), rssi
+
+
+def scan_ant(seconds=SCAN_S):
+    from adapters.ant import antdongle as ant
+    dongle = ant.clsAntDongle()
+    if not dongle.OK:
+        raise RuntimeError("ANT+ stick not ready: %s" % dongle.Message)
+    try:
+        dongle.Calibrate()
+        ch = 0
+        dongle.Write([
+            dongle.msg42_AssignChannel(ch, dongle.ChannelType_BidirectionalReceive, NetworkNumber=0x00),
+            dongle.msg51_ChannelID(ch, 0, 0, 0),   # any device, any type
+            dongle.msg45_ChannelRfFrequency(ch, dongle.RfFrequency_2457Mhz),
+            dongle.ComposeMessage(MSG_LIB_CONFIG, struct.pack("<BB", 0, EXT_CHANNEL_ID | EXT_RSSI)),
+            dongle.ComposeMessage(MSG_OPEN_RX_SCAN, struct.pack("<B", 0)),
+        ])
+        logger.info("Scan: ANT+ for %d s", seconds)
+        straps = {}
+        end = time.time() + seconds
+        while time.time() < end:
+            for msg in dongle.Read(False):
+                _s, _l, msg_id, info, _c, _r, _ch, _page = dongle.DecomposeMessage(msg)
+                if msg_id != dongle.msgID_BroadcastData:
+                    continue
+                parsed = parse_scan_message(info)
+                if not parsed or parsed[1] != HR_DEVICE_TYPE or not parsed[0]:
+                    continue
+                number, _type, data, rssi = parsed
+                s = straps.setdefault(number, {"kind": "hr", "ant_number": number, "maker": None,
+                                               "rssi": None, "bpm": 0})
+                s["bpm"] = data[7]
+                if rssi is not None:
+                    s["rssi"] = rssi
+                if data[0] & 0x7F == 2:
+                    s["maker"] = HR_MAKERS.get(data[1], "maker %d" % data[1])
+            time.sleep(0.05)
+    finally:
+        try:
+            dongle.ResetDongle()
+            import usb.util
+            usb.util.dispose_resources(dongle.devAntDongle)
+        except Exception as e:  # the stick is freed when the process ends anyway
+            logger.debug("Scan: releasing the ANT+ stick: %s", e)
+    for s in straps.values():
+        s["name"] = (s["maker"] + " " if s["maker"] else "") + "HR strap #%d" % s["ant_number"]
+    return sorted(straps.values(), key=lambda s: -(s["rssi"] if s["rssi"] is not None else -999))

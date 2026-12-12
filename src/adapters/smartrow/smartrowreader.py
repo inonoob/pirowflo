@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 
-from adapters import btadapters
+from adapters import btadapters, connstatus, devices
 
 logger = logging.getLogger(__name__)
 
@@ -115,37 +115,86 @@ class SmartRow(gatt.Device):
             cb(event)
 
 class SmartRowManager(gatt.DeviceManager):
-    def __init__(self,*args,**kwargs):
+    """Finds a SmartRow pulley by name ("SmartRow", some show a number after it).
+
+    Which pulley is taken follows the saved devices and the rower mode from the web page
+    (Auto, Favourites, Manual; see adapters/devices.py).
+    """
+
+    def __init__(self, *args, **kwargs):
         gatt.DeviceManager.__init__(self, *args, **kwargs)
         self.lock = threading.Lock()
-        self.discovered=False 
+        self.discovered = False
+        self.smartrowmac = None
+        self.smartrowname = None
+        self.fallback_name = None
+        self.skipped = set()
+        self.chooser = devices.RowerChooser("sr")
+        connstatus.rower_mode(self.chooser.configured, self.chooser.wanted)
+        if self.chooser.mode != "auto":
+            logger.info("Devices: %s, looking for %s", self.chooser.mode,
+                        ", ".join(self.chooser.wanted) or "any SmartRow")
 
     def ready(self):
         with self.lock:
             return self.discovered
-        
+
     def device_discovered(self, device):
-        if device.alias() == "SmartRow":
-            logging.info("found SmartRow")
-            logging.info(device.mac_address)
-            self.smartrowmac = device.mac_address
-            self.stop()
-            with self.lock: #"Lock Acquired"
-                self.discovered=True
+        name = str(device.alias() or "")
+        if self.discovered or not name.startswith("SmartRow"):
+            return
+        rssi = None
+        try:
+            rssi = device._properties.Get("org.bluez.Device1", "RSSI")
+        except Exception:  # no RSSI (cached device)
+            pass
+        connstatus.seen("sr", name, device.mac_address, rssi)
+        if not self.chooser.offer(device.mac_address):
+            if self.chooser.fallback == device.mac_address.upper():
+                self.fallback_name = name
+            if device.mac_address not in self.skipped:
+                self.skipped.add(device.mac_address)
+                logger.info("Skipping %s [%s]: not a saved SmartRow (%s mode)", name,
+                            device.mac_address, self.chooser.mode)
+            return
+        self._take(device.mac_address, name)
+
+    def _take(self, address, name):
+        with self.lock:
+            if self.discovered:
+                return
+            self.smartrowmac = address
+            self.smartrowname = name
+            self.discovered = True
+        logger.info("found %s [%s]", name, address)
+        self.stop()
+
+    def check_fallback(self):
+        """Called every second: Favourites gives up waiting for a saved SmartRow."""
+        if not self.ready() and self.chooser.fallback_due():
+            logger.info("Devices: no saved SmartRow found in %d s, taking the first one found",
+                        self.chooser.wait_s)
+            self._take(self.chooser.fallback, self.fallback_name or "SmartRow")
+        return not self.ready()
 
 
-def connecttosmartrow(adapter_name=None):
+def connecttosmartrow(adapter_name=None, info=None):
+    """Block until a SmartRow is found; return its MAC address (info gets its "name")."""
     if adapter_name is None:
         adapter_name = btadapters.smartrow_adapter()
     manager = SmartRowManager(adapter_name=adapter_name)
     logger.info("starting discovery")
     manager.start_discovery()  # from the DeviceManager class call the methode start_discorvery
+    ticker = devices.Ticker(manager.check_fallback)
+    ticker.start()
     manager.run()
+    ticker.stop_event.set()
     while not manager.ready(): # hold the thread locked a checks if SmartRow has been found. Then gives other process 0.2 sec time to work
         time.sleep(0.2)
     logger.info("found SmartRow macaddress")
-    macaddresssmartrower = manager.smartrowmac    
-    return macaddresssmartrower
+    if info is not None:
+        info["name"] = manager.smartrowname
+    return manager.smartrowmac
 
 
 if __name__ == '__main__':

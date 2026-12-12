@@ -3,8 +3,9 @@
 The rower is found by the FTMS service UUID in its advertisement, not by name, so any FTMS
 rower works (for example a WaterRower S4 with the Bluetooth ComModule, or a CityRow).
 Devices that announce another machine type (bike, treadmill) are skipped, and so is
-PiRowFlo's own advertisement. Set PIROWFLO_FTMS_DEVICE to a MAC address or name to use
-only that rower.
+PiRowFlo's own advertisement. Which rower is taken follows the saved devices and the rower
+mode from the web page (Auto, Favourites, Manual; see adapters/devices.py). Set
+PIROWFLO_FTMS_DEVICE to a MAC address or name to use only that rower, whatever is saved.
 
 Some devices offer more than one Fitness Machine service with Rower Data (the SmartRow app,
 for example, has one that only ever sends zeros and one with the real data). Notifications are
@@ -23,7 +24,7 @@ import threading
 import dbus
 import gatt
 
-from adapters import connstatus
+from adapters import connstatus, devices
 from .rowerdata import is_rower
 
 logger = logging.getLogger(__name__)
@@ -187,6 +188,15 @@ class FTMSRowerManager(gatt.DeviceManager):
         self.pin = os.environ.get("PIROWFLO_FTMS_DEVICE", "").strip()
         self.local = _local_addresses()
         self.skipped = set()
+        self.chooser = devices.RowerChooser("ftms")
+        self.fallback_name = None
+        if self.pin:
+            connstatus.rower_mode("pinned", [self.pin])
+        else:
+            connstatus.rower_mode(self.chooser.configured, self.chooser.wanted)
+            if self.chooser.mode != "auto":
+                logger.info("Devices: %s, looking for %s", self.chooser.mode,
+                            ", ".join(self.chooser.wanted) or "any rower")
 
     def _skip(self, device, reason):
         if device.mac_address not in self.skipped:
@@ -213,11 +223,30 @@ class FTMSRowerManager(gatt.DeviceManager):
             if not is_rower(ftms_data):
                 self._skip(device, "not a rower (FTMS service data %s)" % ftms_data.hex())
                 return
-        logger.info("Found FTMS rower %s [%s]", name, device.mac_address)
-        connstatus.set_input("connecting", name=name, address=device.mac_address)
+            connstatus.seen("ftms", name, device.mac_address, _device_property(device, "RSSI"))
+            if not self.chooser.offer(device.mac_address):
+                if self.chooser.fallback == device.mac_address.upper():
+                    self.fallback_name = name
+                self._skip(device, "not a saved rower (%s mode)" % self.chooser.mode)
+                return
+        self._take(device.mac_address, name)
+
+    def _take(self, address, name):
         with self.lock:
-            self.found = device.mac_address
+            if self.found:
+                return
+            self.found = address
+        logger.info("Found FTMS rower %s [%s]", name, address)
+        connstatus.set_input("connecting", name=name, address=address)
         self.stop()
+
+    def check_fallback(self):
+        """Called every second by find_rower: Favourites gives up waiting for a saved rower."""
+        if not self.found and self.chooser.fallback_due():
+            logger.info("Devices: no saved rower found in %d s, taking the first one found",
+                        self.chooser.wait_s)
+            self._take(self.chooser.fallback, self.fallback_name or self.chooser.fallback)
+        return not self.found
 
 
 def find_rower(adapter_name):
@@ -226,7 +255,10 @@ def find_rower(adapter_name):
     logger.info("Searching for an FTMS rower on %s%s", adapter_name,
                 " (PIROWFLO_FTMS_DEVICE=%s)" % manager.pin if manager.pin else "")
     manager.start_discovery(service_uuids=[FTMS_SERVICE_UUID])
-    manager.run()  # returns when device_discovered calls stop()
+    ticker = devices.Ticker(manager.check_fallback)
+    ticker.start()
+    manager.run()  # returns when device_discovered or check_fallback calls stop()
+    ticker.stop_event.set()
     try:
         manager.stop_discovery()
     except Exception:  # discovery may already have ended

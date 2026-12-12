@@ -18,6 +18,15 @@ ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
         watch_heard: a device sent something on the rower channel in the last 30 s (only some
         watches do, so false does not mean no watch listens). hr_strap: an ANT+ heart rate
         strap sent data in the last 30 s.
+        Also "hr_mode" (auto / fav / manual / pinned), "hr_number" (ANT+ device number of the
+        paired strap, null until known), "hr_maker" (from the strap's manufacturer page) and
+        "hr_wanted" (the saved strap PiRowFlo looks for, null in Auto).
+    "rower_mode": {"mode": "fav", "wanted": ["My tablet"]}
+        how the rower is picked (see devices.py) and the saved rowers it looks for.
+    "seen": [{"kind": "ftms", "name": "Fire Tablet", "address": "AA:..", "rssi": -63,
+              "age_s": 4.0}]
+        rowers found during this run's Bluetooth searches, so the web page can offer to save
+        them. Newest first.
 """
 
 import logging
@@ -33,7 +42,11 @@ _lock = threading.Lock()
 _input = {"kind": None, "state": "searching", "name": None, "address": None, "port": None,
           "since": time.time(), "drops": 0}
 _last_data = None
-_ant = {"state": "starting", "hr_time": None, "watch_time": None}
+_ant = {"state": "starting", "hr_time": None, "watch_time": None, "hr_mode": "auto",
+        "hr_number": None, "hr_maker": None, "hr_wanted": None}
+_rower_mode = {"mode": "auto", "wanted": []}
+_seen = {}            # address -> {"kind", "name", "address", "rssi", "time"}
+SEEN_MAX = 20
 
 
 def set_input(state, **info):
@@ -72,6 +85,32 @@ def ant_heard(hr=False, watch=False):
             if not _ant["watch_time"] or now - _ant["watch_time"] > HEARD_S:
                 logger.info("ANT+: a device sent a message on the rower channel")
             _ant["watch_time"] = now
+
+
+def ant_hr(**info):
+    """Report the heart rate channel: hr_mode, hr_number, hr_maker, hr_wanted."""
+    with _lock:
+        if info.get("hr_number") and info["hr_number"] != _ant["hr_number"]:
+            logger.info("ANT+ heart rate strap #%d paired", info["hr_number"])
+        _ant.update(info)
+
+
+def rower_mode(mode, wanted=()):
+    with _lock:
+        _rower_mode["mode"] = mode
+        _rower_mode["wanted"] = list(wanted)
+
+
+def seen(kind, name, address, rssi=None):
+    """A rower found by a Bluetooth search (whether or not it was taken)."""
+    if not address:
+        return
+    with _lock:
+        _seen[address.upper()] = {"kind": kind, "name": name, "address": address.upper(),
+                                  "rssi": int(rssi) if rssi is not None else None,
+                                  "time": time.time()}
+        if len(_seen) > SEEN_MAX:
+            del _seen[min(_seen, key=lambda a: _seen[a]["time"])]
 
 
 def _recent(t, now):
@@ -126,6 +165,8 @@ def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None):
     with _lock:
         inp = dict(_input)
         ant = dict(_ant)
+        mode = dict(_rower_mode)
+        found = [dict(d) for d in _seen.values()]
     inp["kind"] = kind
     inp["data_age_s"] = round(now - _last_data, 1) if _last_data else None
     clients = []
@@ -136,5 +177,10 @@ def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None):
         "ble": {"enabled": ble_enabled, "clients": clients},
         "ant": {"enabled": ant_enabled, "state": ant["state"] if ant_enabled else "off",
                 "hr_strap": _recent(ant["hr_time"], now),
-                "watch_heard": _recent(ant["watch_time"], now)},
+                "watch_heard": _recent(ant["watch_time"], now),
+                "hr_mode": ant["hr_mode"], "hr_number": ant["hr_number"],
+                "hr_maker": ant["hr_maker"], "hr_wanted": ant["hr_wanted"]},
+        "rower_mode": mode,
+        "seen": [{k: v for k, v in d.items() if k != "time"} | {"age_s": round(now - d["time"], 1)}
+                 for d in sorted(found, key=lambda d: -d["time"])],
     }
