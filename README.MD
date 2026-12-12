@@ -1,402 +1,275 @@
 # PiRowFlo for Waterrower
 
-05.12.2026: fixed installation on Raspberry Pi OS based on Debian 13 "trixie" (Python 3.13)
-31.03.2025: Merged with elp3dr0 to fix to modern pi
-14.11.2021: fixed pip install issue with pyusb in requirements.txt
-
 <img src="docs/logo/PIROWFLO2.png" width=36% height=36%>
-
----- 
 
 <img src="docs/Hardware/IMG_20210104_155432.jpg" width=36% height=36%> <img src="docs/Hardware/Selection_015.png" width=30% height=30%> <img src="docs/Hardware/SmartRow.png" width=30% height=30%>
 
+PiRowFlo turns a Raspberry Pi into a bridge between your rowing machine and your training apps and watches.
 
-<img src="docs/Screen/screenPiRowFlo.gif" width=36% height=36%>
+Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
-Read the LICENCE first, by using this software you agree to the licence. 
+## Contents
 
+- [Overview](#overview)
+- [SmartRow app and Garmin watch at the same time](#smartrow-app-and-garmin-watch-at-the-same-time)
+- [Hardware](#hardware)
+- [Installation](#installation)
+- [Starting PiRowFlo](#starting-pirowflo)
+- [Configuration](#configuration)
+- [Supported apps and watches](#supported-apps-and-watches)
+- [Updating](#updating)
+- [Troubleshooting](#troubleshooting)
+- [Credits](#credits)
 
-## News 13.02.2021 
+## Overview
 
-- Case is still in Prototype stage 
+PiRowFlo reads the live rowing data (stroke rate, distance, pace, power, calories, heart rate) from your rower
+and sends it out again over **Bluetooth Low Energy (BLE)** and **ANT+**. Apps such as Kinomap, CityRow Go,
+WaterRower Connect, Coxswain or Holofit see the Pi as a rower, and a Garmin watch sees it as ANT+ fitness
+equipment, so you can record the workout natively on the watch.
 
+**Inputs** (choose one):
 
-## Supported Apps S4 Monitor (23.02.2021)
+| Input | Option | Connection |
+|---|---|---|
+| WaterRower S4 monitor | `-i s4` | USB cable from the S4 to the Pi |
+| SmartRow pulley | `-i sr` | Bluetooth, straight from the SmartRow sensor |
+| FTMS rower | `-i ftms` | Bluetooth, from any device that advertises the Fitness Machine Service (FTMS): a WaterRower with the Bluetooth ComModule, or the SmartRow app rebroadcasting FTMS (see below) |
 
-|        | Kinomap (BLE) | Cityrowgo (BLE)      | waterrower connect (BLE)   | Coxswain (BLE) 7.9 or higher | Holofit| 
-|:------:|:------:       |:------------:      |:-----:                     |:-------:                     |:-------:     
-|Android | test pending  | :heavy_check_mark: | devs need to update app                  | :heavy_check_mark:           |  :heavy_check_mark:           |
-|iOS     | :heavy_check_mark:  | :heavy_check_mark: | :heavy_check_mark:         |  -                           | :heavy_check_mark:           |
+**Outputs** (one or both):
 
-## Supported Apps SmartRow (23.02.2021)
+| Output | Option | Used by |
+|---|---|---|
+| BLE | `-b` | Phone and tablet apps |
+| ANT+ (FE-C) | `-a` | Garmin and other ANT+ watches (needs an ANT+ USB stick) |
 
-|        | Kinomap (BLE) | Cityrowgo (BLE)      | waterrower connect (BLE)   | Coxswain (BLE) 7.9 or higher |Holofit | 
-|:------:|:------:       |:------------:      |:-----:                     |:-------:                     |:-------:  |
-|Android | test pending  | test pending | devs need to update app                   | :heavy_check_mark:           |  :heavy_check_mark:           |
-|iOS     | :heavy_check_mark: | :heavy_check_mark:   | :heavy_check_mark:         |  -                           | :heavy_check_mark:           |
+You start and stop PiRowFlo from the **web interface**, the optional **OLED screen** with buttons, or the
+**console**.
 
+```mermaid
+flowchart LR
+    S4["WaterRower S4 monitor"] -- USB --> Pi
+    SR["SmartRow pulley"] -- BLE --> Pi
+    FTMS["FTMS rower or<br/>SmartRow app rebroadcast"] -- BLE --> Pi
+    Pi["Raspberry Pi<br/>running PiRowFlo"] -- BLE --> Apps["Apps<br/>Kinomap, CityRow Go,<br/>Coxswain, Holofit, ..."]
+    Pi -- ANT+ --> Watch["Garmin watch"]
+```
 
-## Supported Watches (14.01.2021)
+## SmartRow app and Garmin watch at the same time
 
-|   Watch model     |  Navtive rowing App  | ErgIQ|
-|:------:|:------: |:------: |
-| Fenix 6 | :heavy_check_mark:  | currently not|
+The SmartRow sensor is normally connected to the SmartRow app. To use the SmartRow app *and* record the
+workout on a Garmin watch (or in another app), turn on the FTMS rebroadcast in the SmartRow app and let
+PiRowFlo forward it. This chain is working:
 
-ANT+ settings (environment variables, e.g. `environment=...` in the `[supervisord]` section of
-`services/supervisord.conf`):
+```
+SmartRow sensor  ==(SmartRow protocol)==>  Phone/tablet with the SmartRow app
+                                                   |
+                                                   | rebroadcasts the data as FTMS (BLE)
+                                                   v
+                                        PiRowFlo  (-i ftms)
+                                                   |
+                                                   | ANT+ (-a) and/or BLE (-b)
+                                                   v
+                                Garmin watch / other apps or devices
+```
 
-- `PIROWFLO_ANT_DEVICE_NUMBER`: the ANT+ device number of the rower. By default it is derived
-  from the Pi's `/etc/machine-id`, so it is the same after a restart and different per Pi.
-  Watches paired before this default existed (fixed number 57591) have to pair once more.
-- `PIROWFLO_ANT_HRM_DEVICE`: the device number of the heart rate strap to use. By default
-  (`0`) PiRowFlo uses the first strap it finds.
+How to use it:
 
+1. Connect the SmartRow sensor to the SmartRow app as usual and turn on its FTMS rebroadcast.
+2. Start PiRowFlo with the FTMS input, in the web interface (programs `pirowflo_FTMS_Rower_*`) or in the
+   console, for example with ANT+ output only:
 
-## Project Overview
+       venv/bin/python3 src/waterrowerthreads.py -i ftms -a
 
+3. On the watch, start an indoor rowing activity and pair the ANT+ fitness equipment (the Pi).
+4. Start rowing. The log shows `Using Rower Data 2 of 2 (it sends data)` once PiRowFlo has found the data.
 
+Good to know:
 
-## Features
+- The SmartRow app offers **two** FTMS services. One only sends zeros, the other sends the real data in
+  20-byte packets. PiRowFlo listens to both and uses the one that sends data. To force a service, set
+  `PIROWFLO_FTMS_SERVICE=1` or `2`.
+- PiRowFlo finds the rebroadcast by its FTMS service, not by name. If several FTMS devices are around, set
+  `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
 
-- Read Serial Waterrower Data to the Pi
-- Read SmartRow data to the Pi via bluetooth (for pi 3,4 and Zero W internal bluetooth + USB Bluetooth dongle needed - 
-  for pi 1,2,3 without internal bluetooth 2 USB bluetooth dongle from different brands are needed)
-- Send Waterrower Data from the Pi over Bluetooth (Build-in or USB-dongle) 
-- Send Waterrower Data from the Pi over Ant+ via Ant+ dongle 
-
-
-
-## Motivation
-
-I wanted to have the ability to use the Android App Coxswain and also my Garmin smartwatch. Therefore, I though
-why not connect the Waterrower via USB to a Raspberry pi and let the Raspberry pi being a BLE and Ant+ transmitter. 
-And wouldn't be even better if it could be control for the Webbrowser. And Last but not least, have at the 
-end of the training a FIT file for Garmin connect or Strava.
-
-With a high demand from people having the Smartrow, I thought why not trying to integrate it as input interface 
-for this project. So it would be either S4 Monitor or Smartrow 
-
-## Target of the project 
-
-<img src="docs/Project-overview.png" width=100% height=100%>
-
-## Requirements
-
-### Hardware 
-
-Bill of Material(BOM)
+## Hardware
 
 <img src="docs/Hardware/IMG_20210104_155452.jpg" width=50% height=50%>
 
-| **Item for Raspberry pi 1,2,3**| 
-|------|
-| Raspberry Pi || 
-| Micro SD card || 
-| Mini USB to USB typ A ||  
-| Bluetooth USB dongle (not 5.0) (LogiLink BT0015) || 
-| Micro USB to Typ A || 
-| 5V USB power supply 2A ||
-| **for Ant+ addition** || 
-| Ant+ dongle (avoid CYCPLUS) ||
-| **for Smartrow** || 
-| Bluetooth USB dongle (not 5.0) (LogiLink BT0015) || 
-| Bluetooth USB dongle (not 5.0) (Mandatory to be different brand)
+| Part | Needed for | Notes |
+|---|---|---|
+| Raspberry Pi (Zero W, 3 or 4) | always | Pi 1 and 2 work too, but have no built-in Bluetooth |
+| Micro SD card + 5 V / 2 A power supply | always | |
+| USB cable S4 to Pi | S4 input | the Zero W needs a micro USB adapter |
+| USB Bluetooth dongle (not 5.0, e.g. LogiLink BT0015) | SmartRow or FTMS input | the built-in radio serves the apps, the dongle talks to the rower. A Pi without built-in Bluetooth needs two dongles of **different** brands |
+| ANT+ USB stick (avoid CYCPLUS) | ANT+ output | |
+| USB hub | Zero W with more than one USB device | a USB hub HAT keeps it compact |
+| OLED screen HAT (SH1106, 3 keys and a joystick) | optional | see [docs/Hardware](docs/Hardware) |
 
-| **Item for Raspberry pi 3,4**| 
-|------|
-| Raspberry Pi || 
-| Micro SD card || 
-| Mini USB to USB typ A ||
-| 5V USB power supply 2A ||
-| **for Ant+ addition** || 
-| Ant+ dongle (avoid CYCPLUS) ||
-| **for Smartrow** || 
-| Bluetooth USB dongle (not 5.0) (LogiLink BT0015) || 
-| ~~Bluetooth USB dongle (not 5.0) (Mandatory to be different brand)~~
+A Raspberry Pi kit with case, SD card and power supply covers most of the list.
 
+## Installation
 
+Tested on Raspberry Pi OS Lite (Debian 13 "trixie", Python 3.13), 32-bit on a Pi Zero W and 64-bit on a Pi 3.
 
-<img src="docs/Hardware/IMG_20210104_155756.jpg" width=50% height=50%>
+1. Write Raspberry Pi OS Lite with Raspberry Pi Imager 2.0 or newer. Set the hostname, user, Wi-Fi and SSH in
+   its settings (older Imager versions do not apply these settings to trixie images). The first boot of a Zero W
+   takes 5 to 10 minutes.
+2. Plug in the ANT+ stick and the Bluetooth dongle, then on the Pi:
 
-| **Item for Raspberry pi Zero W** | 
-|------|
-| Raspberry Pi Zero W || 
-| Micro SD card || 
-| Mini USB to Micro USB || 
-| 5V USB power supply 2A ||
-| **for Ant+ addition**  || 
-| Ant+ dongle (avoid CYCPLUSe) ||
-| Micro USB to USB Hub || 
-| **for Smartrow** || 
-| Bluetooth USB dongle (not 5.0) (LogiLink BT0015) || 
-| ~~Bluetooth USB dongle (not 5.0) (Mandatory to be different brand)~~
+       sudo apt-get update
+       sudo apt-get install -y git
+       git clone https://github.com/inonoob/pirowflo.git
+       cd pirowflo
+       sudo ./install.sh
 
+   With the OLED screen HAT, use `sudo ./install.sh --screen` instead. Without that option the screen service
+   is not installed, because it watches the GPIO pins of the buttons and one of them (GPIO 16) reboots the Pi.
+   Later runs keep the screen as it is; `--no-screen` turns it off again.
 
-<img src="docs/Hardware/IMG_20210104_155825.jpg" width=50% height=50%>
+3. The script installs the packages, creates the Python venv, adds your user to the `bluetooth` and `dialout`
+   groups, sets up the ANT+ udev rule, the services and the web interface, then reboots. Start it with `sudo`
+   from your normal user (not logged in as root): the venv, the files and the services stay owned by and run
+   as your user, and a reinstall keeps your screen `settings.ini` and `logging.conf`. It takes about 10 minutes on a Pi 3 (longer on a Zero W or a slow SD card).
+   If you plugged in the ANT+ stick later, just run `install.sh` again.
 
+Over SSH, run it so a dropped connection does not stop it, and follow the log:
 
+    nohup sudo ./install.sh > ~/pirowflo-install.log 2>&1 &
+    tail -f ~/pirowflo-install.log
 
-I would recommend buying the Raspberry pi in a kit where most of the parts are included 
+## Starting PiRowFlo
 
-### Software 
-
-### Installation
-On a fresh installed Raspbian, git must be installed first 
-
-    sudo apt-get install git
-
-Clone the repo from Github: 
-
-    git clone https://github.com/inonoob/pirowflo.git 
-    
-go into the folder: 
-
-    cd pirowflo 
-
-make install.sh executable: 
-
-    sudo chmod +x install.sh
-
-execute install.sh in order to setup everything. If during the first installation
-you hadn't have your Ant+ dongle. Just re-run the script and it will install the missing Ant+ and udev profiles.
-
-    sudo ./install.sh 
-
-With the OLED screen HAT (display, 3 buttons and a joystick), add `--screen`:
-
-    sudo ./install.sh --screen
-
-Without it the screen service is not installed: it would otherwise watch the GPIO pins of the
-buttons, and one of them (GPIO 16) reboots the Pi. Later runs of install.sh, including the update
-from the web interface, keep the screen as it is; `--no-screen` switches it off again.
-
-How long it takes: on a Raspberry Pi 3 Model B with a fresh Raspberry Pi OS Lite 64-bit (trixie) on wifi,
-the script took about 10 minutes, plus the reboot at the end:
-
-| Step | Duration |
-|---|---|
-| apt-get update and install of the system packages | ~5 min |
-| creating the venv and pip install (PyGObject, dbus-python, spidev and lgpio are compiled) | ~4 min |
-| udev rules, services and configuration | < 1 min |
-
-Expect longer on a slower SD card, a slower network or an older Pi. If the script runs over SSH, start it with
-`nohup sudo ./install.sh > ~/pirowflo-install.log 2>&1 &` so a dropped connection does not stop it, and follow
-the progress with `tail -f ~/pirowflo-install.log`.
-
-Once installation and reboot complete, go into the pirowflo folder: 
-
-    cd ~/pirowflo
-
-#### Notes for Raspberry Pi OS based on Debian 13 (trixie)
-
-Tested on a Raspberry Pi 3 Model B (Rev 1.2), Raspberry Pi OS Lite 64-bit (kernel 6.18, Python 3.13), with an
-ANTUSB-m stick and a USB Bluetooth dongle.
-
-- Bluetooth is soft-blocked on a fresh image. install.sh now runs `sudo rfkill unblock bluetooth`. Check it with
-  `sudo rfkill list bluetooth` ("Soft blocked: no").
-- The `pi-bluetooth` package (`/usr/bin/btuart`) no longer exists. install.sh skips that step. The internal
-  Bluetooth adapter works without it.
-- The services run as root (because install.sh is started with sudo). To use supervisorctl from the console,
-  run `sudo venv/bin/supervisorctl status`, or use the web interface on port 9001.
-- The screen buttons use `rpi-lgpio` instead of `RPi.GPIO`: on kernel 6.x `RPi.GPIO` stops with
-  "Failed to add edge detection". It is a drop-in replacement (same `RPi.GPIO` module), built from
-  `liblgpio-dev`, which install.sh installs.
-- The screen service is only enabled with `install.sh --screen` (see Installation).
-- Which radio does what: the BLE server (the rower the apps connect to) uses the Pi's built-in radio, and the
-  SmartRow connection uses the USB Bluetooth dongle. Without a dongle, the built-in radio does both. To choose
-  yourself, add for example `environment=PIROWFLO_BLE_ADAPTER="hci0",PIROWFLO_SMARTROW_ADAPTER="hci1"` to the
-  `[supervisord]` section of `services/supervisord.conf` and restart supervisord. `bluetoothctl list` shows the
-  adapters.
-- FTMS rower as input (`-i ftms`, programs `pirowflo_FTMS_Rower_*`): PiRowFlo connects to a rower that advertises
-  the Bluetooth Fitness Machine Service (FTMS), for example a WaterRower S4 with the Bluetooth ComModule, and
-  passes its data on over BLE and/or ANT+ (for example to a Garmin watch over ANT+ FE-C). The rower is found by the FTMS service, not by name; other machine types and PiRowFlo itself are
-  skipped. To use one rower only, set `PIROWFLO_FTMS_DEVICE` to its MAC address or name (same place as above).
-  The connection uses the USB dongle like the SmartRow (`PIROWFLO_FTMS_ADAPTER` overrides it). Nothing is
-  written to the rower. If the connection fails or is lost, PiRowFlo searches for the rower again; the apps
-  stay connected meanwhile. The heart rate comes from the rower (also its Heart Rate service), else from an
-  ANT+ strap.
-- `services/update-bt-cfg.sh` sets the iOS connection parameters on the same radio as the BLE server. To use
-  another one, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (for
-  example `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.
-
-
-### Getting Started
-
-Start PiRowFlo from the webserver which is available under the: 
-
-http://"raspberry-pi-IP":9001 
+**Web interface:** open `http://<pi-address>:9001` (for example `http://raspberrypi.local:9001`) and start one of
+the programs. Each program is one combination of input and output.
 
 <img src="docs/webserver/Selection_023.png" width=60% height=60%>
 
-or 
+**OLED screen** (installed with `--screen`): Home shows the status, and the live data while you row.
+Move the joystick left/right to the Input / Output page, up/down to highlight, and press it to select.
+KEY1 starts PiRowFlo, KEY2 stops it, and KEY3 pressed twice restarts the Pi. The screen dims after 5 minutes
+without use; the first press only wakes it.
 
-Use the Screen to start PiRowFlo (installed with `sudo ./install.sh --screen`)
+<img src="docs/Screen/screenPiRowFlo.gif" width=36% height=36%>
 
-<img src="docs/Screen/IMG_20210221_235228.jpg" width=60% height=60%>
+**Console:** run the program inside the venv from the `pirowflo` folder:
 
-or 
+    cd ~/pirowflo
+    venv/bin/python3 src/waterrowerthreads.py -i {s4,sr,ftms} [-b] [-a]
 
-start PiRowFlo from console 
+| Option | Meaning |
+|---|---|
+| `-i s4` / `-i sr` / `-i ftms` | input: S4 monitor over USB, SmartRow pulley, or FTMS rower over Bluetooth |
+| `-b` | send the data over BLE |
+| `-a` | send the data over ANT+ |
+| `-h` | show the help |
 
-NB: For compatibility with recent Raspberry Pi OS releases, the program must be run within the virtual environment by including
-the path to the virtual environment when you start the program. The simple way to do this is to change into your project directory
-and then use the commands as they appear below.
+Example: S4 monitor, sent over BLE and ANT+:
 
-If the script waterrowerthreads is started with -h or --help it shows the available option for the program 
-
-
-    venv/bin/python3 src/waterrowerthreads.py -h
-    
-    usage:  venv/bin/python3 src/waterrowerthreads.py [-h] [-i {s4,sr}] [-b] [-a]
-
-    Python script to broadcast waterrower data over BLE and ANT
-
-      PiRowFlo for Waterrower
-                                                                 +-+
-                                               XX+-----------------+
-                  +-------+                 XXXX    |----|       | |
-                   +-----+                XXX +----------------+ | |
-                   |     |             XXX    |XXXXXXXXXXXXXXXX| | |
-    +--------------X-----X----------+XXX+------------------------+-+
-    |                                                              |
-    +--------------------------------------------------------------+
-
-    To begin choose an interface from where the data will be taken from either the 
-    S4 Monitor connected via USB, the smartrow pulley via bluetooth low energy or an FTMS rower
-    via bluetooth low energy
-    
-    Then select which broadcast methode will be used. Bluetooth low energy or Ant+ or both.
-    
-    e.g. use the S4 connected via USB and broadcast data over bluetooth and Ant+
-    
     venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a
-    
-    optional arguments:
-      -h, --help            show this help message and exit
-      -i {s4,sr,ftms}, --interface {s4,sr,ftms}
-                            choose  Waterrower interface S4 monitor: s4, Smartrow: sr or an FTMS rower over Bluetooth: ftms
-      -b, --blue            Broadcast Waterrower data over bluetooth low energy
-      -a, --antfe           Broadcast Waterrower data over Ant+
 
+Stop the programs in the web interface first, so they do not compete for the radios.
 
+## Configuration
 
+Settings are environment variables. Add them to the `[supervisord]` section of `services/supervisord.conf`,
+for example `environment=PIROWFLO_BLE_ADAPTER="hci0",PIROWFLO_SMARTROW_ADAPTER="hci1"`, and restart supervisord
+(`sudo systemctl restart supervisord`). `install.sh`, and so the update from the web interface, writes this file
+again from `services/supervisord.conf.orig`, so add your settings again after an update, or put them in the
+`.orig` file.
 
-For example if the Waterrower should send data over Bluetooth and ANT 
+| Variable | Default | Meaning |
+|---|---|---|
+| `PIROWFLO_BLE_ADAPTER` | built-in radio | Bluetooth adapter for the BLE output (`bluetoothctl list` shows the adapters) |
+| `PIROWFLO_SMARTROW_ADAPTER` | USB dongle | adapter for the SmartRow connection |
+| `PIROWFLO_FTMS_ADAPTER` | USB dongle | adapter for the FTMS connection |
+| `PIROWFLO_FTMS_DEVICE` | first FTMS rower found | MAC address or name of the FTMS rower to use |
+| `PIROWFLO_FTMS_SERVICE` | the one that sends data | which FTMS service to use if the device has several |
+| `PIROWFLO_SMARTROW_REST_S` | `600` | seconds without rowing before PiRowFlo lets go of the SmartRow so it can switch off; `0` keeps it connected |
+| `PIROWFLO_ANT_DEVICE_NUMBER` | from `/etc/machine-id` | ANT+ device number of the rower, stable per Pi. Watches paired with the old fixed number 57591 have to pair again |
+| `PIROWFLO_ANT_HRM_DEVICE` | `0` (first strap found) | device number of the ANT+ heart rate strap to use |
 
-    venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a 
+Without a USB dongle, the built-in radio does both the BLE output and the rower connection.
 
-## Update 
+Other settings:
 
-The program `update_PiRowFlo` in the web interface updates the installation from the git
-repository it was cloned from (`git pull --ff-only` on the current branch), then runs
-`install.sh` again, which reboots the Pi. It deletes nothing: if the installation is not a git
-clone, has local changes or cannot be fast-forwarded, it stops and leaves everything as it is.
-Its output is in the log of `update_PiRowFlo` in the web interface.
+- **Heart rate:** with FTMS input it comes from the rower (or its Heart Rate service), otherwise from an ANT+ strap.
+- **FTMS connection:** nothing is written to the rower. If the connection is lost, PiRowFlo searches again
+  while the apps stay connected.
+- **iOS connection parameters:** `services/update-bt-cfg.sh` sets them on the BLE output radio. For another
+  radio, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (e.g.
+  `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.
+- **More log output:** in `src/logging.conf`, set `level=DEBUG` under `[handler_consoleHandler]`.
 
-### Manual update 
+## Supported apps and watches
 
-To update by hand: 
+Last tested in February 2021.
 
-    git pull https://github.com/inonoob/pirowflo.git 
+**Apps with the S4 monitor**
 
-And then start the installation script again
+|        | Kinomap | CityRow Go | WaterRower Connect | Coxswain 7.9+ | Holofit |
+|:------:|:------:|:------:|:------:|:------:|:------:|
+| Android | test pending | :heavy_check_mark: | app needs an update | :heavy_check_mark: | :heavy_check_mark: |
+| iOS | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | - | :heavy_check_mark: |
 
-    sudo ./install.sh 
+**Apps with SmartRow**
 
-## FAQ 
+|        | Kinomap | CityRow Go | WaterRower Connect | Coxswain 7.9+ | Holofit |
+|:------:|:------:|:------:|:------:|:------:|:------:|
+| Android | test pending | test pending | app needs an update | :heavy_check_mark: | :heavy_check_mark: |
+| iOS | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | - | :heavy_check_mark: |
 
----
+**Watches**
 
-I got the error: 
+| Watch | Native rowing app | ErgIQ |
+|:------:|:------:|:------:|
+| Garmin Fenix 6 | :heavy_check_mark: | not yet |
 
-    serial open error waiting
+## Updating
 
-if that is the case, check if your $USER belongs to the group "dialout"
+The program `update_PiRowFlo` in the web interface runs `git pull --ff-only` on the current branch and then
+`install.sh` again, which reboots the Pi. It deletes nothing: if the folder is not a git clone, has local
+changes or cannot be fast-forwarded, it stops and leaves everything as it is. Its output is in the log of
+`update_PiRowFlo`.
 
-    pi@raspberrypi:/dev $ groups
-    pi adm dialout cdrom sudo audio video plugdev games users input netdev gpio i2c spi
+By hand:
 
-if you don't see the "dialout", then your $USER needs to be add to this group 
+    cd ~/pirowflo
+    git pull
+    sudo ./install.sh
 
-    sudo usermod -a -G dialout $USER 
+## Troubleshooting
 
-Then you need to log out or reboot that it takes effect. 
+**`serial open error waiting` (S4 input) or `AccessDenied` from `bluetoothd`.** Your user is not in the
+`dialout` or `bluetooth` group. `install.sh` adds them; check with `groups`. If one is missing (for example
+because the script ran while logged in as root), add it with `sudo usermod -a -G dialout,bluetooth $USER` and
+reboot.
 
----
+**`Failed to register advertisement`.** A phone or tablet is still connected to the Pi. Close the app (or turn
+off Bluetooth on the phone) and start PiRowFlo again.
 
-I can't connect with the app Coxswain: 
+**Bluetooth does not work at all.** On a fresh image Bluetooth can be soft-blocked. `install.sh` unblocks it;
+check with `sudo rfkill list bluetooth` ("Soft blocked: no").
 
-It is only working with Coxswain version higher 7.9. as the low version haven't the improved connectivity code for 
-bluetooth. 
+**Coxswain does not connect.** Use Coxswain 7.9 or newer.
 
---- 
+**Apps connect but get no data (S4 input).**
+- Listen for the reset beep of the S4 when PiRowFlo starts. No beep means the USB connection is not working:
+  unplug and plug the cable in again.
+- Try another USB cable; cheap ones break from plugging in and out.
 
-If you see this kind of error in the console you
+**`supervisorctl` from the console.** Use `sudo venv/bin/supervisorctl status`, or the web interface.
 
-    2021-01-16 19:59:14,341 - fakesmartrowble - CRITICAL - Failed to register advertisement: org.bluez.Error.Failed: Failed to register advertisement
-    Exception in thread Thread-2:
-    Traceback (most recent call last):
-      File "/usr/lib/python3.7/threading.py", line 917, in _bootstrap_inner
-        self.run()
-      File "/usr/lib/python3.7/threading.py", line 865, in run
-        self._target(*self._args, **self._kwargs)
-      File "fakesmartrowthreads.py", line 51, in FakeSmartRowBLE
-        FakeSmartRowBLE()
-    TypeError: 'NoneType' object is not callable
+**Permission errors on `venv` or `src/pirowflo.log`.** Files were created by root, from an older installer.
+Fix with `sudo chown -R $USER:$USER ~/pirowflo`, or run `sudo ./install.sh` again.
 
-That means what a client is still connect with the Raspberry pi and must be disconnect first before restarting the 
-service. So check on your smartphone or tablet is a connection is still active. The simplest thing to fix is to close
-the app and then try again. 
+## Credits
 
----
+Parts of the code are based on these projects, rewritten for PiRowFlo:
 
-if you see this kind of error in the console: 
+- [bfritscher/waterrower](https://github.com/bfritscher/waterrower): reading the WaterRower data over USB
+- [PunchThrough/espresso-ble](https://github.com/PunchThrough/espresso-ble): BLE GATT server and advertiser, based on the BlueZ example
+- [WouterJD/FortiusANT](https://github.com/WouterJD/FortiusANT): ANT+
+- [techdiem/RasPi-OLED-Menu](https://github.com/techdiem/RasPi-OLED-Menu): the screen
 
-    pi@raspberrypi:~/pirowflo/src $ python3 waterrowerthreads.py -i s4 -b -a 
-    2021-02-15 06:57:00,481 - __main__ - INFO - inferface S4 monitor will be used for data input
-    2021-02-15 06:57:00,489 - __main__ - INFO - Waterrower Interface started
-    2021-02-15 06:57:00,491 - __main__ - INFO - no interface selected
-    2021-02-15 06:57:00,504 - __main__ - INFO - Start BLE Advertise and BLE GATT Server
-    2021-02-15 06:57:00,528 - __main__ - INFO - Start Ant and start broadcast data
-    start search for dongle
-    2021-02-15 06:57:00,585 - dbus.proxies - ERROR - Introspect error on :1.5:/: dbus.exceptions.DBusException: org.freedesktop.DBus.Error.AccessDenied: Rejected send message, 2 matched rules; type="method_call", sender=":1.15" (uid=1000 pid=627 comm="python3 waterrowerthreads.py -i s4 -b -a ") interface="org.freedesktop.DBus.Introspectable" member="Introspect" error name="(unset)" requested_reply="0" destination=":1.5" (uid=0 pid=369 comm="/usr/lib/bluetooth/bluetoothd ")
-    2021-02-15 06:57:00,985 - waterrowerinterface - WARNING - port not found retrying in 5s
-    Exception in thread Thread-4:
-
-
-that means that the current user is not in the group "bluetooth". The used to be a bug in the install.sh. But you can
-also add it manually with the following command (substitute your username for $USER): 
-
-    sudo usermod -a -G bluetooth $USER 
-
-If you don't know your username, type:
-
-    whoami
-
-The usermod command run as sudo will add the user to the group "bluetooth". Then reboot in order to take effect.  This should fix the issue. 
-
-In order to check if it had worked, use the following command: 
-
-    pi@raspberrypi:~/pirowflo $ groups
-    pi adm dialout cdrom sudo audio video plugdev games users input netdev bluetooth gpio i2c spi
-
-
---- 
-
-If you can connect to the PI with your third party app and don't get any data also don't get any data to your watch via ant+ then there is 
-a high chance that the connection between S4 Monitor and the Rasbperry pi is not working correctly. 
-
-- Check if you have heard the reset "BEEP" from the S4 Monitor. If not that means that the connection is not correct
-  try to unplug and replug it in. 
-- Check the usb cable first. Try a different one. Cheap one tend to break as you need to plug and unplug it. 
-
-## Parts of the code based on following Repos:
-
-- [Link to repo](https://github.com/bfritscher/waterrower) base code used to get the Waterrower Data over USB Interface 
-- [Link to repo](https://github.com/PunchThrough/espresso-ble) base code for the BLE GATT server and Advertiser example which
-is self based on the Bluez Gatt server example
-- [Link to repo](https://github.com/WouterJD/FortiusANT) base code for the Ant+ part used for this project
-- [Link to repo](https://github.com/techdiem/RasPi-OLED-Menu) base code for the Screen part used for this project
-
-Those Repos with some of their code are used as  base code 
-which then have been rewritten to meet the requirements of this project. 
+Developer notes are in [docs/Develop.MD](docs/Develop.MD).
