@@ -145,7 +145,7 @@ set `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
     <td align="center"><img src="docs/Hardware/IMG_20210104_155432.jpg" width="220"><br><sub>Pi on the S4 monitor</sub></td>
     <td align="center"><img src="docs/Hardware/Selection_015.png" width="130"><br><sub>App and S4 in sync</sub></td>
     <td align="center"><img src="docs/Hardware/SmartRow.png" width="200"><br><sub>SmartRow</sub></td>
-    <td align="center"><img src="docs/Screen/screenPiRowFlo.gif" width="200"><br><sub>OLED screen</sub></td>
+    <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>OLED screen while rowing</sub></td>
   </tr>
 </table>
 
@@ -220,7 +220,23 @@ Move the joystick left/right to the Input / Output page, up/down to highlight, a
 KEY1 starts PiRowFlo, KEY2 stops it, and KEY3 pressed twice restarts the Pi. The screen dims after 5 minutes
 without use; the first press only wakes it.
 
-<img src="docs/Screen/IMG_20210221_235228.jpg" width="250">
+<table>
+  <tr>
+    <td align="center"><img src="docs/Screen/screen-home.png" width="200"><br><sub>Home: ready, input &gt; output, IP address</sub></td>
+    <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>Live: pace, strokes per minute, metres, watts</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/Screen/screen-settings.png" width="200"><br><sub>Input / Output page</sub></td>
+    <td align="center"><img src="docs/Screen/screen-summary.png" width="200"><br><sub>Summary after the workout</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>All screen states</summary>
+
+<img src="docs/Screen/screen-all-states.png" width="800">
+
+</details>
 
 **Console:** run the program inside the venv from the `pirowflo` folder:
 
