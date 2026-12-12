@@ -227,11 +227,13 @@ def connections(d, fonts, conns, running):
         ctext(d, 22, "PiRowFlo is", fonts.px())
         ctext(d, 34, "not running", fonts.px())
         # The pixel font draws 1 like I ("KEYI"), so show the key's play icon instead.
-        f = fonts.px()
-        text = "key starts it"
-        x = (W - 12 - int(d.textlength(text, font=f))) // 2
-        d.text((x, 49), ICON["play"], font=fonts.fa(9), fill=1)
-        d.text((x + 12, 50), text, font=f, fill=1)
+        # The pixel font draws 1 like I, so the 1 of KEY1 comes from the other font.
+        f, one = fonts.px(), fonts.big(9)
+        parts = [("KEY", f, 50), ("1", one, 50), (" starts it", f, 50)]
+        x = int(W - sum(d.textlength(t, font=pf) + 1 for t, pf, _ in parts)) // 2
+        for t, pf, y in parts:
+            d.text((x, y), t, font=pf, fill=1)
+            x += d.textlength(t, font=pf) + 1
         return
     if not conns:
         ctext(d, 28, "waiting for data...", fonts.px())
