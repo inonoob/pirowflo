@@ -8,6 +8,15 @@
 <link rel="icon" href="logo.png" type="image/png">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="app.css">
+<script>
+  // Day / night mode before the page draws, so it doesn't flash dark first
+  (function () {
+    var t = "dark";
+    try { t = localStorage.getItem("pirowflo-theme") || "dark"; } catch (e) {}
+    if (t === "auto") t = matchMedia("(prefers-color-scheme: light)").matches ? "day" : "dark";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 </head>
 <body>
 <header class="top">
@@ -18,6 +27,7 @@
   <nav class="tabs" aria-label="Views">
     <a href="#" data-view="session">Session</a>
     <a href="#devices" data-view="devices">Devices</a>
+    <a href="#settings" data-view="settings">Settings</a>
   </nav>
   <div class="facts" id="facts">
     <span id="f-host">–</span>
@@ -155,6 +165,21 @@
         <dt>Manual</dt><dd>Uses only the ★ default device and waits for it.</dd>
       </dl>
       <p class="muted small">Saved on the Pi in devices.json, so every browser sees the same list. The S4 Monitor uses USB and needs no choice.</p>
+    </div>
+</main>
+
+<main class="wrap settings" id="view-settings" hidden>
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="setting">
+        <div>
+          <b>Appearance</b>
+          <p class="muted small">Day mode is easier to read in a bright room. Auto follows this phone or computer. Saved in this browser.</p>
+        </div>
+        <div class="seg" role="group" aria-label="Appearance" id="theme">
+          <button type="button" data-t="dark">Night</button><button type="button" data-t="day">Day</button><button type="button" data-t="auto">Auto</button>
+        </div>
+      </div>
     </div>
 </main>
 

@@ -335,9 +335,8 @@
   }
 
   function showView() {
-    var view = location.hash === "#devices" ? "devices" : "session";
-    $("view-session").hidden = view !== "session";
-    $("view-devices").hidden = view !== "devices";
+    var view = { "#devices": "devices", "#settings": "settings" }[location.hash] || "session";
+    ["session", "devices", "settings"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
     document.querySelectorAll(".tabs a").forEach(function (a) {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
@@ -440,6 +439,30 @@
   $("forget-all").addEventListener("click", function () {
     if (confirm("Forget all saved devices? PiRowFlo then takes the first rower and strap it finds.")) devAction("forget");
   });
+  // --- Settings: day / night mode (per browser) ---
+  var themeQuery = window.matchMedia("(prefers-color-scheme: light)");
+  function themeChoice() {
+    try { return localStorage.getItem("pirowflo-theme") || "dark"; } catch (e) { return "dark"; }
+  }
+  function applyTheme() {
+    var t = themeChoice();
+    var used = t === "auto" ? (themeQuery.matches ? "day" : "dark") : t;
+    document.documentElement.dataset.theme = used;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = used === "day" ? "#F3F6F8" : "#0E1418";
+    document.querySelectorAll("#theme button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.t === t));
+    });
+  }
+  document.querySelectorAll("#theme button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      try { localStorage.setItem("pirowflo-theme", b.dataset.t); } catch (e) { /* private mode */ }
+      applyTheme();
+    });
+  });
+  if (themeQuery.addEventListener) themeQuery.addEventListener("change", applyTheme);
+  applyTheme();
+
   window.addEventListener("hashchange", showView);
   showView();
 
