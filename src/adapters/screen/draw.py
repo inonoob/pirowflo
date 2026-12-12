@@ -252,7 +252,8 @@ def connections(d, fonts, conns, running):
             text, ok = ant.get("state", "?"), False
         else:
             extras = [t for t, on in (("watch", ant.get("watch_heard")), ("HR", ant.get("hr_strap"))) if on]
-            text, ok = ", ".join(["on air"] + extras), True
+            # "on air" alone; with hints just the hints, so "watch + HR" fits the line
+            text, ok = " + ".join(extras) if extras else "on air", True
         status_row(d, fonts, y, "ANT+", ok, text)
 
 
