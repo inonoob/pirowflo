@@ -142,10 +142,10 @@ set `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155432.jpg" width="220"><br><sub>Pi on the S4 monitor</sub></td>
-    <td align="center"><img src="docs/Hardware/Selection_015.png" width="130"><br><sub>App and S4 in sync</sub></td>
-    <td align="center"><img src="docs/Hardware/SmartRow.png" width="200"><br><sub>SmartRow</sub></td>
-    <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>OLED screen while rowing</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155432.jpg" height="170"><br><sub>Pi on the S4 monitor</sub></td>
+    <td align="center"><img src="docs/Hardware/Selection_015.png" height="170"><br><sub>App and S4 in sync</sub></td>
+    <td align="center"><img src="docs/Hardware/SmartRow.png" height="170"><br><sub>SmartRow</sub></td>
+    <td align="center"><img src="docs/Screen/screen-live.png" width="220"><br><sub>OLED screen while rowing</sub></td>
   </tr>
 </table>
 
@@ -170,9 +170,9 @@ set `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155452.jpg" width="200"><br><sub>ANT+ stick and dongle</sub></td>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155756.jpg" width="200"><br><sub>Pi 3 kit</sub></td>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155825.jpg" width="150"><br><sub>Pi Zero W kit</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155452.jpg" height="170"><br><sub>ANT+ stick and dongle</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155756.jpg" height="170"><br><sub>Pi 3 kit</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155825.jpg" height="170"><br><sub>Pi Zero W kit</sub></td>
   </tr>
 </table>
 
