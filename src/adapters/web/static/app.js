@@ -122,6 +122,8 @@
     var dash = "–";
     setText("m-pace", live && live.pace_s > 0 ? clock(live.pace_s) : dash);
     setText("m-spm", live ? String(Math.round(live.spm)) : dash);
+    // S4 only: drive time and recovery:drive ratio under the stroke rate
+    setText("m-ratio", live && live.ratio > 0 ? "Drive " + live.drive_s.toFixed(1) + " s · 1 : " + live.ratio.toFixed(1) : "");
     setText("m-watts", live ? String(Math.round(live.watts)) : dash);
     setText("m-dist", live ? thousands(live.distance_m) : dash);
     setText("m-time", live ? clock(live.elapsed_s) : dash);
