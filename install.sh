@@ -169,7 +169,7 @@ fi
 
 echo " "
 echo "------------------------------------------------------"
-echo " configuring web interface on http://${HOSTNAME}:9001 "
+echo " configuring supervisor (advanced page on http://${HOSTNAME}:9001) "
 echo "------------------------------------------------------"
 echo " "
 
@@ -215,6 +215,21 @@ sudo chown root:root /etc/systemd/system/update-bt-cfg.service
 sudo chmod 655 /etc/systemd/system/update-bt-cfg.service
 sudo systemctl enable update-bt-cfg
 
+
+echo " "
+echo "------------------------------------------------------------"
+echo " setup the PiRowFlo web interface (port 80)                 "
+echo "------------------------------------------------------------"
+echo " "
+
+cp services/web.service services/web.service.tmp
+sed -i 's@#PYTHON3#@'"$python3_path"'@g' services/web.service.tmp
+sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' services/web.service.tmp
+sed -i 's@#USER#@'"$CURRENT_USER"'@g' services/web.service.tmp
+sudo mv services/web.service.tmp /etc/systemd/system/pirowflo-web.service
+sudo chown root:root /etc/systemd/system/pirowflo-web.service
+sudo chmod 644 /etc/systemd/system/pirowflo-web.service
+sudo systemctl enable pirowflo-web
 
 echo " "
 echo "------------------------------------------------------------"
@@ -270,7 +285,9 @@ sudo chown -R "$CURRENT_USER:$CURRENT_USER" "$repo_dir"
 
 echo " "
 echo "----------------------------------------------"
-echo " installation done ! rebooting in 3, 2, 1 "
+echo " installation done ! After the reboot open      "
+echo " http://${HOSTNAME}.local in your browser       "
+echo " rebooting in 3, 2, 1 "
 echo "----------------------------------------------"
 sleep 3
 sudo reboot

@@ -1,0 +1,51 @@
+"""Tests for adapters/web/server.py. Run with: python src/testing/test_web_server.py (or pytest)."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "adapters", "web"))
+
+import server  # noqa: E402
+
+
+def test_program_names_match_supervisord_conf():
+    conf = open(os.path.join(server.REPO_DIR, "services", "supervisord.conf.orig")).read()
+    for interface in ("s4", "sr", "ftms"):
+        for outputs in (["ble", "ant"], ["ble"], ["ant"]):
+            name = server.program_name(interface, outputs)
+            assert "[program:%s]" % name in conf, name
+            assert server.parse_program(name) == (interface, outputs)
+
+
+def test_output_order_does_not_matter():
+    assert server.program_name("ftms", ["ant", "ble"]) == "pirowflo_FTMS_Rower_Bluetooth_AntPlus"
+
+
+def test_bad_choices():
+    for interface, outputs in (("x", ["ble"]), ("s4", []), ("s4", ["wifi"])):
+        try:
+            server.program_name(interface, outputs)
+        except ValueError:
+            continue
+        raise AssertionError((interface, outputs))
+
+
+def test_other_programs_are_not_ours():
+    assert server.parse_program("update_PiRowFlo") == (None, [])
+    assert server.parse_program("shutdown_Raspberry_pi") == (None, [])
+
+
+def test_pick_active_prefers_running():
+    procs = [{"name": "pirowflo_S4_Monitor_Bluetooth_only", "statename": "FATAL"},
+             {"name": "update_PiRowFlo", "statename": "RUNNING"},
+             {"name": "pirowflo_FTMS_Rower_AntPlus_only", "statename": "RUNNING"}]
+    assert server.pick_active(procs)["name"] == "pirowflo_FTMS_Rower_AntPlus_only"
+    assert server.pick_active(procs[:2])["name"] == "pirowflo_S4_Monitor_Bluetooth_only"
+    assert server.pick_active([{"name": "pirowflo_SR_SmartRow_Bluetooth_only", "statename": "STOPPED"}]) is None
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

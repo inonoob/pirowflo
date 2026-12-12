@@ -50,8 +50,9 @@ Read the [LICENSE](LICENSE) first. By using this software you agree to it.
        cd pirowflo
        sudo ./install.sh          # add --screen if you have the OLED screen
 
-3. **Start it.** Open `http://<hostname>.local:9001` in your browser and start the program for your setup, for
-   example S4 with BLE and ANT+, or FTMS with ANT+ (see [Ways to connect your rower](#ways-to-connect-your-rower)).
+3. **Start it.** Open `http://<hostname>.local` in your browser, pick your rower and outputs, and press
+   Start rowing, for example S4 with BLE and ANT+, or FTMS with ANT+ (see
+   [Ways to connect your rower](#ways-to-connect-your-rower)).
 4. **Connect your watch or app.** On a Garmin watch, start an indoor rowing activity and pair the fitness
    equipment over ANT+. In an app, pick PiRowFlo as the Bluetooth rower. Start rowing.
 
@@ -233,8 +234,17 @@ Over SSH, run it so a dropped connection does not stop it, and follow the log:
 
 ## Starting PiRowFlo
 
-**Web interface:** open `http://<pi-address>:9001` (for example `http://raspberrypi.local:9001`) and start one of
-the programs. Each program is one combination of input and output.
+**Web interface:** open `http://<pi-address>` (for example `http://raspberrypi.local`). Pick the rower (S4,
+SmartRow or FTMS) and the outputs (Bluetooth, ANT+), then press **Start rowing**. The page shows the live values
+while you row, whether the Bluetooth adapter and ANT+ stick are found, the program's log, and buttons to update
+PiRowFlo or shut down the Pi. It works on a phone too.
+
+<img src="docs/webserver/control-panel.png" width="600">
+
+The page is served by `src/adapters/web/server.py` (Python standard library only) as the `pirowflo-web`
+service on port 80. It starts and stops the same supervisord programs as before, so the supervisord page on
+`http://<pi-address>:9001` still works for advanced use (each program there is one combination of input and
+output).
 
 <img src="docs/webserver/Selection_023.png" width="450">
 
