@@ -17,6 +17,11 @@
 </p>
 
 <p align="center">
+  <img src="docs/webserver/hero-devices.png" width="860" alt="The PiRowFlo web interface on a PC, a tablet and a phone">
+  <br><sub>Start, stop and watch your session from any browser on your network: PC, tablet or phone.</sub>
+</p>
+
+<p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#ways-to-connect-your-rower">Ways to connect</a> ·
   <a href="#installation">Install</a> ·
