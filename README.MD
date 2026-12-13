@@ -254,6 +254,7 @@ What has been tested so far. Everything not listed may work too, it just has not
 | SmartRow | directly over Bluetooth | :heavy_check_mark: working (December 2026) |
 | SmartRow | SmartRow app with FTMS rebroadcast | :heavy_check_mark: working (December 2026) |
 | WaterRower with Bluetooth ComModule | FTMS | not confirmed yet |
+| Concept2 RowErg (PM5 monitor) | FTMS over Bluetooth | not tested yet, reports welcome |
 | Other FTMS rowers | FTMS | not tested yet, reports welcome |
 
 ### Tested Raspberry Pi setups
