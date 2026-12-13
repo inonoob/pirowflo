@@ -364,7 +364,7 @@
   function showView() {
     var view = { "#devices": "devices", "#trainings": "trainings", "#system": "system", "#settings": "system" }[location.hash] || "session";
     ["session", "devices", "trainings", "system"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
-    if (view === "trainings") loadTrainings();
+    if (view === "trainings" || view === "system") loadTrainings();
     document.querySelectorAll(".tabs a").forEach(function (a) {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
@@ -503,7 +503,67 @@
   var RNAME = { s4: "S4", sr: "SmartRow", ftms: "FTMS" };
   var OUTNAME = { ble: "Bluetooth", ant: "ANT+" };
   var PAGE = 20;
-  var trainings = [], tMax = 100, tShown = PAGE, tSel = null, tDetail = null, tLoading = false;
+  var trainings = [], tMax = 100, tShown = PAGE, tSel = null, tDetail = null, tLoading = false, tTotals = null;
+  // filter: all, or one calendar week (Monday to Sunday) / month, offset 0 = the current one
+  var tUnit = "all", tOffset = 0;
+  try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ }
+
+  function km(m) { return m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m"; }
+  function hm(s) {  // 1 h 05 min / 25 min
+    s = Math.round(s || 0);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h ? h + " h " + String(m).padStart(2, "0") + " min" : m + " min";
+  }
+  function sessionsText(n) { return n + (n === 1 ? " session" : " sessions"); }
+  function sumOf(list) {
+    return list.reduce(function (a, t) {
+      a.n++; a.m += t.distance_m || 0; a.s += t.duration_s || 0; return a;
+    }, { n: 0, m: 0, s: 0 });
+  }
+  function periodRange(unit, offset) {  // [start, end) in Unix seconds, local time
+    var now = new Date(), a, b;
+    if (unit === "week") {
+      a = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + 7 * offset);
+      b = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 7);
+    } else {
+      a = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+      b = new Date(a.getFullYear(), a.getMonth() + 1, 1);
+    }
+    return [a.getTime() / 1000, b.getTime() / 1000, a, b];
+  }
+  function rangeLabel(unit, r) {
+    if (unit === "month") return r[2].toLocaleDateString([], { month: "long", year: "numeric" });
+    var last = new Date(r[3].getTime() - 86400000);
+    var sameMonth = r[2].getMonth() === last.getMonth();
+    return r[2].toLocaleDateString([], sameMonth ? { day: "numeric" } : { day: "numeric", month: "short" }) + " – " +
+      last.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  }
+  function filtered() {
+    if (tUnit === "all") return trainings;
+    var r = periodRange(tUnit, tOffset);
+    return trainings.filter(function (t) { return t.start >= r[0] && t.start < r[1]; });
+  }
+
+  function renderStats() {
+    var now = Date.now() / 1000;
+    [[7, "ts-7"], [30, "ts-30"]].forEach(function (p) {
+      var x = sumOf(trainings.filter(function (t) { return t.start >= now - p[0] * 86400; }));
+      setText(p[1], km(x.m));
+      setText(p[1] + "s", sessionsText(x.n) + " · " + hm(x.s));
+    });
+    var t = tTotals;
+    if (t) {
+      setText("ts-all-t", "Total since " + new Date(t.since * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }));
+      setText("ts-all", km(t.distance_m));
+      setText("ts-alls", sessionsText(t.sessions) + " · " + hm(t.duration_s));
+      setText("odo-since", "Since " + new Date(t.since * 1000).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }));
+      setText("odo-sessions", String(t.sessions));
+      setText("odo-dist", thousands(t.distance_m) + " m");
+      setText("odo-time", hm(t.duration_s));
+      setText("odo-strokes", thousands(t.strokes));
+      setText("odo-kcal", thousands(t.kcal) + " kcal");
+    }
+  }
 
   function tenths(s) {  // pace: m:ss.t
     if (!(s > 0)) return "–";
@@ -525,6 +585,7 @@
     api("GET", "/api/trainings").then(function (data) {
       trainings = data.trainings || [];
       tMax = data.max || 100;
+      tTotals = data.totals || null;
       tError("");
       if (tSel && !trainings.some(function (t) { return t.id === tSel; })) { tSel = null; tDetail = null; }
       if (!tSel && trainings.length) selectTraining(trainings[0].id);
@@ -533,7 +594,23 @@
   }
 
   function renderTrainings() {
-    var rows = trainings.slice(0, tShown).map(function (t) {
+    renderStats();
+    document.querySelectorAll("#t-unit button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.u === tUnit));
+    });
+    var list = filtered();
+    $("t-period").hidden = tUnit === "all";
+    if (tUnit !== "all") {
+      var r = periodRange(tUnit, tOffset);
+      setText("t-range", tOffset === 0 ? (tUnit === "week" ? "This week" : "This month") + " · " + rangeLabel(tUnit, r) : rangeLabel(tUnit, r));
+      var oldest = trainings.length ? trainings[trainings.length - 1].start : Date.now() / 1000;
+      $("t-prev").disabled = r[0] <= oldest;
+      $("t-next").disabled = tOffset >= 0;
+    }
+    var sum = sumOf(list);
+    setText("t-sum", list.length ? sessionsText(sum.n) + " · " + km(sum.m) + " · " + hm(sum.s) +
+      (sum.m > 0 ? " · " + tenths(sum.s * 500 / sum.m) + " /500 m" : "") : "");
+    var rows = list.slice(0, tShown).map(function (t) {
       var sum = thousands(t.distance_m) + " m · " + clock(t.duration_s) + " · " + tenths(t.pace_s) + (t.avg_watts ? " · " + t.avg_watts + " W" : "");
       return '<li class="trow' + (t.id === tSel ? " sel" : "") + '" data-id="' + esc(t.id) + '">' +
         '<div class="c-date"><div class="day">' + esc(tDate(t.start)) + '</div><div class="hour">' + esc(tHour(t.start)) + "</div></div>" +
@@ -544,12 +621,13 @@
         '<div class="acts"><a class="icon-btn" title="Download FIT" aria-label="Download FIT" href="/api/trainings/' + esc(t.id) + '.fit" download>' + ic("download") + "</a>" +
         '<button type="button" class="icon-btn danger" title="Delete" aria-label="Delete" data-del="' + esc(t.id) + '">' + ic("trash-2") + "</button></div></li>";
     });
+    if (!rows.length && trainings.length) rows.push('<li class="empty">No training in this ' + tUnit + ".</li>");
     if (!rows.length) rows.push('<li class="empty">No trainings yet. Start a session and row: when you stop PiRowFlo (or rest for 5 minutes, or reset the monitor) the session is saved here as a FIT file.</li>');
     setHtml("t-list", rows.join(""));
     setText("t-count", trainings.length ? trainings.length + " of " + tMax + " kept · oldest removed automatically" : "");
-    $("t-foot").hidden = trainings.length <= PAGE;
-    setText("t-shown", "Showing " + Math.min(tShown, trainings.length) + " of " + trainings.length);
-    $("t-more").hidden = tShown >= trainings.length;
+    $("t-foot").hidden = list.length <= PAGE;
+    setText("t-shown", "Showing " + Math.min(tShown, list.length) + " of " + list.length);
+    $("t-more").hidden = tShown >= list.length;
     renderDetail();
   }
 
@@ -635,6 +713,21 @@
     }
   });
   $("t-more").addEventListener("click", function () { tShown += PAGE; renderTrainings(); });
+  document.querySelectorAll("#t-unit button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      tUnit = b.dataset.u; tOffset = 0; tShown = PAGE;
+      try { localStorage.setItem("pirowflo-trainings-unit", tUnit); } catch (e) { /* private mode */ }
+      renderTrainings();
+    });
+  });
+  $("t-prev").addEventListener("click", function () { tOffset--; tShown = PAGE; renderTrainings(); });
+  $("t-next").addEventListener("click", function () { if (tOffset < 0) tOffset++; tShown = PAGE; renderTrainings(); });
+  $("odo-reset").addEventListener("click", function () {
+    if (!confirm("Reset the rowing totals to zero? The saved trainings and their FIT files stay.")) return;
+    api("POST", "/api/trainings/reset-totals", {}).then(function (data) {
+      tTotals = data.totals; renderStats();
+    }).catch(function (e) { setText("odo-since", "Could not reset: " + e.message); });
+  });
 
   // --- Settings: day / night mode (per browser) ---
   var themeQuery = window.matchMedia("(prefers-color-scheme: light)");

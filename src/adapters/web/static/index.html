@@ -149,11 +149,31 @@
 </main>
 
 <main class="wrap trainings" id="view-trainings" hidden>
+    <div class="card a-tstats">
+      <h2 class="sr-only">Totals</h2>
+      <dl class="tstats">
+        <div><dt>Last 7 days</dt><dd id="ts-7">–</dd><dd class="muted small" id="ts-7s"></dd></div>
+        <div><dt>Last 30 days</dt><dd id="ts-30">–</dd><dd class="muted small" id="ts-30s"></dd></div>
+        <div><dt id="ts-all-t">Total</dt><dd id="ts-all">–</dd><dd class="muted small" id="ts-alls"></dd></div>
+      </dl>
+    </div>
+
     <div class="card a-tlist">
       <div class="row-between">
         <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg> Past trainings</h2>
         <span class="muted small" id="t-count"></span>
       </div>
+      <div class="tfilter">
+        <div class="seg" role="group" aria-label="Show trainings by" id="t-unit">
+          <button type="button" data-u="week">Week</button><button type="button" data-u="month">Month</button><button type="button" data-u="all">All</button>
+        </div>
+        <div class="tperiod" id="t-period">
+          <button type="button" class="icon-btn" id="t-prev" aria-label="Earlier"><svg class="ic flip" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
+          <span id="t-range">–</span>
+          <button type="button" class="icon-btn" id="t-next" aria-label="Later"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
+        </div>
+      </div>
+      <p class="muted small tsum" id="t-sum"></p>
       <div class="tlist">
         <div class="trow thead" aria-hidden="true"><div>Date</div><div>Rower</div><div>Time</div><div>Distance</div><div>Pace</div><div>Power</div><div></div></div>
         <ul id="t-list"></ul>
@@ -217,6 +237,22 @@
         <div class="seg" role="group" aria-label="Appearance" id="theme">
           <button type="button" data-t="dark"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-moon"/></svg> Night</button><button type="button" data-t="day"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun"/></svg> Day</button><button type="button" data-t="auto"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun-moon"/></svg> Auto</button>
         </div>
+      </div>
+    </div>
+
+    <div class="card a-odo">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg> Rowing totals</h2>
+      <p class="muted small" id="odo-since">–</p>
+      <dl class="kv">
+        <dt>Sessions</dt><dd id="odo-sessions">–</dd>
+        <dt>Distance</dt><dd id="odo-dist">–</dd>
+        <dt>Time</dt><dd id="odo-time">–</dd>
+        <dt>Strokes</dt><dd id="odo-strokes">–</dd>
+        <dt>Calories</dt><dd id="odo-kcal">–</dd>
+      </dl>
+      <div class="setting">
+        <p class="muted small">Every saved session counts, also after it is deleted from the list. Reset to start counting from zero, for example for a new rower or a new year.</p>
+        <button type="button" class="btn-ghost danger" id="odo-reset"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-rotate-cw"/></svg> Reset totals</button>
       </div>
     </div>
 

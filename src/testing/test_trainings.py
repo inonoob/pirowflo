@@ -245,9 +245,39 @@ def test_only_the_newest_are_kept():
             run(tr, rows(seconds=100))
             made.append(store.save(tr.finish(), "s4", [], path=d))
         assert store.ids(d) == sorted(made, reverse=True)[:3]
-        assert len(os.listdir(d)) == 6
+        assert len(os.listdir(d)) == 7                       # 3 x (.fit + .json) + totals.json
+        t = store.totals(d)                                   # the odometer keeps all 5
+        assert t["sessions"] == 5 and t["distance_m"] == 5 * 4 * 94
     finally:
         store.MAX_KEEP = old
+
+
+def test_totals_odometer():
+    d = tempfile.mkdtemp()
+    assert store.totals(d)["sessions"] == 0
+    tid = store.save(a_session(), "s4", [], path=d)
+    store.save(a_session(), "s4", [], path=d)
+    t = store.totals(d)
+    assert t["sessions"] == 2 and t["distance_m"] == 2 * 5176 and t["strokes"] > 0 and t["duration_s"] > 0
+    store.delete(tid, d)                                      # deleting a session keeps the odometer
+    assert store.totals(d)["sessions"] == 2
+    r = store.reset_totals(d)
+    assert r["sessions"] == 0 and store.totals(d)["distance_m"] == 0 and store.totals(d)["since"] == r["since"]
+    store.save(a_session(), "s4", [], path=d)
+    assert store.totals(d)["sessions"] == 1
+    assert store.listing(d)["totals"]["sessions"] == 1
+
+
+def test_totals_start_from_sessions_saved_before():
+    d = tempfile.mkdtemp()
+    store.save(a_session(), "s4", [], path=d)
+    store.save(a_session(), "sr", [], path=d)
+    os.remove(os.path.join(d, "totals.json"))                 # sessions from before totals.json existed
+    t = store.totals(d)
+    assert t["sessions"] == 2 and t["since"] == a_session()["summary"]["start"]
+    with open(os.path.join(d, "totals.json"), "w") as f:
+        f.write("{broken")
+    assert store.totals(d)["sessions"] == 2
 
 
 def test_recorder_reads_the_values_and_saves_on_stop():
@@ -314,8 +344,11 @@ def test_web_api():
             raise AssertionError("deleted nothing")
         except urllib.error.HTTPError as e:
             assert e.code == 400
+        assert json.load(get("/api/trainings"))["totals"]["sessions"] == 1
         assert json.load(post("/api/trainings/delete", {"id": tid}))["ok"]
         assert store.ids() == []
+        assert json.load(post("/api/trainings/reset-totals", {}))["totals"]["sessions"] == 0
+        assert json.load(get("/api/trainings"))["totals"]["sessions"] == 0
     finally:
         httpd.shutdown()
         store.TRAININGS_DIR = old

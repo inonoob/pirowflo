@@ -655,6 +655,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_json({"error": "could not delete the training: %s" % e}, 500)
                     return
                 self.send_json({"ok": True})
+            elif self.path == "/api/trainings/reset-totals":
+                try:
+                    totals = trainings.reset_totals()
+                except OSError as e:
+                    self.send_json({"error": "could not reset the totals: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True, "totals": totals})
             elif self.path.startswith("/api/devices/"):
                 action = self.path[len("/api/devices/"):]
                 if action not in DEVICE_ACTIONS:

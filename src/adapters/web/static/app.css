@@ -140,17 +140,29 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .help dt { font-weight: 600; } .help dd { margin: 0; color: var(--soft); }
 
 /* System view */
-.system { grid-template-areas: "pi look" "pi log"; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; }
-.a-pi { grid-area: pi; } .a-look { grid-area: look; } .a-log { grid-area: log; }
+.system { grid-template-areas: "pi look" "pi odo" "log log"; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-rows: auto 1fr auto; align-items: start; }
+.a-pi { grid-area: pi; } .a-look { grid-area: look; } .a-log { grid-area: log; } .a-odo { grid-area: odo; }
 @media (max-width: 860px) {
-  .system { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pi" "look" "log"; }
+  .system { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pi" "look" "odo" "log"; }
 }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .setting p { margin: 0; flex: 1 1 240px; }
 
 /* Trainings view: list of saved sessions + the selected one */
-.trainings { max-width: 1320px; grid-template-areas: "list detail"; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-items: start; }
-.trainings.single { grid-template-areas: "list"; grid-template-columns: minmax(0, 1fr); }
+.trainings { max-width: 1320px; grid-template-areas: "stats stats" "list detail"; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-items: start; }
+.trainings.single { grid-template-areas: "stats" "list"; grid-template-columns: minmax(0, 1fr); }
+.a-tstats { grid-area: stats; padding: 16px 22px; }
+.tstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; margin: 0; }
+.tstats div { min-width: 0; }
+.tstats dt { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.tstats dd { margin: 2px 0 0; }
+.tstats dd:nth-of-type(1) { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tfilter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.tperiod { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.tperiod span { min-width: 150px; text-align: center; }
+.tperiod .icon-btn { color: var(--text); }
+.ic.flip { transform: scaleX(-1); }
+.tsum { margin: 0; }
 .a-tlist { grid-area: list; gap: 14px; } .a-tdetail { grid-area: detail; gap: 16px; }
 .tlist ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .trow { display: grid; grid-template-columns: 96px minmax(0, 104px) 54px 74px 52px 52px minmax(76px, 1fr); align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; font-variant-numeric: tabular-nums; }
@@ -189,7 +201,7 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .split .bar i { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
 .split .bar i.best { background: var(--ok); }
 @media (max-width: 1100px) {
-  .trainings { grid-template-areas: "list" "detail"; grid-template-columns: minmax(0, 1fr); }
+  .trainings { grid-template-areas: "stats" "list" "detail"; grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   .thead { display: none; }
@@ -200,6 +212,13 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
   .trow .acts { grid-area: acts; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .split .long { display: none; }
+  .tstats { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .tstats div { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
+  .tstats dt { grid-column: 1; grid-row: 1; }
+  .tstats dd:nth-of-type(1) { grid-column: 2; grid-row: 1 / 3; font-size: 20px; }
+  .tstats dd:nth-of-type(2) { grid-column: 1; grid-row: 2; margin: 0; }
+  .tfilter { justify-content: center; }
+  .tperiod { width: 100%; justify-content: space-between; }
   .split { grid-template-columns: 62px minmax(0, 1fr) 54px 34px 40px 40px; gap: 6px; font-size: 13px; }
 }
 .trow .c-sum { display: none; }
@@ -224,3 +243,4 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
   .metric .value { font-size: 26px; }
   .btn-run { width: 100%; }
 }
+.a-odo p { margin: 0; }

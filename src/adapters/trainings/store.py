@@ -3,6 +3,10 @@ trainings/ at the top of the repository (not in git, kept by updates). Only the 
 MAX_KEEP sessions are kept; older ones are deleted when a new one is saved.
 
 The rower program writes them (recorder.py), the web page lists, downloads and deletes them.
+
+totals.json in the same folder is the rowing odometer: sessions, distance, time, strokes and
+calories of every saved session since the last reset. It is not lowered when old sessions are
+deleted (automatically or on the web page); only "Reset totals" on the web page sets it to zero.
 """
 
 import json
@@ -20,6 +24,8 @@ REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__
 TRAININGS_DIR = os.environ.get("PIROWFLO_TRAININGS_DIR", os.path.join(REPO_DIR, "trainings"))
 MAX_KEEP = 100
 ID_RE = re.compile(r"^\d{8}-\d{6}(-\d{1,2})?$")
+
+TOTAL_KEYS = ("sessions", "distance_m", "duration_s", "strokes", "kcal")
 
 _lock = threading.Lock()
 
@@ -58,11 +64,72 @@ def save(session, interface=None, outputs=None, path=None):
                                 "total_s": l["end"] - s["start"], "pace_s": l["pace_s"], "spm": l["avg_spm"],
                                 "watts": l["avg_watts"], "hr": l["avg_hr"], "full": l["full"]}
                                for l in session["laps"]])
+        totals = _read_totals(d)          # before writing this session (first use counts the others)
         _write(os.path.join(d, tid + ".fit"), fit)
         _write(os.path.join(d, tid + ".json"), json.dumps(summary).encode())
+        if totals["sessions"] == 0:
+            totals["since"] = min(totals["since"], s["start"])
+        totals["sessions"] += 1
+        for k in TOTAL_KEYS[1:]:
+            totals[k] += s.get(k) or 0
+        _write_totals(d, totals)
         _prune(d)
     logger.info("Training saved: %s (%d m, %d s, %d bytes FIT)", tid, s["distance_m"], s["duration_s"], len(fit))
     return tid
+
+
+def _totals_path(d):
+    return os.path.join(d, "totals.json")
+
+
+def _from_sessions(d):
+    """Totals for the sessions on the Pi (first use: they were saved before totals.json)."""
+    out = {k: 0 for k in TOTAL_KEYS}
+    out["since"] = None
+    for tid in ids(d):
+        s = load(tid, d)
+        if not s:
+            continue
+        out["sessions"] += 1
+        for k in TOTAL_KEYS[1:]:
+            out[k] += s.get(k) or 0
+        out["since"] = min(out["since"] or s["start"], s["start"])
+    out["since"] = out["since"] or int(time.time())
+    return out
+
+
+def _read_totals(d):
+    try:
+        with open(_totals_path(d)) as f:
+            data = json.load(f)
+        out = {k: data[k] if isinstance(data.get(k), (int, float)) else 0 for k in TOTAL_KEYS}
+        out["since"] = data["since"] if isinstance(data.get("since"), (int, float)) else int(time.time())
+        return out
+    except (OSError, ValueError, AttributeError):
+        return _from_sessions(d)
+
+
+def _write_totals(d, totals):
+    _write(_totals_path(d), json.dumps(totals).encode())
+
+
+def totals(path=None):
+    """The odometer: everything rowed since the last reset (or since the first saved session)."""
+    out = _read_totals(_dir(path))
+    out["distance_m"] = round(out["distance_m"], 1)
+    out["kcal"] = round(out["kcal"])
+    return out
+
+
+def reset_totals(path=None):
+    d = _dir(path)
+    with _lock:
+        os.makedirs(d, exist_ok=True)
+        out = {k: 0 for k in TOTAL_KEYS}
+        out["since"] = int(time.time())
+        _write_totals(d, out)
+    logger.info("Training totals reset")
+    return out
 
 
 def ids(path=None):
@@ -110,7 +177,7 @@ def listing(path=None):
         s = load(tid, path)
         if s:
             out.append({k: s.get(k) for k in LIST_KEYS})
-    return {"trainings": out, "max": MAX_KEEP}
+    return {"trainings": out, "max": MAX_KEEP, "totals": totals(path)}
 
 
 def fit_path(tid, path=None):

@@ -182,7 +182,12 @@ The page has four tabs:
   records and a lap every 500 m: time, distance, pace, stroke rate, power, heart rate, strokes, calories).
   - A session is saved when you stop PiRowFlo, reset the monitor, or rest for 5 minutes. Sessions under
     100 m are skipped. The newest 100 are kept in `trainings/`; older ones are deleted automatically.
+  - On top: distance, sessions and time of the last 7 days, the last 30 days and in total.
+  - Filter the list by **Week** or **Month** (arrows step back in time) or show **All**; the line under the
+    filter sums up the period shown.
   - Click a session to see its totals and 500 m splits, **FIT** downloads it, **Delete** removes it.
+  - The total works like an odometer: deleting a session doesn't lower it. **Reset totals** on the System
+    tab sets it back to zero (the saved sessions stay).
   - Upload the FIT file on Garmin Connect (**Import data**) to get the rowing session with strokes, pace and
     power, also if your watch has no indoor rowing profile. Strava and other sites read FIT files too.
 - **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
