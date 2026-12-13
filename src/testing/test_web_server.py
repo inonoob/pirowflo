@@ -96,3 +96,12 @@ def test_choice_is_shared_with_the_screen(tmp_path):
     screen.save()
     assert server.read_choice(p) == {"input": "sr", "outputs": ["ant"]}
     assert server.read_choice(str(tmp_path / "none.ini")) is None  # no screen installed
+
+
+def test_file_fallback_shows_only_the_last_run():
+    lines = ["2026-12-13 08:47:56,1 - __main__ - INFO - inferface S4 monitor will be used for data input",
+             "2026-12-13 08:48:58,1 - __main__ - INFO - Quit gracefully",
+             "2026-12-13 08:51:11,1 - __main__ - INFO - interface FTMS rower (Bluetooth) will be used for data input",
+             "2026-12-13 08:51:12,1 - x - INFO - rowing"]
+    assert server.last_run_lines(lines) == lines[2:]
+    assert server.last_run_lines(lines[1:2]) == lines[1:2]

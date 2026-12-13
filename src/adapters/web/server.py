@@ -237,6 +237,15 @@ def file_tail(path, length=12000):
     return text.split("\n", 1)[1] if size > length and "\n" in text else text
 
 
+RUN_START = re.compile(r" - __main__ - INFO - (inferface|interface) .* will be used for data input")
+
+
+def last_run_lines(lines):
+    """The lines of the last run in pirowflo.log (every run appends to it)."""
+    starts = [i for i, line in enumerate(lines) if RUN_START.search(line)]
+    return lines[starts[-1]:] if starts else lines
+
+
 def log_view():
     """What the log card shows: the running program's log; once it stops, the log of the run
     that just ended (it used to go blank). After a reboot supervisord has no run any more, then
@@ -253,7 +262,7 @@ def log_view():
     except (OSError, xmlrpc.client.Error) as e:
         text = "Could not read the log: %s" % e
     if not name:
-        lines = file_tail(PROGRAM_LOG_FILE).splitlines()
+        lines = last_run_lines(file_tail(PROGRAM_LOG_FILE, 30000).splitlines())
         if lines:
             last, text = True, "\n".join(lines[-60:])
     with _scan_lock:
