@@ -119,8 +119,56 @@ def stop_all(rpc):
                     raise
 
 
+# --- the chosen set-up, shared with the OLED screen ----------------------------------------
+# The screen keeps its choice in its settings.ini; the web page reads and writes the same
+# lines, so both always offer the same input and outputs (each used to keep its own).
+SCREEN_SETTINGS = os.path.join(REPO_DIR, "src", "adapters", "screen", "settings.ini")
+CHOICE_SECTION = "PiRowFloSettings"
+
+
+def read_choice(path=None):
+    """{"input", "outputs"} from the screen's settings.ini, or None without a screen."""
+    import configparser
+    path = path or SCREEN_SETTINGS
+    if not os.path.exists(path):
+        return None
+    c = configparser.ConfigParser()
+    c.read(path)
+
+    def on(key, default="0"):
+        return c.get(CHOICE_SECTION, key, fallback=default).strip() == "1"
+    interface = "ftms" if on("FTMSOn") else "sr" if on("SmartRowOn") else "s4"
+    outputs = [o for o, key, d in (("ble", "BluetoothOn", "1"), ("ant", "AntplusOn", "0")) if on(key, d)]
+    return {"input": interface, "outputs": outputs or ["ble"]}
+
+
+def write_choice(interface, outputs, path=None):
+    """Save the choice for the screen too. Nothing without a screen (no settings.ini)."""
+    import configparser
+    path = path or SCREEN_SETTINGS
+    program_name(interface, outputs)  # checks the values
+    if not os.path.exists(path):
+        return
+    c = configparser.ConfigParser()
+    c.read(path)
+    if not c.has_section(CHOICE_SECTION):
+        c.add_section(CHOICE_SECTION)
+    for key, value in (("SmartRowOn", interface == "sr"), ("S4MonitorOn", interface == "s4"),
+                       ("FTMSOn", interface == "ftms"), ("BluetoothOn", "ble" in outputs),
+                       ("AntplusOn", "ant" in outputs)):
+        c.set(CHOICE_SECTION, key, str(int(value)))
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        c.write(f)
+    os.replace(tmp, path)
+
+
 def start_program(interface, outputs):
     name = program_name(interface, outputs)
+    try:
+        write_choice(interface, outputs)
+    except OSError as e:
+        logger.warning("Could not save the choice for the screen: %s", e)
     rpc = supervisor()
     stop_all(rpc)
     try:
@@ -360,6 +408,7 @@ def status():
         },
         "devices": devices.load(),
         "scan": scan_status(),
+        "choice": read_choice(),
     }
 
 
@@ -511,6 +560,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("Wait for the scan to finish.")
                 name = start_program(body.get("input"), body.get("outputs") or [])
                 self.send_json({"ok": True, "program": name})
+            elif self.path == "/api/choice":
+                write_choice(body.get("input"), body.get("outputs") or [])
+                self.send_json({"ok": True, "choice": read_choice()})
             elif self.path == "/api/stop":
                 stop_all(supervisor())
                 self.send_json({"ok": True})

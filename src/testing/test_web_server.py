@@ -79,3 +79,20 @@ def test_file_tail_starts_at_a_whole_line(tmp_path):
     tail = server.file_tail(str(p), 100)
     assert tail.startswith("line ") and tail.endswith("line 999\n")
     assert server.file_tail(str(tmp_path / "missing.log")) == ""
+
+
+def test_choice_is_shared_with_the_screen(tmp_path):
+    import shutil
+    sys.path.insert(0, os.path.join(server.REPO_DIR, "src", "adapters", "screen"))
+    import settings
+    p = str(tmp_path / "settings.ini")
+    shutil.copy(os.path.join(server.REPO_DIR, "src", "adapters", "screen", "settings.ini.orig"), p)
+    screen = settings.Settings(p)
+    assert server.read_choice(p) == {"input": "s4", "outputs": ["ble"]}
+    server.write_choice("ftms", ["ant"], p)
+    os.utime(p, (1, 1))  # a different mtime, also on file systems with coarse times
+    assert screen.reload_if_changed() and screen.program() == "pirowflo_FTMS_Rower_AntPlus_only"
+    screen.selectInterface("sr")
+    screen.save()
+    assert server.read_choice(p) == {"input": "sr", "outputs": ["ant"]}
+    assert server.read_choice(str(tmp_path / "none.ini")) is None  # no screen installed

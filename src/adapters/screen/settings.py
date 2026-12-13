@@ -1,6 +1,7 @@
 """Settings of the OLED screen (settings.ini): pins, fonts and which input/outputs PiRowFlo uses."""
 
 import configparser
+import os
 import pathlib
 
 DEFAULT_PATH = str(pathlib.Path(__file__).parent.absolute()) + '/settings.ini'
@@ -13,10 +14,37 @@ class Settings():
         self.path = path
         self.config = configparser.ConfigParser()
         self.config.read(self.path)
+        self.mtime = self._mtime()
 
         self.font_icons = self.config.get("Fonts", "icons")
         self.font_text = self.config.get("Fonts", "text")
 
+        self._read_choice()
+
+    def _mtime(self):
+        try:
+            return os.stat(self.path).st_mtime
+        except OSError:
+            return None
+
+    def reload_if_changed(self):
+        """Read the choice again if the web page changed settings.ini. True if it did."""
+        mtime = self._mtime()
+        if mtime == self.mtime:
+            return False
+        self.mtime = mtime
+        before = self.program()
+        fresh = configparser.ConfigParser()
+        fresh.read(self.path)
+        if fresh.has_section("PiRowFloSettings"):
+            if not self.config.has_section("PiRowFloSettings"):
+                self.config.add_section("PiRowFloSettings")
+            for key, value in fresh.items("PiRowFloSettings"):
+                self.config.set("PiRowFloSettings", key, value)
+        self._read_choice()
+        return self.program() != before
+
+    def _read_choice(self):
         def get(key, default):
             return int(self.config.get("PiRowFloSettings", key, fallback=default))
         self.SmartRowOn = get("SmartRowOn", "0")
@@ -74,6 +102,7 @@ class Settings():
             self.config.set("PiRowFloSettings", key, str(value))
         with open(self.path, "w") as f:
             self.config.write(f)
+        self.mtime = self._mtime()
 
     def adopt(self, program):
         """Take over the input and outputs of a running program, e.g. one started from the web

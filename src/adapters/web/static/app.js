@@ -19,8 +19,15 @@
   var lastLogAt = 0;
   var lastState = null, lastScanState = "";
 
+  var choiceSentAt = 0; // the screen's choice (from the Pi) wins, except right after a click here
+
   function save() {
     try { localStorage.setItem("pirowflo-choice", JSON.stringify(choice)); } catch (e) { /* ignore */ }
+    // share it with the OLED screen (a choice without an output is only kept here)
+    if (choice.outputs.length) {
+      choiceSentAt = Date.now();
+      api("POST", "/api/choice", { input: choice.input, outputs: choice.outputs }).catch(function () { /* no screen */ });
+    }
   }
 
   function api(method, path, body) {
@@ -354,6 +361,12 @@
   function poll() {
     api("GET", "/api/status").then(function (data) {
       last = data;
+      // follow a choice made on the OLED screen (or on another phone)
+      if (data.choice && Date.now() - choiceSentAt > 3000 && choice.outputs.length &&
+          (data.choice.input !== choice.input || data.choice.outputs.slice().sort().join() !== choice.outputs.slice().sort().join())) {
+        choice = { input: data.choice.input, outputs: data.choice.outputs.slice() };
+        try { localStorage.setItem("pirowflo-choice", JSON.stringify(choice)); } catch (e) { /* ignore */ }
+      }
       var state = data.program.state;
       // refresh the log when the program changes state, and every 10 s while it runs
       var now = Date.now();
