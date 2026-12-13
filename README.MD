@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-working-brightgreen" alt="status: working">
+  <img src="https://img.shields.io/badge/status-back%20and%20fully%20working-brightgreen" alt="status: back and fully working">
   <img src="https://img.shields.io/badge/Raspberry%20Pi%20OS-trixie-c51a4a?logo=raspberrypi" alt="Raspberry Pi OS trixie">
   <img src="https://img.shields.io/badge/python-3.13-3776ab?logo=python&logoColor=white" alt="Python 3.13">
   <img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License GPLv3">
@@ -30,9 +30,12 @@
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-> **Status: working again (revised December 2026).** Updated for Raspberry Pi OS based on Debian 13 "trixie"
-> (Python 3.13) and tested on a Raspberry Pi 3 and a Pi Zero WH with the OLED screen HAT. New: FTMS input (including the SmartRow app's
-> rebroadcast), a redesigned OLED screen with live workout data, and a fixed installer.
+> 🎉 **PiRowFlo is back and fully working!** (December 2026)
+>
+> The project is updated to the latest Raspberry Pi OS, based on Debian 13 "trixie" (Python 3.13), and tested
+> on a Pi Zero WH with the OLED screen and on a Pi 3. New: a web page to control everything from your phone,
+> tablet or PC, FTMS input (any FTMS rower, and the SmartRow app's rebroadcast), a redesigned OLED screen with
+> live workout data, and an easier installer.
 >
 > 🙋 **Help wanted:** it is fully working on the [reference setup](#tested-setups), but needs testing on more
 > Pis, rowers, apps and watches. [Share your test result](#help-wanted-test-your-setup).
