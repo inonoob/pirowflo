@@ -91,3 +91,59 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_smartrow_values_in_live_status():
+    live = snapshot({"stroke_length": 142, "work": 351.5, "force": 412})
+    assert live["stroke_length_cm"] == 142
+    assert live["work_j"] == 351.5
+    assert live["force_n"] == 412
+
+
+def test_s4_has_no_smartrow_values():
+    live = snapshot({"stroke_rate": 50})
+    assert live["stroke_length_cm"] == 0 and live["work_j"] == 0 and live["force_n"] == 0
+
+
+def _smartrow_logger():
+    import types
+    g = types.ModuleType('gatt')
+    g.Device = object
+    g.DeviceManager = object
+    sys.modules.setdefault('gatt', g)
+    from adapters.smartrow import smartrowtobleant
+    return smartrowtobleant.DataLogger()
+
+
+def test_smartrow_force_curve_peak():
+    d = _smartrow_logger()
+    d.parse_event("x00010!#%')+-/00")
+    d.parse_event("y00010135-+)'%00")
+    d.parse_event("z00010#!!!!!!!00")
+    assert d.WRValues['force'] == 20 * 16
+    assert len(d.WRValues['force_curve']) == 24
+
+
+def test_smartrow_force_curve_needs_all_parts():
+    d = _smartrow_logger()
+    d.parse_event("y00010135-+)'%00")
+    d.parse_event("z00010#!!!!!!!00")
+    assert d.WRValues['force'] == 0
+
+
+def _with_checksum(body):
+    return body + '%02X' % (sum(ord(c) for c in body[:14]) & 0xff)
+
+
+def test_smartrow_checksum():
+    d = _smartrow_logger()
+    good = _with_checksum("b00012 1603 44")
+    assert d.checksum_ok(good)
+    assert not d.checksum_ok("b80012 1603 44" + good[14:16])
+
+
+def test_smartrow_stroke_rate_keeps_tenths():
+    d = _smartrow_logger()
+    d.SmartRowHalt = False
+    d.parse_event(_with_checksum("d00300245  31 "))
+    assert d.WRValues['stroke_rate'] == 49

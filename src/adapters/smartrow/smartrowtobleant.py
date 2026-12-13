@@ -61,6 +61,7 @@ class DataLogger():
             'work': 0,
             'stroke_length': 0,
             'force': 0,
+            'force_curve': [],
             'watts_avg':0,
             'pace_avg':0
         }
@@ -135,6 +136,51 @@ class DataLogger():
         # SmartRow V3 obfuscates the distance digits (characters 1-5): keep only the low nibble.
         return event[0] + ''.join(chr(ord(c) & 15 | 0x30) for c in event[1:6]) + event[6:]
 
+    # Force curve of the last stroke, in N.
+    FORCE_CURVE_STEP_N = 16
+
+    def parse_force_curve(self, event):
+        part = "xyz".index(event[0])
+        points = [max(0, ord(c) - 33) * self.FORCE_CURVE_STEP_N for c in event[6:14]]
+        if len(points) != 8:
+            return
+        if part == 0:
+            self._curve = [points]
+        elif getattr(self, "_curve", None) is not None and len(self._curve) == part:
+            self._curve.append(points)
+        else:
+            self._curve = None
+            return
+        if part == 2:
+            curve = self._curve[0] + self._curve[1] + self._curve[2]
+            self._curve = None
+            self.WRValues.update({'force_curve': curve, 'force': max(curve)})
+
+    # Drop corrupted or cut-off data messages. Checking is switched off if it keeps failing.
+    CHECKSUM_GIVE_UP = 50
+
+    def checksum_ok(self, event):
+        event = event.rstrip("\r\n")
+        if not event or event[0] not in "abcdefxyz":
+            return True
+        if len(event) < 16:
+            return False
+        if getattr(self, "_checksum_off", False):
+            return True
+        wanted = event[14:16].upper()
+        candidates = [event] + ([self.v3_decrypt(event)] if self.SmartRowV3 else [])
+        if any('%02X' % (sum(ord(c) for c in e[:14]) & 0xff) == wanted for e in candidates):
+            self._checksum_fails = 0
+            return True
+        self._checksum_fails = getattr(self, "_checksum_fails", 0) + 1
+        if self._checksum_fails <= 5:
+            logger.warning("SmartRow message with a bad checksum dropped: %r", event)
+        if self._checksum_fails >= self.CHECKSUM_GIVE_UP:
+            logger.warning("SmartRow checksums keep failing, checking switched off")
+            self._checksum_off = True
+            return True
+        return False
+
     def on_row_event(self, event):
         connstatus.input_data()
         if "V3." in event:
@@ -148,6 +194,8 @@ class DataLogger():
             self.send_to_smartrow(self.keylock_response(event))
             return
         if not event:
+            return
+        if not self.checksum_ok(event):
             return
         if self.SmartRowV3:
             event = self.v3_decrypt(event)
@@ -193,7 +241,7 @@ class DataLogger():
             if self.SmartRowHalt == True:
                 self.WRValues.update({'stroke_rate': 0})
             else:
-                self.WRValues.update({'stroke_rate': float((event[6:8]))*2})
+                self.WRValues.update({'stroke_rate': int(round(int(event[6:9]) / 5))})
             self.WRValues.update({'total_strokes':int((event[9:13]))})
 
         if event[0] == self.PACE_MESSAGE:
@@ -214,10 +262,11 @@ class DataLogger():
         if event[0] == self.FORCE_MESSAGE:
             event = event.replace(" ", "0")
             self.WRValues.update({'total_distance_m': int((event[1:6]))})
-            # V3 does not seem to send the force here (#52)
-            if not self.SmartRowV3:
-                self.WRValues.update({'force': int((event[7:11]))})
             self.SmartRowHalt = event[11] == "!"
+
+        if event[0] in (self.FIRST_PART_FORCE_CURVE_MESSAGE, self.SECOND_PART_FORCE_CURVE_MESSAGE,
+                        self.THIRD_PARD_FORCE_CURVE_MESSAGE):
+            self.parse_force_curve(event)
 
         logger.debug(self.WRValues)
 
