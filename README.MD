@@ -81,11 +81,11 @@ Something not working? See [Troubleshooting](#troubleshooting).
 
 - [Quick start](#quick-start)
 - [Overview](#overview)
+- [Using PiRowFlo: web page and screen](#using-pirowflo)
 - [Ways to connect your rower](#ways-to-connect-your-rower)
 - [In action](#in-action)
 - [Hardware](#hardware)
 - [Installation](#installation)
-- [Using PiRowFlo](#using-pirowflo)
 - [Configuration](#configuration)
 - [Supported apps and watches](#supported-apps-and-watches)
 - [Updating](#updating)
@@ -100,33 +100,116 @@ and sends it out again over **Bluetooth Low Energy (BLE)** and **ANT+**. Apps su
 WaterRower Connect, Coxswain or Holofit see the Pi as a rower, and a Garmin watch sees it as ANT+ fitness
 equipment, so you can record the workout natively on the watch.
 
-**Inputs** (choose one):
-
-| Input | Option | Connection |
-|---|---|---|
-| WaterRower S4 monitor | `-i s4` | USB cable from the S4 to the Pi |
-| SmartRow pulley | `-i sr` | Bluetooth, straight from the SmartRow sensor |
-| FTMS rower | `-i ftms` | Bluetooth, from any device that advertises the Fitness Machine Service (FTMS), from any brand: a WaterRower ComModule, other FTMS rowers, or the SmartRow app's rebroadcast |
-
-**Outputs** (one or both):
-
-| Output | Option | Used by |
-|---|---|---|
-| BLE | `-b` | Phone and tablet apps |
-| ANT+ (FE-C) | `-a` | Garmin and other ANT+ watches (needs an ANT+ USB stick) |
-
-You start and stop PiRowFlo from the **web page** (PC, tablet or phone) or the optional **OLED screen** with
-buttons. The `-i`, `-b` and `-a` options are only needed when you run it by hand (see
-[For developers and debugging](#for-developers-and-debugging)).
-
 ```mermaid
 flowchart LR
     S4["WaterRower S4 monitor"] -- USB --> Pi
     SR["SmartRow pulley"] -- BLE --> Pi
-    FTMS["FTMS rower or<br/>SmartRow app rebroadcast"] -- BLE --> Pi
+    FTMS["Any FTMS rower"] -- BLE --> Pi
+    SRA["SmartRow pulley"] -- SmartRow --> APP["SmartRow app<br/>FTMS rebroadcast"] -- BLE --> Pi
     Pi["Raspberry Pi<br/>running PiRowFlo"] -- BLE --> Apps["Apps<br/>Kinomap, CityRow Go,<br/>Coxswain, Holofit, ..."]
     Pi -- ANT+ --> Watch["Garmin watch"]
 ```
+
+**Inputs** (choose one):
+
+| Rower | Connection |
+|---|---|
+| WaterRower S4 monitor | USB cable from the S4 to the Pi |
+| SmartRow | Bluetooth, straight from the SmartRow sensor |
+| FTMS rower | Bluetooth, from any rower that speaks the Fitness Machine Service (FTMS), whatever the brand, or the SmartRow app's rebroadcast |
+
+**Outputs** (one or both):
+
+| Output | Used by |
+|---|---|
+| Bluetooth (BLE) | Phone and tablet apps |
+| ANT+ (FE-C) | Garmin and other ANT+ watches (needs an ANT+ USB stick) |
+
+You pick the input and outputs on the [web page or the OLED screen](#using-pirowflo). Each setup is explained
+step by step in [Ways to connect your rower](#ways-to-connect-your-rower).
+
+## Using PiRowFlo
+
+Everyday use needs no SSH and no commands: use the **web page** from any PC, tablet or phone on your network,
+or the **OLED screen** on the Pi.
+
+### Web interface
+
+Open **`http://<hostname>.local`** in a browser (for example `http://raspberrypi.local`, or the Pi's IP
+address, which the OLED screen shows).
+
+<p align="center">
+  <img src="docs/webserver/web-pc.png" width="720" alt="Web interface on a PC">
+</p>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/webserver/web-tablet.png" width="260"><br><sub>Tablet: Devices</sub></td>
+    <td align="center"><img src="docs/webserver/web-phone.png" width="190"><br><sub>Phone: start a session</sub></td>
+    <td align="center"><img src="docs/webserver/web-phone-live.png" width="190"><br><sub>Phone: connections and live data</sub></td>
+  </tr>
+</table>
+
+The page has three tabs:
+
+- **Session**, for rowing:
+  - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
+    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop**; stop first to change
+    the rower or outputs.
+  - **Connections:** which rower is connected, which app or device is connected over Bluetooth, whether
+    ANT+ is broadcasting (and a watch was heard) and the heart rate.
+  - **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
+- **Devices**, to choose and save the Bluetooth rower and the ANT+ heart rate strap:
+  - **Auto** takes the first one found, **Favourites** (the default) takes a saved one first, **Manual**
+    uses only the ★ default device and waits for it. Set separately for the rower and the strap.
+  - **Scan** (while PiRowFlo is stopped) lists the SmartRow pulleys and FTMS rowers nearby, and every ANT+
+    heart rate strap in range. During a session the page shows the rowers found and the paired strap.
+  - **Saved devices** can be renamed, set as default or removed. They are kept on the Pi in `devices.json`,
+    so every browser sees the same list; changes apply at the next start.
+- **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
+  stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
+  and the **Log** of the current run, useful when something does not connect.
+
+<p align="center">
+  <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">
+</p>
+<p align="center">
+  <img src="docs/webserver/web-system.png" width="720" alt="System tab: Pi information, update, shut down, appearance and log">
+</p>
+
+The page adapts to the screen size, so a phone or tablet on the rower works as a remote control.
+
+### OLED screen
+
+With the OLED screen HAT (installed with `--screen`) you can do the same on the Pi itself:
+
+- **KEY1** starts PiRowFlo, **KEY2** stops it, **KEY3** pressed twice restarts the Pi.
+- **Joystick left/right** switches between Home, Input / Output and Connections. On Input / Output, move
+  up/down to highlight and press to select.
+- **Home** shows the status and the IP address, and the live data while you row. After a pause of 60 s it
+  shows a summary of the workout.
+- **Connections** shows the rower, Bluetooth and ANT+ status, like the web page.
+- The screen dims after 5 minutes without use; the first press only wakes it.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/Screen/screen-home.png" width="200"><br><sub>Home: ready, input &gt; output, IP address</sub></td>
+    <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>Live: pace, strokes per minute, metres, watts</sub></td>
+    <td align="center"><img src="docs/Screen/screen-connections.png" width="200"><br><sub>Connections: rower, BLE, ANT+</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/Screen/screen-settings.png" width="200"><br><sub>Input / Output page</sub></td>
+    <td align="center"><img src="docs/Screen/screen-summary.png" width="200"><br><sub>Summary after the workout</sub></td>
+    <td></td>
+  </tr>
+</table>
+
+<details>
+<summary>All screen states</summary>
+
+<img src="docs/Screen/screen-all-states.png" width="800">
+
+</details>
 
 ## Ways to connect your rower
 
@@ -136,7 +219,7 @@ to your watch and apps.
 ### 1. WaterRower S4 monitor over USB
 
 ```
-S4 monitor  ==(USB cable)==>  PiRowFlo (-i s4)  ==(ANT+ / BLE)==>  Garmin watch / apps
+S4 monitor  ==(USB cable)==>  PiRowFlo (S4 Monitor)  ==(ANT+ / BLE)==>  Garmin watch / apps
 ```
 
 The simplest setup: plug the S4 into the Pi with a USB cable. When PiRowFlo starts, the S4 beeps once.
@@ -144,7 +227,7 @@ The simplest setup: plug the S4 into the Pi with a USB cable. When PiRowFlo star
 ### 2. SmartRow sensor directly over Bluetooth
 
 ```
-SmartRow sensor  ==(SmartRow protocol)==>  PiRowFlo (-i sr)  ==(ANT+ / BLE)==>  Garmin watch / apps
+SmartRow sensor  ==(SmartRow protocol)==>  PiRowFlo (SmartRow)  ==(ANT+ / BLE)==>  Garmin watch / apps
 ```
 
 PiRowFlo connects to the SmartRow sensor itself, so no phone is needed. The SmartRow app cannot be connected at
@@ -154,7 +237,7 @@ PiRowFlo lets go of the sensor so it can switch off; a pull on the handle wakes 
 ### 3. FTMS rower over Bluetooth
 
 ```
-FTMS rower  ==(FTMS)==>  PiRowFlo (-i ftms)  ==(ANT+ / BLE)==>  Garmin watch / apps
+FTMS rower  ==(FTMS)==>  PiRowFlo (FTMS rower)  ==(ANT+ / BLE)==>  Garmin watch / apps
 ```
 
 Works with any rower that speaks the Bluetooth Fitness Machine Service (FTMS), whatever the brand, not only
@@ -168,7 +251,7 @@ SmartRow sensor  ==(SmartRow protocol)==>  Phone/tablet with the SmartRow app
                                                    |
                                                    | rebroadcasts the data as FTMS (BLE)
                                                    v
-                                        PiRowFlo (-i ftms)  ==(ANT+ / BLE)==>  Garmin watch / apps
+                                        PiRowFlo (FTMS rower)  ==(ANT+ / BLE)==>  Garmin watch / apps
 ```
 
 Use this to keep the SmartRow app *and* record the workout on a Garmin watch or in another app:
@@ -255,89 +338,6 @@ Over SSH, run it so a dropped connection does not stop it, and follow the log:
 
     nohup sudo ./install.sh > ~/pirowflo-install.log 2>&1 &
     tail -f ~/pirowflo-install.log
-
-## Using PiRowFlo
-
-Everyday use needs no SSH and no commands: use the **web page** from any PC, tablet or phone on your network,
-or the **OLED screen** on the Pi.
-
-### Web interface
-
-Open **`http://<hostname>.local`** in a browser (for example `http://raspberrypi.local`, or the Pi's IP
-address, which the OLED screen shows).
-
-<p align="center">
-  <img src="docs/webserver/web-pc.png" width="720" alt="Web interface on a PC">
-</p>
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/webserver/web-tablet.png" width="260"><br><sub>Tablet: Devices</sub></td>
-    <td align="center"><img src="docs/webserver/web-phone.png" width="190"><br><sub>Phone: start a session</sub></td>
-    <td align="center"><img src="docs/webserver/web-phone-live.png" width="190"><br><sub>Phone: connections and live data</sub></td>
-  </tr>
-</table>
-
-The page has three tabs:
-
-- **Session**, for rowing:
-  - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
-    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop**; stop first to change
-    the rower or outputs.
-  - **Connections:** which rower is connected, which app or device is connected over Bluetooth, whether
-    ANT+ is broadcasting (and a watch was heard) and the heart rate.
-  - **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
-- **Devices**, to choose and save the Bluetooth rower and the ANT+ heart rate strap:
-  - **Auto** takes the first one found, **Favourites** (the default) takes a saved one first, **Manual**
-    uses only the ★ default device and waits for it. Set separately for the rower and the strap.
-  - **Scan** (while PiRowFlo is stopped) lists the SmartRow pulleys and FTMS rowers nearby, and every ANT+
-    heart rate strap in range. During a session the page shows the rowers found and the paired strap.
-  - **Saved devices** can be renamed, set as default or removed. They are kept on the Pi in `devices.json`,
-    so every browser sees the same list; changes apply at the next start.
-- **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
-  stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
-  and the **Log** of the current run, useful when something does not connect.
-
-<p align="center">
-  <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">
-</p>
-<p align="center">
-  <img src="docs/webserver/web-system.png" width="720" alt="System tab: Pi information, update, shut down, appearance and log">
-</p>
-
-The page adapts to the screen size, so a phone or tablet on the rower works as a remote control.
-
-### OLED screen
-
-With the OLED screen HAT (installed with `--screen`) you can do the same on the Pi itself:
-
-- **KEY1** starts PiRowFlo, **KEY2** stops it, **KEY3** pressed twice restarts the Pi.
-- **Joystick left/right** switches between Home, Input / Output and Connections. On Input / Output, move
-  up/down to highlight and press to select.
-- **Home** shows the status and the IP address, and the live data while you row. After a pause of 60 s it
-  shows a summary of the workout.
-- **Connections** shows the rower, Bluetooth and ANT+ status, like the web page.
-- The screen dims after 5 minutes without use; the first press only wakes it.
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/Screen/screen-home.png" width="200"><br><sub>Home: ready, input &gt; output, IP address</sub></td>
-    <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>Live: pace, strokes per minute, metres, watts</sub></td>
-    <td align="center"><img src="docs/Screen/screen-connections.png" width="200"><br><sub>Connections: rower, BLE, ANT+</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/Screen/screen-settings.png" width="200"><br><sub>Input / Output page</sub></td>
-    <td align="center"><img src="docs/Screen/screen-summary.png" width="200"><br><sub>Summary after the workout</sub></td>
-    <td></td>
-  </tr>
-</table>
-
-<details>
-<summary>All screen states</summary>
-
-<img src="docs/Screen/screen-all-states.png" width="800">
-
-</details>
 
 ## Configuration
 
