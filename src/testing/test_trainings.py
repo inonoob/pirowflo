@@ -1,0 +1,326 @@
+"""Tests for adapters/trainings (FIT files of past sessions) and the web page's trainings API.
+
+Run with: python -m pytest src/testing/test_trainings.py
+"""
+
+import json
+import os
+import struct
+import sys
+import tempfile
+import threading
+import urllib.request
+import urllib.error
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+sys.path.insert(0, os.path.join(HERE, "..", "adapters", "web"))
+
+from adapters.livestatus import LatestDeque  # noqa: E402
+from adapters.trainings import fitfile, recorder, session, store  # noqa: E402
+
+T0 = 1797148320  # wall clock at the end of the fake sessions below (2026-12-13)
+
+
+# --- a small FIT reader, enough to check what we write -------------------------------------
+
+def read_fit(data):
+    """Check header + CRC and return [(global message number, {field number: value})]."""
+    size, proto, profile, data_size, magic = struct.unpack("<BBHI4s", data[:12])
+    assert size == 14 and magic == b".FIT" and proto == 0x20
+    assert struct.unpack("<H", data[12:14])[0] == fitfile.crc16(data[:12])
+    assert data_size == len(data) - 16
+    assert fitfile.crc16(data[:-2]) == struct.unpack("<H", data[-2:])[0]
+    pos, end, defs, out = 14, len(data) - 2, {}, []
+    while pos < end:
+        h = data[pos]
+        pos += 1
+        assert not h & 0x80 and not h & 0x20  # normal headers, no developer fields
+        local = h & 0x0F
+        if h & 0x40:
+            _res, arch, mesg, n = struct.unpack("<BBHB", data[pos:pos + 5])
+            assert arch == 0
+            pos += 5
+            fields = []
+            for _ in range(n):
+                num, fsize, base = struct.unpack("<BBB", data[pos:pos + 3])
+                fields.append((num, fsize, base))
+                pos += 3
+            defs[local] = (mesg, fields)
+        else:
+            mesg, fields = defs[local]
+            values = {}
+            for num, fsize, base in fields:
+                code = {1: "B", 2: "H", 4: "I"}[fsize]
+                values[num] = struct.unpack("<" + code, data[pos:pos + fsize])[0]
+                pos += fsize
+            out.append((mesg, values))
+    assert pos == end
+    return out
+
+
+def rows(seconds=1300, start_move=5, m_per_s=4.0, extras=False):
+    """(monotonic time, values) like the adapters send, a steady 2:05 /500 m."""
+    out = []
+    for i in range(seconds):
+        moving = max(0, i - start_move)
+        v = {"total_distance_m": int(moving * m_per_s), "total_strokes": int(moving / 2.5),
+             "total_kcal": moving * 0.25, "stroke_rate": 48 if moving else 0, "watts": 170 if moving else 0,
+             "heart_rate": 140 if moving else 0, "instantaneous pace": 125 if moving else 0}
+        if extras:
+            v.update(stroke_length=118, work=390, force=560)
+        out.append((1000 + i, v))
+    return out
+
+
+def run(tracker, data):
+    done = []
+    for t, v in data:
+        s = tracker.feed(v, t)
+        if s:
+            done.append(s)
+    return done
+
+
+def a_session(**kw):
+    tr = session.Tracker(wall=lambda: T0)
+    run(tr, rows(**kw))
+    return tr.finish()
+
+
+# --- FIT encoding --------------------------------------------------------------------------
+
+def test_crc_is_crc16_arc():
+    assert fitfile.crc16(b"123456789") == 0xBB3D
+
+
+def test_fit_file_structure():
+    s = a_session()
+    msgs = read_fit(fitfile.activity(s["summary"], s["records"], s["laps"]))
+    order = [m for m, _ in msgs]
+    assert order[0] == fitfile.FILE_ID
+    assert order[-2:] == [fitfile.SESSION, fitfile.ACTIVITY]
+    assert order.count(fitfile.SESSION) == 1 and order.count(fitfile.EVENT) == 2
+    assert order.count(fitfile.RECORD) == len(s["records"])
+    assert order.count(fitfile.LAP) == len(s["laps"]) == 11   # 10 x 500 m + the last 176 m
+
+    file_id = msgs[0][1]
+    assert file_id[0] == 4 and file_id[1] == fitfile.MANUFACTURER_WATERROWER
+    sess = [v for m, v in msgs if m == fitfile.SESSION][0]
+    assert (sess[5], sess[6]) == (4, 14)                     # fitness_equipment / indoor_rowing
+    assert sess[9] == 517600                                  # 5176 m, scale 100
+    assert sess[10] == s["summary"]["strokes"] > 0            # total strokes, what Garmin Connect shows
+    assert sess[7] == s["summary"]["duration_s"] * 1000
+    assert sess[16] == 140 and sess[18] == 24 and sess[20] == 170
+    assert sess[2] == T0 - s["summary"]["duration_s"] - fitfile.FIT_EPOCH
+
+    laps = [v for m, v in msgs if m == fitfile.LAP]
+    assert all(lap[25] == 4 and lap[39] == 14 for lap in laps)
+    assert [lap[24] for lap in laps] == [2] * 10 + [7]       # distance, then session_end
+    assert laps[0][9] == 50000 and laps[0][7] == 125000      # 500 m in 2:05
+    records = [v for m, v in msgs if m == fitfile.RECORD]
+    assert records[-1][5] == 517600 and records[-1][4] == 24 and records[-1][7] == 170
+    assert records[10][6] == 4000                             # 4 m/s, scale 1000
+
+
+def test_no_heart_rate_is_left_out():
+    tr = session.Tracker(wall=lambda: T0)
+    data = [(t, dict(v, heart_rate=0)) for t, v in rows(seconds=200)]
+    run(tr, data)
+    s = tr.finish()
+    msgs = read_fit(fitfile.activity(s["summary"], s["records"], s["laps"]))
+    sess = [v for m, v in msgs if m == fitfile.SESSION][0]
+    assert sess[16] == 0xFF                                   # invalid = not shown
+    assert all(v[3] == 0xFF for m, v in msgs if m == fitfile.RECORD)
+
+
+def test_garmin_sdk_reads_it():
+    try:
+        from garmin_fit_sdk import Decoder, Stream
+    except ImportError:
+        return  # optional: pip install garmin-fit-sdk
+    s = a_session()
+    data = fitfile.activity(s["summary"], s["records"], s["laps"])
+    decoder = Decoder(Stream.from_byte_array(bytearray(data)))
+    assert decoder.check_integrity()
+    msgs, errors = Decoder(Stream.from_byte_array(bytearray(data))).read()
+    assert not errors
+    sess = msgs["session_mesgs"][0]
+    assert sess["sport"] == "fitness_equipment" and sess["sub_sport"] == "indoor_rowing"
+    assert sess["total_cycles"] == s["summary"]["strokes"] and len(msgs["lap_mesgs"]) == 11
+
+
+# --- sessions ------------------------------------------------------------------------------
+
+def test_session_starts_when_rowing_and_counts_from_there():
+    tr = session.Tracker(wall=lambda: T0)
+    # PiRowFlo started while the monitor already showed 1500 m
+    data = [(t, dict(v, total_distance_m=v["total_distance_m"] + 1500, total_strokes=v["total_strokes"] + 150))
+            for t, v in rows(seconds=300)]
+    run(tr, data)
+    s = tr.finish()["summary"]
+    assert s["distance_m"] == 4 * 294 and s["strokes"] == int(294 / 2.5)
+    assert s["end"] == T0
+
+
+def test_idle_ends_the_session_and_cuts_the_rest():
+    tr = session.Tracker(idle_end_s=60, wall=lambda: T0)
+    data = rows(seconds=200)
+    last = data[-1][1]
+    data += [(1200 + i, last) for i in range(70)]             # stopped rowing
+    done = run(tr, data)
+    assert len(done) == 1 and not tr.active
+    s = done[0]["summary"]
+    assert s["distance_m"] == 4 * 194 and s["duration_s"] == 194
+
+
+def test_monitor_reset_starts_a_new_session():
+    tr = session.Tracker(wall=lambda: T0)
+    done = run(tr, rows(seconds=200) + [(t + 300, v) for t, v in rows(seconds=150)])
+    assert len(done) == 1 and done[0]["summary"]["distance_m"] == 4 * 194
+    second = tr.finish()
+    assert second and second["summary"]["distance_m"] == 4 * 144
+
+
+def test_short_pulls_are_not_kept():
+    tr = session.Tracker(wall=lambda: T0)
+    run(tr, rows(seconds=20))
+    assert tr.finish() is None
+    assert session.Tracker().finish() is None
+
+
+def test_splits_and_smartrow_extras():
+    s = a_session(extras=True)
+    laps = s["laps"]
+    assert [l["full"] for l in laps] == [True] * 10 + [False]
+    assert laps[0]["pace_s"] == 125.0 and laps[0]["strokes"] == 50 and laps[0]["avg_spm"] == 24
+    assert s["summary"]["extras"] == {"stroke_length_cm": 118, "work_j": 390, "force_n": 560}
+    assert a_session()["summary"]["extras"] == {}
+
+
+def test_bad_values_do_not_break_it():
+    tr = session.Tracker(wall=lambda: T0)
+    for t, v in rows(seconds=150):
+        tr.feed(dict(v, watts=None, heart_rate="x", force_curve=[1, 2, 3]), t)
+    tr.feed(None, 1150)
+    assert tr.finish()["summary"]["distance_m"] > 100
+
+
+# --- store + recorder ----------------------------------------------------------------------
+
+def test_save_list_load_delete():
+    d = tempfile.mkdtemp()
+    tid = store.save(a_session(extras=True), "sr", ["ble", "ant"], path=d)
+    assert store.valid_id(tid) and store.ids(d) == [tid]
+    assert store.fit_path(tid, d).endswith(tid + ".fit")
+    lst = store.listing(d)
+    assert lst["max"] == store.MAX_KEEP and lst["trainings"][0]["interface"] == "sr"
+    full = store.load(tid, d)
+    assert len(full["splits"]) == 11 and full["splits"][0]["pace_s"] == 125.0 and full["outputs"] == ["ble", "ant"]
+    read_fit(open(store.fit_path(tid, d), "rb").read())
+    # same start time again: a second id, not an overwrite
+    assert store.save(a_session(), "s4", [], path=d) != tid
+    store.delete(tid, d)
+    assert tid not in store.ids(d) and store.fit_path(tid, d) is None
+
+
+def test_bad_ids_are_refused():
+    d = tempfile.mkdtemp()
+    for bad in ("../devices", "20261213-075200.fit", "", None, "x" * 20):
+        assert store.load(bad, d) is None and store.fit_path(bad, d) is None
+        try:
+            store.delete(bad, d)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_only_the_newest_are_kept():
+    d = tempfile.mkdtemp()
+    old, store.MAX_KEEP = store.MAX_KEEP, 3
+    try:
+        made = []
+        for i in range(5):
+            tr = session.Tracker(wall=lambda i=i: T0 + i * 86400)
+            run(tr, rows(seconds=100))
+            made.append(store.save(tr.finish(), "s4", [], path=d))
+        assert store.ids(d) == sorted(made, reverse=True)[:3]
+        assert len(os.listdir(d)) == 6
+    finally:
+        store.MAX_KEEP = old
+
+
+def test_recorder_reads_the_values_and_saves_on_stop():
+    d = tempfile.mkdtemp()
+    q = LatestDeque(maxlen=1)
+    rec = recorder.Recorder([LatestDeque(maxlen=1), q], "ftms", ["BLE"], path=d)
+    for t, v in rows(seconds=200):
+        q.append(v)
+        q.popleft()                     # the BLE thread empties the deque: latest stays
+        rec.tick(now=t)
+    rec.stop()
+    assert len(store.ids(d)) == 1
+    fit = read_fit(open(store.fit_path(store.ids(d)[0], d), "rb").read())
+    assert fit[0][1][1] == fitfile.MANUFACTURER_DEVELOPMENT
+
+
+def test_recorder_never_raises_on_save_errors():
+    path = os.path.join(tempfile.mkdtemp(), "file")
+    open(path, "w").close()             # a file where the folder should be
+    q = LatestDeque(maxlen=1)
+    rec = recorder.Recorder([q], "s4", [], path=path)
+    for t, v in rows(seconds=150):
+        q.append(v)
+        rec.tick(now=t)
+    rec.stop()                          # logs a warning, no exception
+
+
+# --- web API -------------------------------------------------------------------------------
+
+def test_web_api():
+    import server
+    d = tempfile.mkdtemp()
+    old = store.TRAININGS_DIR
+    store.TRAININGS_DIR = d
+    httpd = server.Server(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % httpd.server_address[1]
+
+    def get(path):
+        return urllib.request.urlopen(base + path, timeout=5)
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        return urllib.request.urlopen(req, timeout=5)
+
+    try:
+        assert json.load(get("/api/trainings"))["trainings"] == []
+        tid = store.save(a_session(), "s4", ["ble"])
+        assert [t["id"] for t in json.load(get("/api/trainings"))["trainings"]] == [tid]
+        assert json.load(get("/api/trainings/" + tid))["distance_m"] == 5176
+        r = get("/api/trainings/%s.fit" % tid)
+        assert r.headers["Content-Type"] == "application/vnd.ant.fit"
+        assert 'filename="pirowflo-%s.fit"' % tid in r.headers["Content-Disposition"]
+        read_fit(r.read())
+        for bad in ("/api/trainings/nope", "/api/trainings/..%2Fdevices.fit"):
+            try:
+                get(bad)
+                raise AssertionError(bad)
+            except urllib.error.HTTPError as e:
+                assert e.code == 404
+        try:
+            post("/api/trainings/delete", {"id": "nope"})
+            raise AssertionError("deleted nothing")
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+        assert json.load(post("/api/trainings/delete", {"id": tid}))["ok"]
+        assert store.ids() == []
+    finally:
+        httpd.shutdown()
+        store.TRAININGS_DIR = old
+
+
+if __name__ == "__main__":
+    import pytest
+    sys.exit(pytest.main([__file__, "-q"]))

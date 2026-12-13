@@ -362,8 +362,9 @@
   }
 
   function showView() {
-    var view = { "#devices": "devices", "#system": "system", "#settings": "system" }[location.hash] || "session";
-    ["session", "devices", "system"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
+    var view = { "#devices": "devices", "#trainings": "trainings", "#system": "system", "#settings": "system" }[location.hash] || "session";
+    ["session", "devices", "trainings", "system"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
+    if (view === "trainings") loadTrainings();
     document.querySelectorAll(".tabs a").forEach(function (a) {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
@@ -386,6 +387,8 @@
       var scanState = data.scan ? data.scan.bt.state + data.scan.ant.state : "";
       if (state !== lastState || scanState !== lastScanState ||
           (ACTIVE.indexOf(state) >= 0 && now - lastLogAt > 10000)) loadLog();
+      // a session is saved when PiRowFlo stops: refresh the trainings list a moment later
+      if (lastState && ACTIVE.indexOf(lastState) >= 0 && ACTIVE.indexOf(state) < 0) setTimeout(loadTrainings, 3000);
       lastState = state;
       lastScanState = scanState;
     }).catch(function () {
@@ -495,6 +498,144 @@
   $("forget-all").addEventListener("click", function () {
     if (confirm("Forget all saved devices? PiRowFlo then takes the first rower and strap it finds.")) devAction("forget");
   });
+  // --- Trainings view: sessions saved as FIT files on the Pi ---
+  var RIC = { s4: "usb", sr: "disc-3", ftms: "bluetooth" };
+  var RNAME = { s4: "S4", sr: "SmartRow", ftms: "FTMS" };
+  var OUTNAME = { ble: "Bluetooth", ant: "ANT+" };
+  var PAGE = 20;
+  var trainings = [], tMax = 100, tShown = PAGE, tSel = null, tDetail = null, tLoading = false;
+
+  function tenths(s) {  // pace: m:ss.t
+    if (!(s > 0)) return "–";
+    var m = Math.floor(s / 60), r = s - m * 60;
+    return m + ":" + (r < 10 ? "0" : "") + r.toFixed(1);
+  }
+  function tDate(t, withYear) {
+    var d = new Date(t * 1000);
+    var o = { weekday: "short", day: "numeric", month: "short" };
+    if (withYear || d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+    return d.toLocaleDateString([], o);
+  }
+  function tHour(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  function tError(msg) { var el = $("t-error"); el.textContent = msg || ""; el.hidden = !msg; }
+
+  function loadTrainings() {
+    if (tLoading) return;
+    tLoading = true;
+    api("GET", "/api/trainings").then(function (data) {
+      trainings = data.trainings || [];
+      tMax = data.max || 100;
+      tError("");
+      if (tSel && !trainings.some(function (t) { return t.id === tSel; })) { tSel = null; tDetail = null; }
+      if (!tSel && trainings.length) selectTraining(trainings[0].id);
+    }).catch(function (e) { tError("Could not load the trainings: " + e.message); })
+      .then(function () { tLoading = false; renderTrainings(); });
+  }
+
+  function renderTrainings() {
+    var rows = trainings.slice(0, tShown).map(function (t) {
+      var sum = thousands(t.distance_m) + " m · " + clock(t.duration_s) + " · " + tenths(t.pace_s) + (t.avg_watts ? " · " + t.avg_watts + " W" : "");
+      return '<li class="trow' + (t.id === tSel ? " sel" : "") + '" data-id="' + esc(t.id) + '">' +
+        '<div class="c-date"><div class="day">' + esc(tDate(t.start)) + '</div><div class="hour">' + esc(tHour(t.start)) + "</div></div>" +
+        '<div class="c-rower rower">' + ic(RIC[t.interface] || "waves") + "<span>" + esc(RNAME[t.interface] || "Rower") + "</span></div>" +
+        '<div class="c-time">' + clock(t.duration_s) + '</div><div class="c-dist">' + thousands(t.distance_m) + " m</div>" +
+        '<div class="c-pace">' + tenths(t.pace_s) + '</div><div class="c-power">' + (t.avg_watts ? t.avg_watts + " W" : "–") + "</div>" +
+        '<div class="c-sum">' + esc(sum) + "</div>" +
+        '<div class="acts"><a class="icon-btn" title="Download FIT" aria-label="Download FIT" href="/api/trainings/' + esc(t.id) + '.fit" download>' + ic("download") + "</a>" +
+        '<button type="button" class="icon-btn danger" title="Delete" aria-label="Delete" data-del="' + esc(t.id) + '">' + ic("trash-2") + "</button></div></li>";
+    });
+    if (!rows.length) rows.push('<li class="empty">No trainings yet. Start a session and row: when you stop PiRowFlo (or rest for 5 minutes, or reset the monitor) the session is saved here as a FIT file.</li>');
+    setHtml("t-list", rows.join(""));
+    setText("t-count", trainings.length ? trainings.length + " of " + tMax + " kept · oldest removed automatically" : "");
+    $("t-foot").hidden = trainings.length <= PAGE;
+    setText("t-shown", "Showing " + Math.min(tShown, trainings.length) + " of " + trainings.length);
+    $("t-more").hidden = tShown >= trainings.length;
+    renderDetail();
+  }
+
+  function selectTraining(id) {
+    tSel = id;
+    api("GET", "/api/trainings/" + encodeURIComponent(id)).then(function (data) {
+      if (tSel === id) { tDetail = data; renderTrainings(); }
+    }).catch(function (e) { tError("Could not load the training: " + e.message); });
+    renderTrainings();
+  }
+
+  function tile(icon, label, value, unit) {
+    return '<div class="metric"><div class="label">' + ic(icon) + " " + label + '</div><div class="value">' + value +
+      (unit ? "<i>" + unit + "</i>" : "") + "</div></div>";
+  }
+
+  function renderDetail() {
+    var d = tDetail && tDetail.id === tSel ? tDetail : null;
+    $("t-detail").hidden = !d;
+    $("view-trainings").classList.toggle("single", !d);
+    if (!d) return;
+    setText("td-title", tDate(d.start) + " · " + tHour(d.start));
+    var outs = (d.outputs || []).map(function (o) { return OUTNAME[o] || o; }).join(" + ");
+    setHtml("td-sub", ic(RIC[d.interface] || "waves") + " " + esc(LABELS[d.interface] || "Rower") + (outs ? " · " + esc(outs) : ""));
+    var fit = $("td-fit");
+    fit.href = "/api/trainings/" + encodeURIComponent(d.id) + ".fit";
+    fit.setAttribute("download", "pirowflo-" + d.id + ".fit");
+    $("td-delete").dataset.del = d.id;
+    var dash = "–";
+    setHtml("td-tiles", [
+      tile("clock", "Time", clock(d.duration_s)),
+      tile("ruler", "Distance", thousands(d.distance_m), "m"),
+      tile("timer", "Pace", tenths(d.pace_s)),
+      tile("zap", "Power", d.avg_watts || dash, d.avg_watts ? "W" : ""),
+      tile("rotate-cw", "Stroke rate", d.avg_spm || dash, d.avg_spm ? "spm" : ""),
+      tile("heart", "Heart rate", d.avg_hr || dash, d.avg_hr ? "bpm" : ""),
+      tile("activity", "Strokes", d.strokes ? thousands(d.strokes) : dash),
+      tile("flag", "Calories", d.kcal || dash, d.kcal ? "kcal" : "")
+    ].join(""));
+    var x = d.extras || {}, ex = [];
+    if (x.stroke_length_cm) ex.push("Stroke length " + (x.stroke_length_cm / 100).toFixed(2) + " m");
+    if (x.work_j) ex.push("Work " + x.work_j + " J per stroke");
+    if (x.force_n) ex.push("Peak force " + x.force_n + " N");
+    if (d.max_watts) ex.push("Max power " + d.max_watts + " W");
+    if (d.max_hr) ex.push("Max heart rate " + d.max_hr + " bpm");
+    setText("td-extras", ex.join(" · "));
+    $("td-extras").hidden = !ex.length;
+
+    var splits = d.splits || [];
+    var paces = splits.filter(function (s) { return s.full && s.pace_s > 0; }).map(function (s) { return s.pace_s; });
+    var best = paces.length ? Math.min.apply(null, paces) : 0, worst = paces.length ? Math.max.apply(null, paces) : 0;
+    var html = '<div class="split shead"><div>Split</div><div>Pace<span class="long"> /500 m</span></div><div>Total</div><div>spm</div><div>W</div><div>bpm</div></div>';
+    splits.forEach(function (s, i) {
+      // bar: fastest split full, slowest a fifth
+      var w = !(s.pace_s > 0) ? 0 : (worst > best ? 20 + 80 * (worst - s.pace_s) / (worst - best) : 100);
+      w = Math.max(0, Math.min(100, w));
+      html += '<div class="split"><div class="at">' + thousands(s.full ? (i + 1) * 500 : s.distance_m) + " m</div>" +
+        '<div class="pace"><span>' + tenths(s.pace_s) + '</span><div class="bar"><i class="' + (s.full && s.pace_s === best && paces.length > 1 ? "best" : "") +
+        '" style="width:' + w.toFixed(0) + '%"></i></div></div>' +
+        "<div>" + clock(s.total_s) + "</div><div>" + (s.spm || dash) + "</div><div>" + (s.watts || dash) + "</div><div>" + (s.hr || dash) + "</div></div>";
+    });
+    setHtml("td-splits", html);
+  }
+
+  function deleteTraining(id) {
+    var t = trainings.filter(function (x) { return x.id === id; })[0];
+    var what = t ? tDate(t.start, true) + " " + tHour(t.start) + " (" + thousands(t.distance_m) + " m)" : "this training";
+    if (!confirm("Delete the training of " + what + "? Its FIT file is removed from the Pi.")) return;
+    api("POST", "/api/trainings/delete", { id: id }).then(function () {
+      if (tSel === id) { tSel = null; tDetail = null; }
+      loadTrainings();
+    }).catch(function (e) { tError("Could not delete: " + e.message); });
+  }
+
+  $("view-trainings").addEventListener("click", function (e) {
+    var del = e.target.closest("[data-del]");
+    if (del) { e.preventDefault(); deleteTraining(del.dataset.del); return; }
+    if (e.target.closest("a")) return;  // download
+    var row = e.target.closest("li.trow");
+    if (row) {
+      selectTraining(row.dataset.id);
+      if (window.matchMedia("(max-width: 1100px)").matches) $("t-detail").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+  $("t-more").addEventListener("click", function () { tShown += PAGE; renderTrainings(); });
+
   // --- Settings: day / night mode (per browser) ---
   var themeQuery = window.matchMedia("(prefers-color-scheme: light)");
   function themeChoice() {

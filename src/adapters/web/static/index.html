@@ -27,6 +27,7 @@
   <nav class="tabs" aria-label="Views">
     <a href="#" data-view="session"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg>Session</a>
     <a href="#devices" data-view="devices"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Devices</a>
+    <a href="#trainings" data-view="trainings"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg>Trainings</a>
     <a href="#system" data-view="system"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg>System</a>
   </nav>
   <div class="facts" id="facts">
@@ -144,6 +145,44 @@
         <dt>Manual</dt><dd>Uses only the ★ default device and waits for it.</dd>
       </dl>
       <p class="muted small">Saved on the Pi in devices.json, so every browser sees the same list. The S4 Monitor uses USB and needs no choice.</p>
+    </div>
+</main>
+
+<main class="wrap trainings" id="view-trainings" hidden>
+    <div class="card a-tlist">
+      <div class="row-between">
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg> Past trainings</h2>
+        <span class="muted small" id="t-count"></span>
+      </div>
+      <div class="tlist">
+        <div class="trow thead" aria-hidden="true"><div>Date</div><div>Rower</div><div>Time</div><div>Distance</div><div>Pace</div><div>Power</div><div></div></div>
+        <ul id="t-list"></ul>
+      </div>
+      <div class="row-between tfoot" id="t-foot" hidden>
+        <span class="muted small" id="t-shown"></span>
+        <button type="button" class="btn-sm" id="t-more"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg>Show more</button>
+      </div>
+      <p id="t-error" class="error" role="alert" hidden></p>
+    </div>
+
+    <div class="card a-tdetail" id="t-detail" hidden>
+      <div class="row-between tdhead">
+        <div>
+          <h2 id="td-title">–</h2>
+          <p class="muted small sub" id="td-sub"></p>
+        </div>
+        <div class="flexrow small-gap">
+          <a class="btn-sm save" id="td-fit" href="#" download><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg>FIT</a>
+          <button type="button" class="btn-sm danger" id="td-delete"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-trash-2"/></svg>Delete</button>
+        </div>
+      </div>
+      <div class="tiles" id="td-tiles"></div>
+      <p class="muted small" id="td-extras" hidden></p>
+      <div>
+        <div class="listhead">500 m splits <span class="muted">· laps in the FIT file</span></div>
+        <div class="splits" id="td-splits"></div>
+      </div>
+      <p class="muted small">The FIT file is an indoor rowing activity with a lap every 500 m. Upload it on Garmin Connect (Import data) to see strokes, pace and power, even if your watch has no indoor rowing profile.</p>
     </div>
 </main>
 

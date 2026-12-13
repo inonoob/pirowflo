@@ -162,7 +162,7 @@ address, which the OLED screen shows).
   </tr>
 </table>
 
-The page has three tabs:
+The page has four tabs:
 
 - **Session**, for rowing:
   - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
@@ -178,12 +178,22 @@ The page has three tabs:
     heart rate strap in range. During a session the page shows the rowers found and the paired strap.
   - **Saved devices** can be renamed, set as default or removed. They are kept on the Pi in `devices.json`,
     so every browser sees the same list; changes apply at the next start.
+- **Trainings:** every session is saved on the Pi as a FIT file (an indoor rowing activity with 1 s
+  records and a lap every 500 m: time, distance, pace, stroke rate, power, heart rate, strokes, calories).
+  - A session is saved when you stop PiRowFlo, reset the monitor, or rest for 5 minutes. Sessions under
+    100 m are skipped. The newest 100 are kept in `trainings/`; older ones are deleted automatically.
+  - Click a session to see its totals and 500 m splits, **FIT** downloads it, **Delete** removes it.
+  - Upload the FIT file on Garmin Connect (**Import data**) to get the rowing session with strokes, pace and
+    power, also if your watch has no indoor rowing profile. Strava and other sites read FIT files too.
 - **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
   stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
   and the **Log** of the current run, useful when something does not connect.
 
 <p align="center">
   <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">
+</p>
+<p align="center">
+  <img src="docs/webserver/web-trainings.png" width="720" alt="Trainings tab: past sessions, 500 m splits, FIT download">
 </p>
 <p align="center">
   <img src="docs/webserver/web-system.png" width="720" alt="System tab: Pi information, update, shut down, appearance and log">

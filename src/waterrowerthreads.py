@@ -34,6 +34,7 @@ from adapters.ant import waterrowerant
 from adapters.smartrow import smartrowtobleant
 from adapters.ftms import ftmstobleant
 from adapters.livestatus import LatestDeque, LiveStatus
+from adapters.trainings.recorder import Recorder
 import pathlib
 import signal
 import sys
@@ -134,10 +135,14 @@ def main(args=None):
     outputs = [name for name, on in (("BLE", args.blue), ("ANT+", args.antfe)) if on]
     live = LiveStatus([ble_q, ant_q], args.interface, outputs)
     live.start()
+    # Past trainings: saves each session as a FIT file (web page, Trainings tab). Read-only on the values.
+    recorder = Recorder([ble_q, ant_q], args.interface, outputs)
+    recorder.start()
 
     try:
         return wait_for_threads(threads, grace)
     finally:
+        recorder.stop()
         live.stop()
         if args.interface in ("sr", "ftms"):
             release_rower()
