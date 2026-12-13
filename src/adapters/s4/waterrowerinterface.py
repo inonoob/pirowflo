@@ -177,6 +177,8 @@ def event_from(line):
             return build_event(type='stroke_start', raw=cmd)  # Call the methode to create a dict with the name stroke_start and the row command used for it "SS"
         elif cmd == STROKE_END_RESPONSE:  # with is "SE" from the waterrower
             return build_event(type='stroke_end', raw=cmd)  # Call the methode to create a dict with the name stroke_end and the row command used for it "SE"
+        elif cmd == WR_RESPONSE:  # "_WR_": the S4 accepted "USB" and sends packets from now on
+            return build_event(type='usb_ok', raw=cmd)
         elif cmd == OK_RESPONSE:  # If waterrower responce "OK" do nothing
             return None
         elif cmd[:2] == MODEL_INFORMATION_RESPONSE:  # If MODEL information has been request, the model responce would be "IV"
@@ -209,6 +211,13 @@ class Rower(object):
         # else:
         self._serial = serial.Serial()
         self._serial.baudrate = 19200
+        # The request thread and the main loop (reset) both write: one command at a time.
+        self._write_lock = threading.Lock()
+        # Polling waits for this: set once the S4 has answered "USB" with "_WR_", and paused
+        # around a reset. Commands sent before the S4 listens (polls, the reset at start) were
+        # lost, so it kept the last workout's values.
+        self._ready = threading.Event()
+        self._usb_ok = threading.Event()
 
         self._request_thread = build_daemon(target=self.start_requesting)
         self._capture_thread = build_daemon(target=self.start_capturing)
@@ -250,7 +259,21 @@ class Rower(object):
             self._capture_thread.start()
             logger.info("Thread daemon _capture started")
 
-        self.write(USB_REQUEST)
+        self._handshake()
+
+    def _handshake(self, tries=10):
+        """Send "USB" until the S4 answers "_WR_" (about 1 s apart), then let polling start."""
+        self._ready.clear()
+        self._usb_ok.clear()
+        for attempt in range(tries):
+            self.write(USB_REQUEST)
+            if self._usb_ok.wait(1.0):
+                logger.info("S4 answered USB (_WR_) after %d tries", attempt + 1)
+                break
+        else:
+            logger.warning("S4 did not answer USB with _WR_ in %d s, going on anyway", tries)
+        self.request_info()  # logs the model and firmware (IV)
+        self._ready.set()
 
     def close(self):
         self.notify_callbacks(build_event("exit"))
@@ -263,8 +286,9 @@ class Rower(object):
 
     def write(self, raw):
         try:
-            self._serial.write(str.encode(raw.upper() + '\r\n'))
-            self._serial.flush()
+            with self._write_lock:
+                self._serial.write(str.encode(raw.upper() + '\r\n'))
+                self._serial.flush()
         except Exception as e:
             print(e)
             #print("Serial error try to reconnect")
@@ -278,7 +302,11 @@ class Rower(object):
                 try:
                     line = self._serial.readline()
                     event = event_from(line)
-                    if event:
+                    if event and event['type'] == 'usb_ok':
+                        self._usb_ok.set()
+                    elif event and event['type'] == 'model':
+                        logger.info("S4 model and firmware: %s", event['raw'])
+                    elif event:
                         self.notify_callbacks(event)
                 except Exception as e:
                     #print("could not read %s" % e)
@@ -294,7 +322,7 @@ class Rower(object):
 
     def start_requesting(self):
         while not self._stop_event.is_set():
-            if self._serial.isOpen():
+            if self._serial.isOpen() and self._ready.is_set():
                 for address in MEMORY_MAP:
                     if 'not_in_loop' not in MEMORY_MAP[address]:
                         self.request_address(address)
@@ -304,9 +332,14 @@ class Rower(object):
 
 
     def reset_request(self):
+        # Pause polling around the reset: a reset between two polls was sometimes not taken.
+        self._ready.clear()
+        time.sleep(0.05)
         self.write(RESET_REQUEST)
         self.notify_callbacks(build_event('reset'))
         logger.info("Reset requested")
+        time.sleep(0.5)
+        self._ready.set()
 
     def request_info(self):
         self.write(MODEL_INFORMATION_REQUEST)
