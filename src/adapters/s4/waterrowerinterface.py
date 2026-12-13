@@ -119,16 +119,19 @@ SIZE_PARSE_MAP = {'single': lambda cmd: cmd[6:8],
 
 
 
+S4_USB_ID = (0x04D8, 0x000A)
+
+
 def find_port():
     attempts = 0
     connstatus.set_input("searching", name=None, port=None)
     while True:
         attempts += 1
-        ports = serial.tools.list_ports.comports()
-        for (i, (path, name, _)) in enumerate(ports):
-            if "WR" in name:
-                logger.info("port found: %s" % path)
-                return path
+        for port in serial.tools.list_ports.comports():
+            # The S4 shows as "WR-S4..." and has USB id 04D8:000A; match either.
+            if "WR" in (port.description or "") or (port.vid, port.pid) == S4_USB_ID:
+                logger.info("port found: %s (%s)", port.device, port.description)
+                return port.device
 
         #print("port not found retrying in 5s")
         if ((attempts - 1) % 360) == 0: # message every ~30 minutes
@@ -180,6 +183,8 @@ def event_from(line):
         elif cmd == OK_RESPONSE:  # If waterrower responce "OK" do nothing
             return None
         elif cmd[:2] == MODEL_INFORMATION_RESPONSE:  # If MODEL information has been request, the model responce would be "IV"
+            # e.g. "IV40210": model 4 (S4), firmware 02.10. Logged to help with bug reports.
+            logger.info("S4 model/firmware: %s", cmd)
             return build_event(type='model', raw=cmd)  # Call the methode to create a dict with the model and the row command used for it "SE"
         elif cmd[:2] == READ_MEMORY_RESPONSE:  # if after memory request the responce comes from the waterrower
             return read_reply(cmd)  # proced to the function read_reply which strips away everything and keeps the value and create the event dict for that request
@@ -201,6 +206,7 @@ class Rower(object):
     def __init__(self, options=None):
         self._callbacks = set()
         self._stop_event = threading.Event()
+        self._write_lock = threading.RLock()
         self._demo = False
         # if options and options.demo:
         #     from demo import FakeS4
@@ -263,8 +269,10 @@ class Rower(object):
 
     def write(self, raw):
         try:
-            self._serial.write(str.encode(raw.upper() + '\r\n'))
-            self._serial.flush()
+            # The request thread and the main loop (reset) both write: one at a time.
+            with self._write_lock:
+                self._serial.write(str.encode(raw.upper() + '\r\n'))
+                self._serial.flush()
         except Exception as e:
             print(e)
             #print("Serial error try to reconnect")
@@ -293,7 +301,12 @@ class Rower(object):
                 self._stop_event.wait(0.1)
 
     def start_requesting(self):
+        asked_model = False
         while not self._stop_event.is_set():
+            if not asked_model and self._serial.isOpen():
+                self._stop_event.wait(1)
+                self.write(MODEL_INFORMATION_REQUEST)  # answer is logged in event_from
+                asked_model = True
             if self._serial.isOpen():
                 for address in MEMORY_MAP:
                     if 'not_in_loop' not in MEMORY_MAP[address]:

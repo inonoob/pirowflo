@@ -117,6 +117,11 @@ def Convert_Waterrower_raw_to_byte():
     return WRBytearray
 
 
+def average_rower_data(values):
+    """Rower Data with only Average Pace and Average Power (flags 0x0051)."""
+    return list(struct.pack('<HHh', 0x0051, values.get('avg_pace', 0), values.get('avg_watts', 0)))
+
+
 class DeviceInformation(Service):
     DEVICE_INFORMATION_UUID = '180A'
 
@@ -308,9 +313,13 @@ class PeriodicNotifyCharacteristic(Characteristic):
             self._timer = None
             return False
         if WaterrowerValuesRaw is not None:  # no data from the rower yet
-            value = [dbus.Byte(b) for b in self.notify_value()]
-            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': value}, [])
+            for packet in self.notify_packets():
+                value = [dbus.Byte(b) for b in packet]
+                self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': value}, [])
         return True
+
+    def notify_packets(self):
+        return [self.notify_value()]
 
     def StartNotify(self):
         self.notifying = True
@@ -332,6 +341,11 @@ class RowerData(PeriodicNotifyCharacteristic):
 
     def notify_value(self):
         return [0x2C, 0x0B] + [b[0] for b in Convert_Waterrower_raw_to_byte()]
+
+    def notify_packets(self):
+        # The averages don't fit in the same 20 bytes, so they follow in a second Rower Data
+        # notification (FTMS 4.8.1: "More Data" flag set = no stroke rate/count in it).
+        return [self.notify_value(), average_rower_data(WaterrowerValuesRaw)]
 
 
 ###### todo: function needed to get all the date from waterrower
@@ -497,6 +511,27 @@ AGENT_PATH = "/com/inonoob/agent"
 # before that (e.g. while the S4 is still off), so the notify callbacks must not use it then.
 WaterrowerValuesRaw = None
 WaterrowerValuesRaw_polled = None
+_watts_sum = 0
+_watts_n = 0
+_last_elapsed = 0
+
+
+def update_averages(values):
+    """Add avg_pace (s/500 m) and avg_watts for FTMS. An input's own averages win; otherwise
+    pace = time x 500 / distance and power = mean of the readings while rowing."""
+    global _watts_sum, _watts_n, _last_elapsed
+    elapsed = values.get('elapsedtime', 0)
+    if elapsed < _last_elapsed:  # new session
+        _watts_sum = _watts_n = 0
+    _last_elapsed = elapsed
+    if values.get('stroke_rate', 0) > 0:
+        _watts_sum += values.get('watts', 0)
+        _watts_n += 1
+    distance = values.get('total_distance_m', 0)
+    pace = values.get('pace_avg', 0) or (round(elapsed * 500 / distance) if distance else 0)
+    watts = values.get('watts_avg', 0) or (round(_watts_sum / _watts_n) if _watts_n else 0)
+    values['avg_pace'] = min(pace, 0xFFFF)
+    values['avg_watts'] = min(watts, 0x7FFF)
 
 def Waterrower_poll():
     global WaterrowerValuesRaw
@@ -505,7 +540,10 @@ def Waterrower_poll():
     if ble_in_q_value:
         # Convert a copy: the dict is also the latest value the OLED screen and web page show
         # (LatestDeque), and converting it in place cut off their decimals (pace, drive time).
-        WaterrowerValuesRaw = {k: int(v) for k, v in ble_in_q_value.pop().items()}
+        # Numbers only: SmartRow also hands over its force curve (a list).
+        WaterrowerValuesRaw = {k: int(v) for k, v in ble_in_q_value.pop().items()
+                               if isinstance(v, (int, float))}
+        update_averages(WaterrowerValuesRaw)
 
         if WaterrowerValuesRaw_polled != WaterrowerValuesRaw:
             WaterrowerValuesRaw_polled = WaterrowerValuesRaw
