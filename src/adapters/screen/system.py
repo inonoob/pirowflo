@@ -18,6 +18,9 @@ LIVE_FILE = "/tmp/pirowflo-live.json"
 LIVE_MAX_AGE_S = 3
 IP_INTERVAL_S = 5
 SUPERVISOR_INTERVAL_S = 2
+# supervisorctl can time out while a set-up switches (a Pi Zero is busy loading the new one):
+# keep showing the last state that long instead of flashing "NO SERVICE".
+SUPERVISOR_GRACE_S = 15
 
 
 def get_ip():
@@ -85,13 +88,21 @@ class SystemStatus(threading.Thread):
         self.state = "STOPPED"
         self.live = None
         self.wake = threading.Event()
+        self.last_ok = 0
 
     def refresh_supervisor(self):
         try:
             out = subprocess.run(["supervisorctl", "status"], capture_output=True, text=True,
                                  timeout=10).stdout
-            self.program, self.state = parse_supervisor_status(out)
+            program, state = parse_supervisor_status(out)
+            if state == "NO SUPERVISOR" and time.time() - self.last_ok < SUPERVISOR_GRACE_S:
+                return  # no answer this time: keep the last state for a moment
+            self.program, self.state = program, state
+            if state != "NO SUPERVISOR":
+                self.last_ok = time.time()
         except (OSError, subprocess.SubprocessError) as e:
+            if time.time() - self.last_ok < SUPERVISOR_GRACE_S:
+                return
             if self.state != "NO SUPERVISOR":
                 logger.warning("supervisorctl status failed: %s", e)
             self.program, self.state = None, "NO SUPERVISOR"

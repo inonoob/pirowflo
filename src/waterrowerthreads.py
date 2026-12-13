@@ -139,6 +139,19 @@ def main(args=None):
         return wait_for_threads(threads, grace)
     finally:
         live.stop()
+        if args.interface in ("sr", "ftms"):
+            release_rower()
+
+
+def release_rower():
+    """Let go of the SmartRow / FTMS rower: BlueZ keeps the connection after this program
+    ends, and a connected pulley doesn't advertise (Scan didn't find it, the SmartRow app
+    couldn't connect)."""
+    try:
+        from adapters import scan
+        scan.release_rowers()
+    except Exception as e:
+        logger.warning("Could not release the rower: %s", e)
 
 
 def wait_for_threads(threads, grace):

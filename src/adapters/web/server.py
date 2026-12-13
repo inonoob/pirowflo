@@ -38,6 +38,7 @@ from adapters import devices  # noqa: E402  (saved devices, shared with the rowe
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
 LIVE_MAX_AGE_S = 3
+PROGRAM_LOG_FILE = os.path.join(REPO_DIR, "src", "pirowflo.log")  # see src/logging.conf
 
 # Same program names as services/supervisord.conf.orig and the OLED screen (screen/settings.py)
 INPUTS = {"s4": "pirowflo_S4_Monitor", "sr": "pirowflo_SR_SmartRow", "ftms": "pirowflo_FTMS_Rower"}
@@ -72,6 +73,13 @@ def parse_program(name):
                 if s == suffix:
                     return interface, list(outputs)
     return None, []
+
+
+def pick_last(processes):
+    """The PiRowFlo program that stopped last (its log is kept until supervisord restarts),
+    or None if none has run since then."""
+    ours = [p for p in processes if parse_program(p["name"])[0] and p.get("stop")]
+    return max(ours, key=lambda p: p["stop"], default=None)
 
 
 def pick_active(processes):
@@ -111,8 +119,56 @@ def stop_all(rpc):
                     raise
 
 
+# --- the chosen set-up, shared with the OLED screen ----------------------------------------
+# The screen keeps its choice in its settings.ini; the web page reads and writes the same
+# lines, so both always offer the same input and outputs (each used to keep its own).
+SCREEN_SETTINGS = os.path.join(REPO_DIR, "src", "adapters", "screen", "settings.ini")
+CHOICE_SECTION = "PiRowFloSettings"
+
+
+def read_choice(path=None):
+    """{"input", "outputs"} from the screen's settings.ini, or None without a screen."""
+    import configparser
+    path = path or SCREEN_SETTINGS
+    if not os.path.exists(path):
+        return None
+    c = configparser.ConfigParser()
+    c.read(path)
+
+    def on(key, default="0"):
+        return c.get(CHOICE_SECTION, key, fallback=default).strip() == "1"
+    interface = "ftms" if on("FTMSOn") else "sr" if on("SmartRowOn") else "s4"
+    outputs = [o for o, key, d in (("ble", "BluetoothOn", "1"), ("ant", "AntplusOn", "0")) if on(key, d)]
+    return {"input": interface, "outputs": outputs or ["ble"]}
+
+
+def write_choice(interface, outputs, path=None):
+    """Save the choice for the screen too. Nothing without a screen (no settings.ini)."""
+    import configparser
+    path = path or SCREEN_SETTINGS
+    program_name(interface, outputs)  # checks the values
+    if not os.path.exists(path):
+        return
+    c = configparser.ConfigParser()
+    c.read(path)
+    if not c.has_section(CHOICE_SECTION):
+        c.add_section(CHOICE_SECTION)
+    for key, value in (("SmartRowOn", interface == "sr"), ("S4MonitorOn", interface == "s4"),
+                       ("FTMSOn", interface == "ftms"), ("BluetoothOn", "ble" in outputs),
+                       ("AntplusOn", "ant" in outputs)):
+        c.set(CHOICE_SECTION, key, str(int(value)))
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        c.write(f)
+    os.replace(tmp, path)
+
+
 def start_program(interface, outputs):
     name = program_name(interface, outputs)
+    try:
+        write_choice(interface, outputs)
+    except OSError as e:
+        logger.warning("Could not save the choice for the screen: %s", e)
     rpc = supervisor()
     stop_all(rpc)
     try:
@@ -167,6 +223,53 @@ def program_log(name, since=None, length=12000):
     if all(line[:4].isdigit() for line in lines if line):
         lines.sort()
     return "\n".join(current_run(lines, since)[-60:])
+
+
+def file_tail(path, length=12000):
+    """The end of a log file, from the start of a whole line."""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - length))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    return text.split("\n", 1)[1] if size > length and "\n" in text else text
+
+
+RUN_START = re.compile(r" - __main__ - INFO - (inferface|interface) .* will be used for data input")
+
+
+def last_run_lines(lines):
+    """The lines of the last run in pirowflo.log (every run appends to it)."""
+    starts = [i for i, line in enumerate(lines) if RUN_START.search(line)]
+    return lines[starts[-1]:] if starts else lines
+
+
+def log_view():
+    """What the log card shows: the running program's log; once it stops, the log of the run
+    that just ended (it used to go blank). After a reboot supervisord has no run any more, then
+    the end of src/pirowflo.log, which every run appends to. A scan's lines come last."""
+    name, last, text = None, False, ""
+    try:
+        procs = supervisor(timeout=5).supervisor.getAllProcessInfo()
+        active = pick_active(procs)
+        if not active:
+            active, last = pick_last(procs), True
+        if active:
+            name = active["name"]
+            text = program_log(name, active.get("start") or None)
+    except (OSError, xmlrpc.client.Error) as e:
+        text = "Could not read the log: %s" % e
+    if not name:
+        lines = last_run_lines(file_tail(PROGRAM_LOG_FILE, 30000).splitlines())
+        if lines:
+            last, text = True, "\n".join(lines[-60:])
+    with _scan_lock:
+        scan_log = [line for s in _scan.values() for line in s.get("log", [])]
+    if scan_log and (last or not name):
+        text = (text + "\n" if text else "") + "\n".join(sorted(scan_log)[-40:])
+    return {"program": name, "last": last, "text": text}
 
 
 # --- System facts --------------------------------------------------------------------------
@@ -228,13 +331,46 @@ def ant_dongle_found():
     return False
 
 
-def s4_usb():
-    """The tty of a WaterRower S4 on USB (its USB product name has "WR" in it), or None."""
+def s4_usb_info():
+    """The WaterRower S4 on USB, as the rower program finds it (a serial port whose name has "WR"
+    in it): {"port", "product", "usb_id"}, or None.
+
+    pyserial (which the rower program uses) is asked first, so the page agrees with it; the
+    USB name can be in the product or in the interface string. Without pyserial: sysfs."""
+    try:
+        import serial.tools.list_ports
+        for p in serial.tools.list_ports.comports():
+            names = " ".join(str(x or "") for x in (p.description, p.product, p.interface))
+            if "WR" in names:
+                usb_id = "%04x:%04x" % (p.vid, p.pid) if p.vid is not None else None
+                return {"port": p.device, "product": p.product or p.description, "usb_id": usb_id,
+                        "serial": s4_serial(p.serial_number)}
+        return None
+    except ImportError:
+        pass
     for path in sorted(glob.glob("/sys/class/tty/ttyACM*")):
-        product = read_text(os.path.join(path, "device", "..", "product")) or ""
-        if "WR" in product:
-            return "/dev/" + os.path.basename(path)
+        dev = os.path.join(path, "device")
+        product = (read_text(os.path.join(dev, "..", "product")) or "").strip()
+        interface = (read_text(os.path.join(dev, "interface")) or "").strip()
+        if "WR" in product + " " + interface:
+            vid = (read_text(os.path.join(dev, "..", "idVendor")) or "").strip()
+            pid = (read_text(os.path.join(dev, "..", "idProduct")) or "").strip()
+            return {"port": "/dev/" + os.path.basename(path), "product": product or interface,
+                    "usb_id": vid + ":" + pid if vid else None,
+                    "serial": s4_serial(read_text(os.path.join(dev, "..", "serial")))}
     return None
+
+
+def s4_serial(value):
+    """The S4's USB serial number as saved in devices.json ("USB" without a usable one)."""
+    value = re.sub(r"[^A-Za-z0-9._-]", "", str(value or ""))[:40]
+    return value or "USB"
+
+
+def s4_usb():
+    """The tty of a WaterRower S4 on USB, or None."""
+    info = s4_usb_info()
+    return info["port"] if info else None
 
 
 def bluetooth_adapters():
@@ -285,6 +421,7 @@ def status():
     program = {"name": None, "state": "STOPPED", "input": None, "outputs": [], "since": None,
                "description": ""}
     supervisor_ok = True
+    s4 = s4_usb_info()
     try:
         active = pick_active(supervisor(timeout=3).supervisor.getAllProcessInfo())
         if active:
@@ -309,11 +446,13 @@ def status():
             "wifi_dbm": wifi_dbm(),
             "ant_dongle": ant_dongle_found(),
             "bluetooth_adapters": bluetooth_adapters(),
-            "s4_usb": s4_usb(),
+            "s4_usb": s4.get("port") if s4 else None,
+            "s4": s4,
             "version": VERSION,
         },
         "devices": devices.load(),
         "scan": scan_status(),
+        "choice": read_choice(),
     }
 
 
@@ -330,7 +469,19 @@ def scan_running():
 
 def scan_status():
     with _scan_lock:
-        return {k: dict(v) for k, v in _scan.items()}
+        return {k: {f: x for f, x in v.items() if f != "log"} for k, v in _scan.items()}
+
+
+class ScanLog(logging.Handler):
+    """Collects the log lines of one scan, formatted like the rower program's lines."""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.lines = []
+        self.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+
+    def emit(self, record):
+        self.lines.append(self.format(record))
 
 
 def start_scan(what, scanners=None):
@@ -349,15 +500,21 @@ def start_scan(what, scanners=None):
     with _scan_lock:
         if scan_running():
             raise ValueError("A scan is already running.")
-        _scan[what] = {"state": "running", "started": time.time(), "seconds": 10}
+        _scan[what] = {"state": "running", "started": time.time(), "seconds": 30}
 
     def run():
+        # keep the scan's log lines for the log card (they also go to journalctl -u pirowflo-web)
+        lines = ScanLog()
+        logging.getLogger("adapters.scan").addHandler(lines)
         try:
             found = scanners[what]()
             result = {"state": "done", "found": found}
         except Exception as e:  # shown on the page
-            logger.warning("Scan %s failed: %s", what, e)
+            logging.getLogger("adapters.scan").warning("Scan %s failed: %s", what, e)
             result = {"state": "error", "error": str(e) or e.__class__.__name__}
+        finally:
+            logging.getLogger("adapters.scan").removeHandler(lines)
+        result["log"] = lines.lines[-60:]
         result["time"] = time.time()
         with _scan_lock:
             _scan[what] = result
@@ -425,15 +582,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/api/status":
             self.send_json(status())
         elif path == "/api/log":
-            st = status()["program"]
-            name = st["name"]
-            text = ""
-            if name:
-                try:
-                    text = program_log(name, st["since"])
-                except (OSError, xmlrpc.client.Error) as e:
-                    text = "Could not read the log: %s" % e
-            self.send_json({"program": name, "text": text})
+            self.send_json(log_view())
         else:
             self.send_static(path.lstrip("/"))
 
@@ -455,6 +604,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("Wait for the scan to finish.")
                 name = start_program(body.get("input"), body.get("outputs") or [])
                 self.send_json({"ok": True, "program": name})
+            elif self.path == "/api/choice":
+                write_choice(body.get("input"), body.get("outputs") or [])
+                self.send_json({"ok": True, "choice": read_choice()})
             elif self.path == "/api/stop":
                 stop_all(supervisor())
                 self.send_json({"ok": True})

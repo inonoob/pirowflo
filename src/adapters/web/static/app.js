@@ -17,10 +17,17 @@
   var last = null;      // last /api/status answer
   var busy = false;     // a start/stop request is on its way
   var lastLogAt = 0;
-  var lastState = null;
+  var lastState = null, lastScanState = "";
+
+  var choiceSentAt = 0; // the screen's choice (from the Pi) wins, except right after a click here
 
   function save() {
     try { localStorage.setItem("pirowflo-choice", JSON.stringify(choice)); } catch (e) { /* ignore */ }
+    // share it with the OLED screen (a choice without an output is only kept here)
+    if (choice.outputs.length) {
+      choiceSentAt = Date.now();
+      api("POST", "/api/choice", { input: choice.input, outputs: choice.outputs }).catch(function () { /* no screen */ });
+    }
   }
 
   function api(method, path, body) {
@@ -170,7 +177,7 @@
   }
 
   // --- Devices view ---
-  var KIND = { ftms: "FTMS rower", sr: "SmartRow", hr: "ANT+ heart rate" };
+  var KIND = { ftms: "FTMS rower", sr: "SmartRow", hr: "ANT+ heart rate", s4: "WaterRower S4 (USB)" };
   var MODE = { auto: "Auto", fav: "Favourites", manual: "Manual", pinned: "Fixed in the settings" };
   var devError = "";
 
@@ -256,12 +263,18 @@
       setText("rower-listtitle", scan.bt.time ? "Nearby · scanned " + new Date(scan.bt.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Nearby");
       rows = (scan.bt.found || []).map(rowerRow);
       var msg = { idle: "Press Scan to look for SmartRow pulleys and FTMS rowers nearby. Wake the rower first (pull the handle).",
-                  running: "Scanning for 10 s… wake the rower now if it sleeps.",
+                  running: "Scanning for 30 s… wake the rower now if it sleeps.",
                   error: "Scan failed: " + esc(scan.bt.error),
                   done: "Nothing found. Wake the rower (pull the handle, or open the app that rebroadcasts) and scan again." }[scan.bt.state];
       if (!rows.length || scan.bt.state === "error") rows.unshift('<li class="empty">' + msg + "</li>");
     }
-    if (st.system && st.system.s4_usb) rows.push(devRow({ name: "S4 Monitor", detail: "WaterRower over USB · " + st.system.s4_usb, tag: input.kind === "s4" ? "inuse" : "" }));
+    // the S4 is plugged in, not scanned: shown whenever the Pi sees it on USB, running or not
+    var s4 = st.system && (st.system.s4 || (st.system.s4_usb ? { port: st.system.s4_usb } : null));
+    var s4saved = s4 ? savedById(store, "s4-" + String(s4.serial || "USB").toLowerCase()) : null;
+    if (s4) rows.unshift(devRow({ name: s4saved ? s4saved.nick : "S4 Monitor", hi: input.kind === "s4" && input.state === "connected",
+      tag: input.kind === "s4" ? "inuse" : (s4saved ? "saved" : ""),
+      button: s4saved ? "" : saveButton("s4", { address: s4.serial || "USB", name: "S4 Monitor" }),
+      detail: "WaterRower over USB · " + s4.port + (s4.product ? " · " + s4.product : "") + (s4.usb_id ? " · " + s4.usb_id : "") }));
     setHtml("rower-list", rows.join(""));
 
     // heart rate
@@ -354,11 +367,21 @@
   function poll() {
     api("GET", "/api/status").then(function (data) {
       last = data;
+      // follow a choice made on the OLED screen (or on another phone)
+      if (data.choice && Date.now() - choiceSentAt > 3000 && choice.outputs.length &&
+          (data.choice.input !== choice.input || data.choice.outputs.slice().sort().join() !== choice.outputs.slice().sort().join())) {
+        choice = { input: data.choice.input, outputs: data.choice.outputs.slice() };
+        try { localStorage.setItem("pirowflo-choice", JSON.stringify(choice)); } catch (e) { /* ignore */ }
+      }
       var state = data.program.state;
       // refresh the log when the program changes state, and every 10 s while it runs
       var now = Date.now();
-      if (state !== lastState || (ACTIVE.indexOf(state) >= 0 && now - lastLogAt > 10000)) loadLog();
+      // and when a scan ends: its lines show up in the log while PiRowFlo is stopped
+      var scanState = data.scan ? data.scan.bt.state + data.scan.ant.state : "";
+      if (state !== lastState || scanState !== lastScanState ||
+          (ACTIVE.indexOf(state) >= 0 && now - lastLogAt > 10000)) loadLog();
       lastState = state;
+      lastScanState = scanState;
     }).catch(function () {
       last = last ? Object.assign({}, last, { supervisor: false, program: { state: "NO SUPERVISOR", outputs: [] } }) : null;
     }).then(function () {
@@ -374,6 +397,8 @@
       var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
       // "2026-12-12 15:02:11,101 - adapters.ble - INFO - msg" -> "15:02:11 adapters.ble INFO msg"
       var text = (data.text || "").replace(/^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d),\d+ - /gm, "$1 ").replace(/ - (\w+) - /g, " $1 ");
+      // once PiRowFlo stops, the log of the run that just ended stays here
+      if (text && data.last) text = "(last run" + (data.program ? ": " + data.program.replace(/^pirowflo_/, "") : "") + ")\n" + text;
       el.textContent = text || (data.program ? "No output yet." : "No program has run yet.");
       if (atBottom) el.scrollTop = el.scrollHeight;
     }).catch(function () { /* the status poll shows connection problems */ });
@@ -402,6 +427,23 @@
     else action("/api/start", { input: choice.input, outputs: choice.outputs });
   });
   $("log-refresh").addEventListener("click", loadLog);
+  // Copy the log to paste it into a bug report. navigator.clipboard only works on https or
+  // localhost; the Pi's page is plain http, so fall back to a hidden text field + execCommand.
+  $("log-copy").addEventListener("click", function () {
+    var text = $("log").textContent, b = $("log-copy");
+    function done(ok) { b.textContent = ok ? "Copied" : "Copy failed"; setTimeout(function () { b.textContent = "Copy"; }, 2000); }
+    function fallback() {
+      var t = document.createElement("textarea");
+      t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { /* old browser */ }
+      document.body.removeChild(t);
+      done(ok);
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    else fallback();
+  });
   $("btn-update").addEventListener("click", function () {
     if (confirm("Update PiRowFlo from GitHub now? Stop rowing first; the update takes a few minutes.")) {
       action("/api/update", {}).then(function () { setTimeout(loadLog, 2000); });

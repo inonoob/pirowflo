@@ -141,6 +141,10 @@ class App:
         now = self.clock()
         if self.status.state != "NO SUPERVISOR":
             self.supervisor_seen = True
+        if self.page != "settings" and not self.actions.busy:
+            self.settings.reload_if_changed()  # chosen on the web page
+        if self.running and not self.actions.busy and self.settings.adopt(self.status.program):
+            self.settings.save()        # started elsewhere (web page): follow it
         if self.running:
             self.workout.update(self.live_values(), now)
             if self.workout.active and not self.workout.paused(now):
