@@ -148,36 +148,33 @@ def main(out_q, ant_in_q):
     connstatus.ant_state("broadcasting")
     fe_messages = (Antdongle.msgID_BroadcastData, Antdongle.msgID_AcknowledgedData, Antdongle.msgID_BurstData)
 
-    # Broadcast from the start, with zeros until the rower sends values, and keep sending the
-    # last values when none are new. It used to send nothing until the first values came: with
-    # an S4 that only wakes (and opens its USB port) when the handle is pulled, the watch found
-    # no PiRowFlo until then.
-    WaterrowerValuesRaw = {'elapsedtime': 0, 'total_distance_m': 0, 'speed': 0,
-                           'total_strokes': 0, 'stroke_rate': 0, 'watts': 0}
     while True:
         if len(ant_in_q) != 0: #as long as the deque data from WR are not empty
             WaterrowerValuesRaw = ant_in_q.pop() # remove it from the deque and put in variable
-        Waterrower.EventCounter = EventCounter # set the eventcounter of the instance
-        Waterrower.BroadcastTrainerDataMessage(WaterrowerValuesRaw) # insert data into instance
-        messages.append(Waterrower.fedata) # depending on the event counter value load the message arrey with the either Fitness equipement, rowerdata, manu data or product data
-        Antdongle.Write(messages, False, False)
-        # Count 0-255 and start over without a gap. It used to skip a message at 255 and
-        # restart at 0, which also broke the 64-message page rhythm once per cycle.
-        EventCounter = (EventCounter + 1) % 256
-        messages = []
-        events = Antdongle.Read(False)
-        for evt in events:
-            synch, length, id, info, checksum, _rest, Channel, DataPageNumber = Antdongle.DecomposeMessage(evt)
-            if Channel == Antdongle.channel_FE and id in fe_messages:
-                # FE is a broadcast; only some watches send anything back (e.g. a page
-                # request). Seen: a device listens. Not seen: says nothing either way.
-                connstatus.ant_heard(watch=True)
-            if hr.message(id, Channel, DataPageNumber, info):
-                connstatus.ant_heard(hr=True)
-                if DataPageNumber & 0x7f in (0,1,2,3,4,5,6,7,89):
-                    Channel, DataPageNumber, Spec1, Spec2, Spec3, HeartBeatEventTime, HeartBeatCount, HRM_HeartRate = Antdongle.msgUnpage_Hrm(info)
-                    out_q_hr.put("hr %d" % HRM_HeartRate)
-        hr.tick()
+
+            Waterrower.EventCounter = EventCounter # set the eventcounter of the instance
+            Waterrower.BroadcastTrainerDataMessage(WaterrowerValuesRaw) # insert data into instance
+            messages.append(Waterrower.fedata) # depending on the event counter value load the message arrey with the either Fitness equipement, rowerdata, manu data or product data
+            Antdongle.Write(messages, False, False)
+            # Count 0-255 and start over without a gap. It used to skip a message at 255 and
+            # restart at 0, which also broke the 64-message page rhythm once per cycle.
+            EventCounter = (EventCounter + 1) % 256
+            messages = []
+            events = Antdongle.Read(False)
+            for evt in events:
+                synch, length, id, info, checksum, _rest, Channel, DataPageNumber = Antdongle.DecomposeMessage(evt)
+                if Channel == Antdongle.channel_FE and id in fe_messages:
+                    # FE is a broadcast; only some watches send anything back (e.g. a page
+                    # request). Seen: a device listens. Not seen: says nothing either way.
+                    connstatus.ant_heard(watch=True)
+                if hr.message(id, Channel, DataPageNumber, info):
+                    connstatus.ant_heard(hr=True)
+                    if DataPageNumber & 0x7f in (0,1,2,3,4,5,6,7,89):
+                        Channel, DataPageNumber, Spec1, Spec2, Spec3, HeartBeatEventTime, HeartBeatCount, HRM_HeartRate = Antdongle.msgUnpage_Hrm(info)
+                        out_q_hr.put("hr %d" % HRM_HeartRate)
+            hr.tick()
+        else:
+            pass
 
         sleep(0.25) # one message every 0.25 s (4 Hz, the ANT+ FE broadcast rate)
                 
