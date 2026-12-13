@@ -263,7 +263,7 @@
       setText("rower-listtitle", scan.bt.time ? "Nearby · scanned " + new Date(scan.bt.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Nearby");
       rows = (scan.bt.found || []).map(rowerRow);
       var msg = { idle: "Press Scan to look for SmartRow pulleys and FTMS rowers nearby. Wake the rower first (pull the handle).",
-                  running: "Scanning for 10 s… wake the rower now if it sleeps.",
+                  running: "Scanning for 30 s… wake the rower now if it sleeps.",
                   error: "Scan failed: " + esc(scan.bt.error),
                   done: "Nothing found. Wake the rower (pull the handle, or open the app that rebroadcasts) and scan again." }[scan.bt.state];
       if (!rows.length || scan.bt.state === "error") rows.unshift('<li class="empty">' + msg + "</li>");
