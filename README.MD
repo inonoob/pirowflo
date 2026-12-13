@@ -491,6 +491,24 @@ More notes on the code are in [docs/Develop.MD](docs/Develop.MD).
 
 ## Credits
 
+### Contributors
+
+A big thank you to **[Davidver1](https://github.com/Davidver1)**, whose pull requests brought PiRowFlo back to
+life on current Raspberry Pi OS:
+
+- 🚀 **FTMS rower as input** ([#93](https://github.com/inonoob/pirowflo/pull/93)): a game changer. It lets
+  PiRowFlo read any Bluetooth FTMS rower, and it is what makes the
+  [SmartRow app's FTMS rebroadcast](#4-smartrow-app-with-ftms-rebroadcast) possible: SmartRow app and Garmin
+  watch at the same time.
+- Installation and startup on Debian 13 "trixie" ([#88](https://github.com/inonoob/pirowflo/pull/88))
+- S4 fixes: elapsed time, heart rate, standstill and power ([#89](https://github.com/inonoob/pirowflo/pull/89))
+- BLE/FTMS output that works with strict FTMS apps ([#90](https://github.com/inonoob/pirowflo/pull/90))
+- SmartRow fixes ([#91](https://github.com/inonoob/pirowflo/pull/91)), ANT+ fixes such as the stroke count
+  rollover and a device number per Pi ([#92](https://github.com/inonoob/pirowflo/pull/92)), and review fixes
+  ([#94](https://github.com/inonoob/pirowflo/pull/94))
+
+### Based on
+
 Parts of the code are based on these projects, rewritten for PiRowFlo:
 
 - [bfritscher/waterrower](https://github.com/bfritscher/waterrower): reading the WaterRower data over USB
