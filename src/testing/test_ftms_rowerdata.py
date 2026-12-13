@@ -90,3 +90,41 @@ if __name__ == "__main__":
                 print("FAIL", name, e)
     print("%d failed" % failed)
     sys.exit(1 if failed else 0)
+
+
+def _ble_module():
+    """adapters.ble.waterrowerble with dbus/GLib stubbed, for its pure helper functions."""
+    import types
+    from unittest import mock
+    stubs = {}
+    for name in ("dbus", "dbus.exceptions", "dbus.mainloop", "dbus.mainloop.glib", "dbus.service",
+                 "gi", "gi.repository"):
+        stubs[name] = mock.MagicMock()
+    stubs["dbus.exceptions"].DBusException = Exception
+    stubs["dbus"].exceptions = stubs["dbus.exceptions"]
+    stubs["dbus"].service = stubs["dbus.service"]
+    stubs["dbus.service"].Object = object
+    with mock.patch.dict(sys.modules, stubs):
+        sys.modules.pop("adapters.ble.waterrowerble", None)
+        sys.modules.pop("adapters.ble.ble", None)
+        from adapters.ble import waterrowerble
+    return waterrowerble
+
+
+def test_average_packet_parses():
+    ble = _ble_module()
+    packet = bytes(ble.average_rower_data({"avg_pace": 126, "avg_watts": 187}))
+    v = rowerdata.parse(packet)
+    assert v.get("avg_pace", v.get("average_pace")) == 126
+    assert v.get("avg_power", v.get("average_power")) == 187
+    assert "stroke_rate" not in v
+
+
+def test_averages_from_time_and_distance():
+    ble = _ble_module()
+    values = {"elapsedtime": 252, "total_distance_m": 1000, "stroke_rate": 50, "watts": 200}
+    ble.update_averages(values)
+    assert values["avg_pace"] == 126 and values["avg_watts"] == 200
+    values = {"elapsedtime": 10, "total_distance_m": 40, "pace_avg": 130, "watts_avg": 150}
+    ble.update_averages(values)  # an input's own averages win
+    assert values["avg_pace"] == 130 and values["avg_watts"] == 150
