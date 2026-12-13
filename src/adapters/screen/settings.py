@@ -75,6 +75,21 @@ class Settings():
         with open(self.path, "w") as f:
             self.config.write(f)
 
+    def adopt(self, program):
+        """Take over the input and outputs of a running program, e.g. one started from the web
+        page, so the screen shows and restarts the same set-up. True if anything changed."""
+        for interface, prefix in PROGRAM_PREFIX.items():
+            if program and program.startswith(prefix + "_"):
+                suffix = program[len(prefix) + 1:]
+                outputs = {"Bluetooth_AntPlus": (1, 1), "Bluetooth_only": (1, 0),
+                           "AntPlus_only": (0, 1)}.get(suffix)
+                if not outputs or program == self.program():
+                    return False
+                self.selectInterface(interface)
+                self.BluetoothOn, self.AntplusOn = outputs
+                return True
+        return False
+
     def program(self):
         """Name of the supervisord program for the chosen input and outputs."""
         if self.BluetoothOn and self.AntplusOn:
