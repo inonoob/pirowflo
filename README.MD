@@ -23,7 +23,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="#ways-to-connect-your-rower">Ways to connect</a> ·
+  <a href="#overview">How it works</a> ·
   <a href="#installation">Install</a> ·
   <a href="#using-pirowflo">Use</a> ·
   <a href="#configuration">Configure</a> ·
@@ -70,7 +70,7 @@ Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
 3. **Start it.** Open `http://<hostname>.local` in your browser, pick your rower and outputs, and press
    Start rowing, for example S4 with BLE and ANT+, or FTMS with ANT+ (see
-   [Ways to connect your rower](#ways-to-connect-your-rower)). From now on the web page or the OLED screen is
+   [Overview](#overview)). From now on the web page or the OLED screen is
    all you need (see [Using PiRowFlo](#using-pirowflo)).
 4. **Connect your watch or app.** On a Garmin watch, start an indoor rowing activity and pair the fitness
    equipment over ANT+. In an app, pick PiRowFlo as the Bluetooth rower. Start rowing.
@@ -80,9 +80,8 @@ Something not working? See [Troubleshooting](#troubleshooting).
 ## Contents
 
 - [Quick start](#quick-start)
-- [Overview](#overview)
+- [Overview: how it works](#overview)
 - [Using PiRowFlo: web page and screen](#using-pirowflo)
-- [Ways to connect your rower](#ways-to-connect-your-rower)
 - [In action](#in-action)
 - [Hardware](#hardware)
 - [Installation](#installation)
@@ -112,11 +111,11 @@ flowchart LR
 
 **Inputs** (choose one):
 
-| Rower | Connection |
-|---|---|
-| WaterRower S4 monitor | USB cable from the S4 to the Pi |
-| SmartRow | Bluetooth, straight from the SmartRow sensor |
-| FTMS rower | Bluetooth, from any rower that speaks the Fitness Machine Service (FTMS), whatever the brand, or the SmartRow app's rebroadcast |
+| Rower | Connection | Good to know |
+|---|---|---|
+| WaterRower S4 monitor | USB cable from the S4 to the Pi | The simplest setup. The S4 beeps once when PiRowFlo starts. |
+| SmartRow | Bluetooth, straight from the SmartRow sensor | No phone needed, but the SmartRow app cannot be connected at the same time. Needs a USB Bluetooth dongle. After 10 minutes without rowing PiRowFlo lets go so the sensor can switch off; a pull on the handle wakes it. |
+| FTMS rower | Bluetooth | Any rower that speaks the Fitness Machine Service (FTMS), whatever the brand, for example a WaterRower with the ComModule. Found by its FTMS service, not by name; PiRowFlo only reads from it. Also used for the SmartRow app's rebroadcast (below). |
 
 **Outputs** (one or both):
 
@@ -125,8 +124,21 @@ flowchart LR
 | Bluetooth (BLE) | Phone and tablet apps |
 | ANT+ (FE-C) | Garmin and other ANT+ watches (needs an ANT+ USB stick) |
 
-You pick the input and outputs on the [web page or the OLED screen](#using-pirowflo). Each setup is explained
-step by step in [Ways to connect your rower](#ways-to-connect-your-rower).
+You pick the input and outputs on the [web page or the OLED screen](#using-pirowflo).
+
+### SmartRow app and Garmin watch at the same time
+
+To keep the SmartRow app *and* record the workout on a Garmin watch or in another app, use the app's FTMS
+rebroadcast (the bottom path in the diagram):
+
+1. Connect the SmartRow sensor to the SmartRow app as usual and turn on its FTMS rebroadcast.
+2. On the PiRowFlo web page (or the OLED screen), pick **FTMS rower** and **ANT+** (and Bluetooth if you also
+   want an app), then press **Start rowing**.
+3. On the watch, start an indoor rowing activity and pair the ANT+ fitness equipment (the Pi).
+4. Start rowing. The Connections card shows the SmartRow app as connected.
+
+The SmartRow app offers two FTMS services; PiRowFlo uses the one that sends data. If several FTMS devices are
+around, see `PIROWFLO_FTMS_DEVICE` and `PIROWFLO_FTMS_SERVICE` under [Configuration](#configuration).
 
 ## Using PiRowFlo
 
@@ -210,62 +222,6 @@ With the OLED screen HAT (installed with `--screen`) you can do the same on the 
 <img src="docs/Screen/screen-all-states.png" width="800">
 
 </details>
-
-## Ways to connect your rower
-
-Pick the setup that fits your rower. Each one ends the same way: PiRowFlo sends the data over ANT+ and/or BLE
-to your watch and apps.
-
-### 1. WaterRower S4 monitor over USB
-
-```
-S4 monitor  ==(USB cable)==>  PiRowFlo (S4 Monitor)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
-
-The simplest setup: plug the S4 into the Pi with a USB cable. When PiRowFlo starts, the S4 beeps once.
-
-### 2. SmartRow sensor directly over Bluetooth
-
-```
-SmartRow sensor  ==(SmartRow protocol)==>  PiRowFlo (SmartRow)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
-
-PiRowFlo connects to the SmartRow sensor itself, so no phone is needed. The SmartRow app cannot be connected at
-the same time. Needs a USB Bluetooth dongle (see [Hardware](#hardware)). After 10 minutes without rowing,
-PiRowFlo lets go of the sensor so it can switch off; a pull on the handle wakes it again.
-
-### 3. FTMS rower over Bluetooth
-
-```
-FTMS rower  ==(FTMS)==>  PiRowFlo (FTMS rower)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
-
-Works with any rower that speaks the Bluetooth Fitness Machine Service (FTMS), whatever the brand, not only
-WaterRower (for example a WaterRower with the Bluetooth ComModule). If your rower or its monitor says it supports
-FTMS, PiRowFlo can use it. It finds the rower by its FTMS service, not by name, and only reads from it.
-
-### 4. SmartRow app with FTMS rebroadcast
-
-```
-SmartRow sensor  ==(SmartRow protocol)==>  Phone/tablet with the SmartRow app
-                                                   |
-                                                   | rebroadcasts the data as FTMS (BLE)
-                                                   v
-                                        PiRowFlo (FTMS rower)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
-
-Use this to keep the SmartRow app *and* record the workout on a Garmin watch or in another app:
-
-1. Connect the SmartRow sensor to the SmartRow app as usual and turn on its FTMS rebroadcast.
-2. On the PiRowFlo web page (or the OLED screen), pick **FTMS rower** and **ANT+** (and Bluetooth if you
-   also want an app), then press **Start rowing**.
-3. On the watch, start an indoor rowing activity and pair the ANT+ fitness equipment (the Pi).
-4. Start rowing. The Connections card shows the SmartRow app as connected, and the log shows
-   `Using Rower Data 2 of 2 (it sends data)` once PiRowFlo has found the data.
-
-The SmartRow app offers two FTMS services: one only sends zeros, the other sends the real data. PiRowFlo uses
-the one that sends data (force one with `PIROWFLO_FTMS_SERVICE=1` or `2`). If several FTMS devices are around,
-set `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
 
 ## In action
 
@@ -505,7 +461,7 @@ life on current Raspberry Pi OS:
 
 - 🚀 **FTMS rower as input** ([#93](https://github.com/inonoob/pirowflo/pull/93)): a game changer. It lets
   PiRowFlo read any Bluetooth FTMS rower, and it is what makes the
-  [SmartRow app's FTMS rebroadcast](#4-smartrow-app-with-ftms-rebroadcast) possible: SmartRow app and Garmin
+  [SmartRow app's FTMS rebroadcast](#smartrow-app-and-garmin-watch-at-the-same-time) possible: SmartRow app and Garmin
   watch at the same time.
 - Installation and startup on Debian 13 "trixie" ([#88](https://github.com/inonoob/pirowflo/pull/88))
 - S4 fixes: elapsed time, heart rate, standstill and power ([#89](https://github.com/inonoob/pirowflo/pull/89))
