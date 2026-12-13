@@ -9,7 +9,8 @@ updates). The rower process reads it when it starts, so changes apply at the nex
                {"id": "hr-20817", "kind": "hr", "ant_number": 20817, "name": "HR strap #20817",
                 "nick": "My H9", "default": true}]}
 
-kind: "ftms" or "sr" (Bluetooth, by address) or "hr" (ANT+ heart rate, by device number).
+kind: "ftms" or "sr" (Bluetooth, by address), "hr" (ANT+ heart rate, by device number) or
+"s4" (WaterRower S4 on USB, by its USB serial number, or "USB" without one).
 One default per kind.
 
 Modes, separately for the rower and the heart rate strap:
@@ -35,7 +36,7 @@ REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__
 DEVICES_FILE = os.environ.get("PIROWFLO_DEVICES_FILE", os.path.join(REPO_DIR, "devices.json"))
 
 MODES = ("auto", "fav", "manual")
-KINDS = ("ftms", "sr", "hr")
+KINDS = ("ftms", "sr", "hr", "s4")
 FAV_WAIT_S = 10        # Favourites: wait this long for a saved rower before taking any rower
 HR_FALLBACK_S = 20     # Favourites: no beat from the saved strap for this long -> any strap
 MAX_SAVED = 50
@@ -108,6 +109,12 @@ def make_device(kind, address=None, ant_number=None, name=None, nick=None, defau
             raise ValueError("bad Bluetooth address: %r" % (address,))
         dev = {"id": kind + "-" + address.replace(":", "").lower(), "kind": kind, "address": address}
         fallback = "SmartRow" if kind == "sr" else "FTMS rower"
+    elif kind == "s4":
+        address = str(address or "USB")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", address):
+            raise ValueError("bad S4 USB id: %r" % (address,))
+        dev = {"id": "s4-" + address.lower(), "kind": "s4", "address": address}
+        fallback = "S4 Monitor"
     elif kind == "hr":
         number = int(ant_number)
         if not 1 <= number <= 65535:

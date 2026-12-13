@@ -334,7 +334,8 @@ def s4_usb_info():
             names = " ".join(str(x or "") for x in (p.description, p.product, p.interface))
             if "WR" in names:
                 usb_id = "%04x:%04x" % (p.vid, p.pid) if p.vid is not None else None
-                return {"port": p.device, "product": p.product or p.description, "usb_id": usb_id}
+                return {"port": p.device, "product": p.product or p.description, "usb_id": usb_id,
+                        "serial": s4_serial(p.serial_number)}
         return None
     except ImportError:
         pass
@@ -346,8 +347,15 @@ def s4_usb_info():
             vid = (read_text(os.path.join(dev, "..", "idVendor")) or "").strip()
             pid = (read_text(os.path.join(dev, "..", "idProduct")) or "").strip()
             return {"port": "/dev/" + os.path.basename(path), "product": product or interface,
-                    "usb_id": vid + ":" + pid if vid else None}
+                    "usb_id": vid + ":" + pid if vid else None,
+                    "serial": s4_serial(read_text(os.path.join(dev, "..", "serial")))}
     return None
+
+
+def s4_serial(value):
+    """The S4's USB serial number as saved in devices.json ("USB" without a usable one)."""
+    value = re.sub(r"[^A-Za-z0-9._-]", "", str(value or ""))[:40]
+    return value or "USB"
 
 
 def s4_usb():

@@ -31,7 +31,7 @@
 </p>
 
 > **Status: working again (revised December 2026).** Updated for Raspberry Pi OS based on Debian 13 "trixie"
-> (Python 3.13) and tested on a Raspberry Pi 3 and a Pi Zero W. New: FTMS input (including the SmartRow app's
+> (Python 3.13) and tested on a Raspberry Pi 3 and a Pi Zero WH with the OLED screen HAT. New: FTMS input (including the SmartRow app's
 > rebroadcast), a redesigned OLED screen with live workout data, and a fixed installer.
 
 **At a glance**
@@ -213,7 +213,9 @@ A Raspberry Pi kit with case, SD card and power supply covers most of the list.
 
 ## Installation
 
-Tested on Raspberry Pi OS Lite (Debian 13 "trixie", Python 3.13), 32-bit on a Pi Zero W and 64-bit on a Pi 3.
+Tested on Raspberry Pi OS Lite (Debian 13 "trixie", Python 3.13), 32-bit on a Pi Zero WH with the OLED screen
+(December 2026: S4 over USB, SmartRow, the SmartRow app's FTMS rebroadcast, ANT+ to a Garmin watch, web page)
+and 64-bit on a Pi 3.
 
 1. Write Raspberry Pi OS Lite with Raspberry Pi Imager 2.0 or newer. Set the hostname, user, Wi-Fi and SSH in
    its settings (older Imager versions do not apply these settings to trixie images). The first boot of a Zero W
