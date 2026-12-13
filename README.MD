@@ -30,12 +30,19 @@
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-> 🎉 **PiRowFlo is back and fully working!** (December 2026)
+> 🎉 **PiRowFlo is back, fully working, and with a whole bunch of new features!** (December 2026)
 >
-> The project is updated to the latest Raspberry Pi OS, based on Debian 13 "trixie" (Python 3.13), and tested
-> on a Pi Zero WH with the OLED screen and on a Pi 3. New: a web page to control everything from your phone,
-> tablet or PC, FTMS input (any FTMS rower, and the SmartRow app's rebroadcast), a redesigned OLED screen with
-> live workout data, and an easier installer.
+> Updated to the latest Raspberry Pi OS, based on Debian 13 "trixie" (Python 3.13), and tested on a Pi Zero WH
+> with the OLED screen and on a Pi 3. New features such as:
+>
+> - 🌐 a **web page** to control everything from your phone, tablet or PC
+> - 🚣 **FTMS input**: any Bluetooth FTMS rower, and the **SmartRow app's rebroadcast**, so you can use the
+>   SmartRow app and your Garmin watch at the same time
+> - 🖥️ a redesigned **OLED screen** with live workout data and connection status
+> - 🛠️ an easier **installer** and many fixes for the S4, SmartRow, BLE and ANT+
+>
+> Big thanks to **[Davidver1](https://github.com/Davidver1)**, whose pull requests made this comeback possible,
+> above all the FTMS input. See [Contributors](#contributors).
 >
 > 🙋 **Help wanted:** it is fully working on the [reference setup](#tested-setups), but needs testing on more
 > Pis, rowers, apps and watches. [Share your test result](#help-wanted-test-your-setup).
