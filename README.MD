@@ -41,8 +41,8 @@
 > - 🖥️ a redesigned **OLED screen** with live workout data and connection status
 > - 🛠️ an easier **installer** and many fixes for the S4, SmartRow, BLE and ANT+
 >
-> Big thanks to **[Davidver1](https://github.com/Davidver1)**, whose pull requests made this comeback possible,
-> above all the FTMS input. See [Contributors](#contributors).
+> Big thanks to **[Davidver1](https://github.com/Davidver1)**, whose pull requests inspired the restart of
+> PiRowFlo, above all the FTMS input. See [Contributors](#contributors).
 >
 > 🙋 **Help wanted:** it is fully working on the [reference setup](#tested-raspberry-pi-setups), but needs testing on more
 > Pis, rowers, apps and watches. [Share your test result](#help-wanted-test-your-setup).
@@ -472,8 +472,9 @@ More notes on the code are in [docs/Develop.MD](docs/Develop.MD).
 
 ### Contributors
 
-A big thank you to **[Davidver1](https://github.com/Davidver1)**, whose pull requests brought PiRowFlo back to
-life on current Raspberry Pi OS:
+A big thank you to **[Davidver1](https://github.com/Davidver1)**: his pull requests inspired the restart of
+PiRowFlo, which then continued with the web page, the new OLED screen, the installer and more. His
+contributions:
 
 - 🚀 **FTMS rower as input** ([#93](https://github.com/inonoob/pirowflo/pull/93)): a game changer. It lets
   PiRowFlo read any Bluetooth FTMS rower, and it is what makes the
