@@ -28,11 +28,9 @@ import argparse
 from queue import Queue
 from collections import deque
 
-from adapters.ble import waterrowerble
-from adapters.s4 import wrtobleant
-from adapters.ant import waterrowerant
-from adapters.smartrow import smartrowtobleant
-from adapters.ftms import ftmstobleant
+# The input and output adapters are imported where they are used: each pulls in its own
+# libraries (D-Bus/GLib, gatt, pyusb, pyserial), and loading all of them for every set-up made
+# the start noticeably slower on a Pi Zero.
 from adapters.livestatus import LatestDeque, LiveStatus
 import pathlib
 import os
@@ -64,24 +62,29 @@ def main(args=None):
     grace = Graceful()
 
     def BleService(out_q, ble_in_q):
+        from adapters.ble import waterrowerble
         logger.info("Start BLE Advertise and BLE GATT Server")
         waterrowerble.main(out_q, ble_in_q)
 
 
     def Waterrower(in_q, ble_out_q, ant_out_q):
+        from adapters.s4 import wrtobleant
         logger.info("Waterrower Interface started")
         wrtobleant.main(in_q, ble_out_q, ant_out_q)
 
 
     def Smartrow(in_q, ble_out_q, ant_out_q):
+        from adapters.smartrow import smartrowtobleant
         logger.info("Smartrow Interface started")
         smartrowtobleant.main(in_q, ble_out_q, ant_out_q)
 
     def FTMSRower(in_q, ble_out_q, ant_out_q):
+        from adapters.ftms import ftmstobleant
         logger.info("FTMS rower interface started")
         ftmstobleant.main(in_q, ble_out_q, ant_out_q)
 
     def ANTService(in_q, ant_in_q):
+        from adapters.ant import waterrowerant
         logger.info("Start Ant and start broadcast data")
         waterrowerant.main(in_q, ant_in_q)
 
