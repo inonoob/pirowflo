@@ -268,7 +268,11 @@
                   done: "Nothing found. Wake the rower (pull the handle, or open the app that rebroadcasts) and scan again." }[scan.bt.state];
       if (!rows.length || scan.bt.state === "error") rows.unshift('<li class="empty">' + msg + "</li>");
     }
-    if (st.system && st.system.s4_usb) rows.push(devRow({ name: "S4 Monitor", detail: "WaterRower over USB · " + st.system.s4_usb, tag: input.kind === "s4" ? "inuse" : "" }));
+    // the S4 is plugged in, not scanned: shown whenever the Pi sees it on USB, running or not
+    var s4 = st.system && (st.system.s4 || (st.system.s4_usb ? { port: st.system.s4_usb } : null));
+    if (s4) rows.unshift(devRow({ name: "S4 Monitor", hi: input.kind === "s4" && input.state === "connected",
+      tag: input.kind === "s4" ? "inuse" : "",
+      detail: "WaterRower over USB · " + s4.port + (s4.product ? " · " + s4.product : "") + (s4.usb_id ? " · " + s4.usb_id : "") }));
     setHtml("rower-list", rows.join(""));
 
     // heart rate

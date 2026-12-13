@@ -322,13 +322,38 @@ def ant_dongle_found():
     return False
 
 
-def s4_usb():
-    """The tty of a WaterRower S4 on USB (its USB product name has "WR" in it), or None."""
+def s4_usb_info():
+    """The WaterRower S4 on USB, as the rower program finds it (a serial port whose name has "WR"
+    in it): {"port", "product", "usb_id"}, or None.
+
+    pyserial (which the rower program uses) is asked first, so the page agrees with it; the
+    USB name can be in the product or in the interface string. Without pyserial: sysfs."""
+    try:
+        import serial.tools.list_ports
+        for p in serial.tools.list_ports.comports():
+            names = " ".join(str(x or "") for x in (p.description, p.product, p.interface))
+            if "WR" in names:
+                usb_id = "%04x:%04x" % (p.vid, p.pid) if p.vid is not None else None
+                return {"port": p.device, "product": p.product or p.description, "usb_id": usb_id}
+        return None
+    except ImportError:
+        pass
     for path in sorted(glob.glob("/sys/class/tty/ttyACM*")):
-        product = read_text(os.path.join(path, "device", "..", "product")) or ""
-        if "WR" in product:
-            return "/dev/" + os.path.basename(path)
+        dev = os.path.join(path, "device")
+        product = (read_text(os.path.join(dev, "..", "product")) or "").strip()
+        interface = (read_text(os.path.join(dev, "interface")) or "").strip()
+        if "WR" in product + " " + interface:
+            vid = (read_text(os.path.join(dev, "..", "idVendor")) or "").strip()
+            pid = (read_text(os.path.join(dev, "..", "idProduct")) or "").strip()
+            return {"port": "/dev/" + os.path.basename(path), "product": product or interface,
+                    "usb_id": vid + ":" + pid if vid else None}
     return None
+
+
+def s4_usb():
+    """The tty of a WaterRower S4 on USB, or None."""
+    info = s4_usb_info()
+    return info["port"] if info else None
 
 
 def bluetooth_adapters():
@@ -379,6 +404,7 @@ def status():
     program = {"name": None, "state": "STOPPED", "input": None, "outputs": [], "since": None,
                "description": ""}
     supervisor_ok = True
+    s4 = s4_usb_info()
     try:
         active = pick_active(supervisor(timeout=3).supervisor.getAllProcessInfo())
         if active:
@@ -403,7 +429,8 @@ def status():
             "wifi_dbm": wifi_dbm(),
             "ant_dongle": ant_dongle_found(),
             "bluetooth_adapters": bluetooth_adapters(),
-            "s4_usb": s4_usb(),
+            "s4_usb": s4.get("port") if s4 else None,
+            "s4": s4,
             "version": VERSION,
         },
         "devices": devices.load(),
