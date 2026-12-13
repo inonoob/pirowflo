@@ -23,10 +23,11 @@ formatter=simpleFormatter
 args=(sys.stdout,)
 
 [handler_logFileHandler]
-class=FileHandler
+# appends across runs and reboots; rotates at 2 MB, keeps 3 old files (pirowflo.log.1 ...)
+class=handlers.RotatingFileHandler
 level=DEBUG
 formatter=simpleFormatter
-args=("#REPO_DIR#/src/pirowflo.log",)
+args=("#REPO_DIR#/src/pirowflo.log", "a", 2000000, 3)
 
 [formatter_simpleFormatter]
 format=%(asctime)s - %(name)s - %(levelname)s - %(message)s

@@ -62,3 +62,20 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_log_of_the_last_run_stays_after_stop():
+    procs = [{"name": "pirowflo_SR_SmartRow_Bluetooth_only", "statename": "STOPPED", "start": 100, "stop": 200},
+             {"name": "pirowflo_S4_Monitor_Bluetooth_only", "statename": "STOPPED", "start": 300, "stop": 400},
+             {"name": "pirowflo_FTMS_Rower_AntPlus_only", "statename": "STOPPED", "start": 0, "stop": 0},
+             {"name": "update_PiRowFlo", "statename": "EXITED", "start": 500, "stop": 600}]
+    assert server.pick_last(procs)["name"] == "pirowflo_S4_Monitor_Bluetooth_only"
+    assert server.pick_last(procs[2:]) is None
+
+
+def test_file_tail_starts_at_a_whole_line(tmp_path):
+    p = tmp_path / "x.log"
+    p.write_text("".join("line %d\n" % i for i in range(1000)))
+    tail = server.file_tail(str(p), 100)
+    assert tail.startswith("line ") and tail.endswith("line 999\n")
+    assert server.file_tail(str(tmp_path / "missing.log")) == ""

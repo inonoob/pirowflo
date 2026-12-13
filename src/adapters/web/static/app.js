@@ -17,7 +17,7 @@
   var last = null;      // last /api/status answer
   var busy = false;     // a start/stop request is on its way
   var lastLogAt = 0;
-  var lastState = null;
+  var lastState = null, lastScanState = "";
 
   function save() {
     try { localStorage.setItem("pirowflo-choice", JSON.stringify(choice)); } catch (e) { /* ignore */ }
@@ -357,8 +357,12 @@
       var state = data.program.state;
       // refresh the log when the program changes state, and every 10 s while it runs
       var now = Date.now();
-      if (state !== lastState || (ACTIVE.indexOf(state) >= 0 && now - lastLogAt > 10000)) loadLog();
+      // and when a scan ends: its lines show up in the log while PiRowFlo is stopped
+      var scanState = data.scan ? data.scan.bt.state + data.scan.ant.state : "";
+      if (state !== lastState || scanState !== lastScanState ||
+          (ACTIVE.indexOf(state) >= 0 && now - lastLogAt > 10000)) loadLog();
       lastState = state;
+      lastScanState = scanState;
     }).catch(function () {
       last = last ? Object.assign({}, last, { supervisor: false, program: { state: "NO SUPERVISOR", outputs: [] } }) : null;
     }).then(function () {
@@ -374,6 +378,8 @@
       var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
       // "2026-12-12 15:02:11,101 - adapters.ble - INFO - msg" -> "15:02:11 adapters.ble INFO msg"
       var text = (data.text || "").replace(/^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d),\d+ - /gm, "$1 ").replace(/ - (\w+) - /g, " $1 ");
+      // once PiRowFlo stops, the log of the run that just ended stays here
+      if (text && data.last) text = "(last run" + (data.program ? ": " + data.program.replace(/^pirowflo_/, "") : "") + ")\n" + text;
       el.textContent = text || (data.program ? "No output yet." : "No program has run yet.");
       if (atBottom) el.scrollTop = el.scrollHeight;
     }).catch(function () { /* the status poll shows connection problems */ });

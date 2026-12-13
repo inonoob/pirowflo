@@ -217,6 +217,9 @@ def test_classify_bluetooth():
     assert scan.classify("Bike", [scan.FTMS_SERVICE_UUID], bike) is None
     assert scan.classify(scan.OWN_NAME, [scan.FTMS_SERVICE_UUID], {}) is None
     assert scan.classify("Phone", [], {}) is None
+    # pulley before BlueZ has its name: service 0x1234 or manufacturer id 0x1234
+    assert scan.classify("CC-97-87-C7-A2-DA", [scan.SMARTROW_SERVICE_UUID], {}) == "sr"
+    assert scan.classify("CC-97-87-C7-A2-DA", [], {}, {0x1234: b"\x31\x45"}) == "sr"
 
 
 def test_scan_runs_in_background_and_blocks_a_second_one():

@@ -6,7 +6,10 @@ web page offers to save (see devices.py).
 
 Bluetooth: BlueZ discovery over D-Bus, no main loop needed: discovery runs for SCAN_S, then
 the devices BlueZ saw with a signal (RSSI) are read. FTMS rowers are recognised by the FTMS
-service (0x1826, machine type rower), SmartRow pulleys by their name.
+service (0x1826, machine type rower), SmartRow pulleys by their name ("SmartRow...") or, when
+BlueZ has no name for them yet, by their service 0x1234 or manufacturer id 0x1234 in the
+advertisement. Every device heard is logged, so a scan that finds nothing can be checked in the
+web page's log card or with `journalctl -u pirowflo-web`.
 
 ANT+: the stick's continuous scan mode with the channel id in each message (extended
 messages), so every heart rate strap in range shows up with its device number, not just the
@@ -21,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 SCAN_S = 10
 FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
+SMARTROW_SERVICE_UUID = "00001234-0000-1000-8000-00805f9b34fb"
+SMARTROW_COMPANY_ID = 0x1234
 OWN_NAME = "PiRowFlo"
 HR_DEVICE_TYPE = 120
 HR_MAKERS = {1: "Garmin", 15: "Garmin", 23: "Suunto", 32: "Wahoo", 123: "Polar"}
@@ -34,10 +39,11 @@ EXT_RSSI = 0x40
 
 # --- Bluetooth ------------------------------------------------------------------------------
 
-def classify(name, uuids, service_data):
+def classify(name, uuids, service_data, manufacturer_data=None):
     """"sr", "ftms" or None for a Bluetooth device."""
     from adapters.ftms.rowerdata import is_rower
-    if name.startswith("SmartRow"):
+    if name.startswith("SmartRow") or SMARTROW_SERVICE_UUID in uuids \
+            or SMARTROW_COMPANY_ID in [int(k) for k in (manufacturer_data or {})]:
         return "sr"
     if FTMS_SERVICE_UUID in uuids and name != OWN_NAME:
         data = next((bytes(v) for k, v in service_data.items() if str(k).lower() == FTMS_SERVICE_UUID), None)
@@ -56,6 +62,11 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
     manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
     local = {str(p["org.bluez.Adapter1"]["Address"]).upper()
              for p in manager.GetManagedObjects().values() if "org.bluez.Adapter1" in p}
+    props = dbus.Interface(bus.get_object("org.bluez", path), "org.freedesktop.DBus.Properties")
+    if not props.Get("org.bluez.Adapter1", "Powered"):
+        logger.info("Scan: %s is powered off, switching it on", adapter)
+        props.Set("org.bluez.Adapter1", "Powered", dbus.Boolean(True))
+        time.sleep(1)
     try:
         ad.SetDiscoveryFilter({"Transport": "le", "DuplicateData": dbus.Boolean(False)})
     except dbus.exceptions.DBusException as e:
@@ -70,17 +81,31 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
             ad.StopDiscovery()
         except dbus.exceptions.DBusException:
             pass
-    found = []
+    found, heard, cached = [], 0, 0
     for obj_path, interfaces in objects.items():
         dev = interfaces.get("org.bluez.Device1")
-        if not dev or not str(obj_path).startswith(path + "/") or "RSSI" not in dev:
-            continue  # no RSSI: cached from earlier, not in range now
+        if not dev or not str(obj_path).startswith(path + "/"):
+            continue
         address = str(dev.get("Address", "")).upper()
-        name = str(dev.get("Alias") or dev.get("Name") or address)
+        name = str(dev.get("Name") or dev.get("Alias") or address)
         uuids = [str(u).lower() for u in dev.get("UUIDs", [])]
-        kind = classify(name, uuids, dev.get("ServiceData", {}))
+        manufacturer = dev.get("ManufacturerData", {})
+        kind = classify(name, uuids, dev.get("ServiceData", {}), manufacturer)
+        if "RSSI" not in dev:
+            # cached from earlier and not heard in this scan (out of range, asleep, or
+            # connected to another phone or tablet: then it stops advertising)
+            cached += 1
+            if kind:
+                logger.info("Scan: %s %s [%s] is known but was not heard now: is it awake and "
+                            "not connected to an app?", kind, name, address)
+            continue
+        heard += 1
+        logger.info("Scan: heard %s [%s] %s dBm%s%s", name, address, int(dev["RSSI"]),
+                    " services " + ",".join(u[4:8] for u in uuids) if uuids else "",
+                    " -> " + kind if kind else "")
         if kind and address not in local:
             found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"])})
+    logger.info("Scan: %d devices heard (%d more known but silent), %d rowers", heard, cached, len(found))
     return sorted(found, key=lambda d: -d["rssi"])
 
 

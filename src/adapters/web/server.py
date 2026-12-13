@@ -38,6 +38,7 @@ from adapters import devices  # noqa: E402  (saved devices, shared with the rowe
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
 LIVE_MAX_AGE_S = 3
+PROGRAM_LOG_FILE = os.path.join(REPO_DIR, "src", "pirowflo.log")  # see src/logging.conf
 
 # Same program names as services/supervisord.conf.orig and the OLED screen (screen/settings.py)
 INPUTS = {"s4": "pirowflo_S4_Monitor", "sr": "pirowflo_SR_SmartRow", "ftms": "pirowflo_FTMS_Rower"}
@@ -72,6 +73,13 @@ def parse_program(name):
                 if s == suffix:
                     return interface, list(outputs)
     return None, []
+
+
+def pick_last(processes):
+    """The PiRowFlo program that stopped last (its log is kept until supervisord restarts),
+    or None if none has run since then."""
+    ours = [p for p in processes if parse_program(p["name"])[0] and p.get("stop")]
+    return max(ours, key=lambda p: p["stop"], default=None)
 
 
 def pick_active(processes):
@@ -167,6 +175,44 @@ def program_log(name, since=None, length=12000):
     if all(line[:4].isdigit() for line in lines if line):
         lines.sort()
     return "\n".join(current_run(lines, since)[-60:])
+
+
+def file_tail(path, length=12000):
+    """The end of a log file, from the start of a whole line."""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - length))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    return text.split("\n", 1)[1] if size > length and "\n" in text else text
+
+
+def log_view():
+    """What the log card shows: the running program's log; once it stops, the log of the run
+    that just ended (it used to go blank). After a reboot supervisord has no run any more, then
+    the end of src/pirowflo.log, which every run appends to. A scan's lines come last."""
+    name, last, text = None, False, ""
+    try:
+        procs = supervisor(timeout=5).supervisor.getAllProcessInfo()
+        active = pick_active(procs)
+        if not active:
+            active, last = pick_last(procs), True
+        if active:
+            name = active["name"]
+            text = program_log(name, active.get("start") or None)
+    except (OSError, xmlrpc.client.Error) as e:
+        text = "Could not read the log: %s" % e
+    if not name:
+        lines = file_tail(PROGRAM_LOG_FILE).splitlines()
+        if lines:
+            last, text = True, "\n".join(lines[-60:])
+    with _scan_lock:
+        scan_log = [line for s in _scan.values() for line in s.get("log", [])]
+    if scan_log and (last or not name):
+        text = (text + "\n" if text else "") + "\n".join(sorted(scan_log)[-40:])
+    return {"program": name, "last": last, "text": text}
 
 
 # --- System facts --------------------------------------------------------------------------
@@ -330,7 +376,19 @@ def scan_running():
 
 def scan_status():
     with _scan_lock:
-        return {k: dict(v) for k, v in _scan.items()}
+        return {k: {f: x for f, x in v.items() if f != "log"} for k, v in _scan.items()}
+
+
+class ScanLog(logging.Handler):
+    """Collects the log lines of one scan, formatted like the rower program's lines."""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.lines = []
+        self.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+
+    def emit(self, record):
+        self.lines.append(self.format(record))
 
 
 def start_scan(what, scanners=None):
@@ -352,12 +410,18 @@ def start_scan(what, scanners=None):
         _scan[what] = {"state": "running", "started": time.time(), "seconds": 10}
 
     def run():
+        # keep the scan's log lines for the log card (they also go to journalctl -u pirowflo-web)
+        lines = ScanLog()
+        logging.getLogger("adapters.scan").addHandler(lines)
         try:
             found = scanners[what]()
             result = {"state": "done", "found": found}
         except Exception as e:  # shown on the page
-            logger.warning("Scan %s failed: %s", what, e)
+            logging.getLogger("adapters.scan").warning("Scan %s failed: %s", what, e)
             result = {"state": "error", "error": str(e) or e.__class__.__name__}
+        finally:
+            logging.getLogger("adapters.scan").removeHandler(lines)
+        result["log"] = lines.lines[-60:]
         result["time"] = time.time()
         with _scan_lock:
             _scan[what] = result
@@ -425,15 +489,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/api/status":
             self.send_json(status())
         elif path == "/api/log":
-            st = status()["program"]
-            name = st["name"]
-            text = ""
-            if name:
-                try:
-                    text = program_log(name, st["since"])
-                except (OSError, xmlrpc.client.Error) as e:
-                    text = "Could not read the log: %s" % e
-            self.send_json({"program": name, "text": text})
+            self.send_json(log_view())
         else:
             self.send_static(path.lstrip("/"))
 
