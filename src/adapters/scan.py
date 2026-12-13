@@ -52,11 +52,40 @@ def classify(name, uuids, service_data, manufacturer_data=None):
     return None
 
 
+def release_rowers(bus=None):
+    """Disconnect SmartRow pulleys and FTMS rowers that BlueZ is still connected to.
+
+    The Bluetooth connection belongs to bluetoothd, not to PiRowFlo: when PiRowFlo stops, the
+    Pi stayed connected to the pulley, which then no longer advertises. A scan could not find it
+    and the SmartRow app could not connect to it. Returns the names that were released."""
+    import dbus
+    bus = bus or dbus.SystemBus()
+    manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
+    released = []
+    for obj_path, interfaces in manager.GetManagedObjects().items():
+        dev = interfaces.get("org.bluez.Device1")
+        if not dev or not dev.get("Connected"):
+            continue
+        name = str(dev.get("Name") or dev.get("Alias") or dev.get("Address", ""))
+        uuids = [str(u).lower() for u in dev.get("UUIDs", [])]
+        if not classify(name, uuids, dev.get("ServiceData", {}), dev.get("ManufacturerData", {})):
+            continue
+        try:
+            dbus.Interface(bus.get_object("org.bluez", obj_path), "org.bluez.Device1").Disconnect(timeout=5)
+            logger.info("Disconnected %s [%s], still connected from the last run", name, dev.get("Address"))
+            released.append(name)
+        except dbus.exceptions.DBusException as e:
+            logger.warning("Could not disconnect %s: %s", name, e)
+    return released
+
+
 def scan_bluetooth(seconds=SCAN_S, adapter=None):
     import dbus
     from adapters import btadapters
     adapter = adapter or btadapters.ftms_adapter()
     bus = dbus.SystemBus()
+    if release_rowers(bus):
+        time.sleep(1)  # give the pulley a moment to advertise again
     path = "/org/bluez/" + adapter
     ad = dbus.Interface(bus.get_object("org.bluez", path), "org.bluez.Adapter1")
     manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
@@ -106,7 +135,7 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
         if kind and address not in local:
             found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"])})
     logger.info("Scan: %d devices heard (%d more known but silent), %d rowers", heard, cached, len(found))
-    return sorted(found, key=lambda d: -d["rssi"])
+    return sorted(found, key=lambda d: -d["rssi"])  # (a released rower is heard again by now)
 
 
 # --- ANT+ -----------------------------------------------------------------------------------

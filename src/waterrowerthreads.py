@@ -172,6 +172,14 @@ if __name__ == '__main__':
     # and ANT+ threads still inside C code, which can hang until supervisord kills the program
     # after 10 s; switching between set-ups then took that long. The threads hold nothing that
     # needs saving, and the live file is already removed.
+    # Let go of the SmartRow / FTMS rower: BlueZ keeps the connection after we exit, and a
+    # connected pulley doesn't advertise (Scan didn't find it, the SmartRow app couldn't connect).
+    if getattr(globals().get("args"), "interface", None) in ("sr", "ftms"):
+        try:
+            from adapters import scan
+            scan.release_rowers()
+        except Exception as e:
+            logger.warning("Could not release the rower: %s", e)
     logger.info("Exiting (code %d)", code)
     logging.shutdown()
     os._exit(code)
