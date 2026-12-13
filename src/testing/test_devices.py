@@ -249,3 +249,15 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_s4_can_be_saved():
+    from adapters import devices
+    d = devices.make_device("s4", "A1B2C3", name="S4 Monitor")
+    assert (d["id"], d["kind"], d["nick"]) == ("s4-a1b2c3", "s4", "S4 Monitor")
+    assert devices.make_device("s4")["id"] == "s4-usb"
+    try:
+        devices.make_device("s4", "../etc")
+        assert False, "path-like id accepted"
+    except ValueError:
+        pass
