@@ -33,6 +33,9 @@
 > **Status: working again (revised December 2026).** Updated for Raspberry Pi OS based on Debian 13 "trixie"
 > (Python 3.13) and tested on a Raspberry Pi 3 and a Pi Zero WH with the OLED screen HAT. New: FTMS input (including the SmartRow app's
 > rebroadcast), a redesigned OLED screen with live workout data, and a fixed installer.
+>
+> 🙋 **Help wanted:** it is fully working on the [reference setup](#tested-setups), but needs testing on more
+> Pis, rowers, apps and watches. [Share your test result](#help-wanted-test-your-setup).
 
 **At a glance**
 
@@ -358,6 +361,30 @@ Other settings:
 - **More log output:** in `src/logging.conf`, set `level=DEBUG` under `[handler_consoleHandler]`.
 
 ## Supported apps and watches
+
+### Tested setups
+
+| Setup | Status |
+|---|---|
+| **Raspberry Pi Zero WH** + 4-port USB hub HAT + ANT+ USB stick + USB Bluetooth dongle + OLED screen HAT (SH1106), Raspberry Pi OS Lite 32-bit (trixie) | :heavy_check_mark: **fully working** (December 2026): install, web page, OLED screen, S4 over USB, SmartRow, the SmartRow app's FTMS rebroadcast, ANT+ to a Garmin Forerunner 970 |
+| Raspberry Pi 3 Model B + ANT+ USB stick + USB Bluetooth dongle, Raspberry Pi OS Lite 64-bit (trixie) | :heavy_check_mark: install and S4 tested (December 2026) |
+
+### Help wanted: test your setup
+
+PiRowFlo has only been tested on the setups above. To know what works elsewhere, we need your help: other
+Raspberry Pi models (Pi 4, Pi 5, Zero 2 W), other FTMS rowers, apps and watches, and other USB sticks.
+
+If you try it, please [open a test report](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md)
+(it works as well as when it fails) with:
+
+- Pi model, Raspberry Pi OS version (32 or 64-bit), USB hub, ANT+ stick and Bluetooth dongle
+- input (S4, SmartRow, FTMS rower and its brand, SmartRow app rebroadcast) and outputs (BLE, ANT+)
+- apps and watches you used, and what worked or did not
+- for problems: the log from the web page (the **Copy** button on the Log card)
+
+Working setups will be added to the tables here.
+
+### Apps and watches
 
 The app tables were last tested in February 2021.
 
