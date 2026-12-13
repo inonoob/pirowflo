@@ -116,9 +116,20 @@ def waiting(d, fonts, route, ip, text):
     ip_line(d, fonts, 52, ip, x1=W)
 
 
+def smartrow_text(v):
+    parts = ["/500m "]
+    if v.get("stroke_length_cm"):
+        parts.append("%.2fm" % (v["stroke_length_cm"] / 100))
+    if v.get("work_j"):
+        parts.append("%dJ" % round(v["work_j"]))
+    if v.get("force_n"):
+        parts.append("%dN" % round(v["force_n"]))
+    return " ".join(parts)
+
+
 def live(d, fonts, route, v, paused, note=None):
-    """Live workout: pace big (with drive time and ratio from an S4), then strokes/min, metres
-    and watts."""
+    """Live workout: pace big (with drive time and ratio from an S4, or stroke length, work and
+    peak force from a SmartRow), then strokes/min, metres and watts."""
     d.text((1, 0), route, font=fonts.px(8), fill=1)
     rtext(d, 127, 0, mmss(v.get("elapsed_s")), fonts.px(8))
     d.line((0, 9, 127, 9), fill=1)
@@ -130,6 +141,9 @@ def live(d, fonts, route, v, paused, note=None):
     elif v.get("ratio"):
         # S4 only: drive time and recovery:drive ratio next to the pace unit
         ctext(d, 31, "/500m  %.1fs 1:%.1f" % (v.get("drive_s") or 0, v["ratio"]), fonts.px(8))
+    elif v.get("work_j") or v.get("stroke_length_cm"):
+        # SmartRow only: stroke length, work and peak force of the last stroke
+        ctext(d, 31, smartrow_text(v), fonts.px(8))
     else:
         ctext(d, 31, "/500m", fonts.px(8))
     d.line((0, 40, 127, 40), fill=1)
