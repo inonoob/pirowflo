@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-working-brightgreen" alt="status: working">
+  <img src="https://img.shields.io/badge/status-back%20and%20fully%20working-brightgreen" alt="status: back and fully working">
   <img src="https://img.shields.io/badge/Raspberry%20Pi%20OS-trixie-c51a4a?logo=raspberrypi" alt="Raspberry Pi OS trixie">
   <img src="https://img.shields.io/badge/python-3.13-3776ab?logo=python&logoColor=white" alt="Python 3.13">
   <img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License GPLv3">
@@ -23,16 +23,29 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="#ways-to-connect-your-rower">Ways to connect</a> ·
+  <a href="#overview">How it works</a> ·
   <a href="#installation">Install</a> ·
   <a href="#using-pirowflo">Use</a> ·
   <a href="#configuration">Configure</a> ·
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-> **Status: working again (revised December 2026).** Updated for Raspberry Pi OS based on Debian 13 "trixie"
-> (Python 3.13) and tested on a Raspberry Pi 3 and a Pi Zero WH with the OLED screen HAT. New: FTMS input (including the SmartRow app's
-> rebroadcast), a redesigned OLED screen with live workout data, and a fixed installer.
+> 🎉 **PiRowFlo is back, fully working, and with a whole bunch of new features!** (December 2026)
+>
+> Updated to the latest Raspberry Pi OS, based on Debian 13 "trixie" (Python 3.13), and tested on a Pi Zero WH
+> with the OLED screen and on a Pi 3. New features such as:
+>
+> - 🌐 a **web page** to control everything from your phone, tablet or PC
+> - 🚣 **FTMS input**: any Bluetooth FTMS rower, and the **SmartRow app's rebroadcast**, so you can use the
+>   SmartRow app and your Garmin watch at the same time
+> - 🖥️ a redesigned **OLED screen** with live workout data and connection status
+> - 🛠️ an easier **installer** and many fixes for the S4, SmartRow, BLE and ANT+
+>
+> Big thanks to **[Davidver1](https://github.com/Davidver1)**, whose pull requests made this comeback possible,
+> above all the FTMS input. See [Contributors](#contributors).
+>
+> 🙋 **Help wanted:** it is fully working on the [reference setup](#tested-raspberry-pi-setups), but needs testing on more
+> Pis, rowers, apps and watches. [Share your test result](#help-wanted-test-your-setup).
 
 **At a glance**
 
@@ -57,7 +70,7 @@ Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
 3. **Start it.** Open `http://<hostname>.local` in your browser, pick your rower and outputs, and press
    Start rowing, for example S4 with BLE and ANT+, or FTMS with ANT+ (see
-   [Ways to connect your rower](#ways-to-connect-your-rower)). From now on the web page or the OLED screen is
+   [Overview](#overview)). From now on the web page or the OLED screen is
    all you need (see [Using PiRowFlo](#using-pirowflo)).
 4. **Connect your watch or app.** On a Garmin watch, start an indoor rowing activity and pair the fitness
    equipment over ANT+. In an app, pick PiRowFlo as the Bluetooth rower. Start rowing.
@@ -67,14 +80,13 @@ Something not working? See [Troubleshooting](#troubleshooting).
 ## Contents
 
 - [Quick start](#quick-start)
-- [Overview](#overview)
-- [Ways to connect your rower](#ways-to-connect-your-rower)
+- [Overview: how it works](#overview)
+- [Using PiRowFlo: web page and screen](#using-pirowflo)
 - [In action](#in-action)
+- [Tested devices](#tested-devices)
 - [Hardware](#hardware)
 - [Installation](#installation)
-- [Using PiRowFlo](#using-pirowflo)
 - [Configuration](#configuration)
-- [Supported apps and watches](#supported-apps-and-watches)
 - [Updating](#updating)
 - [Troubleshooting](#troubleshooting)
 - [For developers and debugging](#for-developers-and-debugging)
@@ -87,161 +99,46 @@ and sends it out again over **Bluetooth Low Energy (BLE)** and **ANT+**. Apps su
 WaterRower Connect, Coxswain or Holofit see the Pi as a rower, and a Garmin watch sees it as ANT+ fitness
 equipment, so you can record the workout natively on the watch.
 
-**Inputs** (choose one):
-
-| Input | Option | Connection |
-|---|---|---|
-| WaterRower S4 monitor | `-i s4` | USB cable from the S4 to the Pi |
-| SmartRow pulley | `-i sr` | Bluetooth, straight from the SmartRow sensor |
-| FTMS rower | `-i ftms` | Bluetooth, from any device that advertises the Fitness Machine Service (FTMS), from any brand: a WaterRower ComModule, other FTMS rowers, or the SmartRow app's rebroadcast |
-
-**Outputs** (one or both):
-
-| Output | Option | Used by |
-|---|---|---|
-| BLE | `-b` | Phone and tablet apps |
-| ANT+ (FE-C) | `-a` | Garmin and other ANT+ watches (needs an ANT+ USB stick) |
-
-You start and stop PiRowFlo from the **web page** (PC, tablet or phone) or the optional **OLED screen** with
-buttons. The `-i`, `-b` and `-a` options are only needed when you run it by hand (see
-[For developers and debugging](#for-developers-and-debugging)).
-
 ```mermaid
 flowchart LR
     S4["WaterRower S4 monitor"] -- USB --> Pi
     SR["SmartRow pulley"] -- BLE --> Pi
-    FTMS["FTMS rower or<br/>SmartRow app rebroadcast"] -- BLE --> Pi
+    FTMS["Any FTMS rower"] -- BLE --> Pi
+    SRA["SmartRow pulley"] -- SmartRow --> APP["SmartRow app<br/>FTMS rebroadcast"] -- BLE --> Pi
     Pi["Raspberry Pi<br/>running PiRowFlo"] -- BLE --> Apps["Apps<br/>Kinomap, CityRow Go,<br/>Coxswain, Holofit, ..."]
     Pi -- ANT+ --> Watch["Garmin watch"]
 ```
 
-## Ways to connect your rower
+**Inputs** (choose one):
 
-Pick the setup that fits your rower. Each one ends the same way: PiRowFlo sends the data over ANT+ and/or BLE
-to your watch and apps.
+| Rower | Connection | Good to know |
+|---|---|---|
+| WaterRower S4 monitor | USB cable from the S4 to the Pi | The simplest setup. The S4 beeps once when PiRowFlo starts. |
+| SmartRow | Bluetooth, straight from the SmartRow sensor | No phone needed, but the SmartRow app cannot be connected at the same time. Needs a USB Bluetooth dongle. After 10 minutes without rowing PiRowFlo lets go so the sensor can switch off; a pull on the handle wakes it. |
+| FTMS rower | Bluetooth | Any rower that speaks the Fitness Machine Service (FTMS), whatever the brand, for example a WaterRower with the ComModule. Found by its FTMS service, not by name; PiRowFlo only reads from it. Also used for the SmartRow app's rebroadcast (below). |
 
-### 1. WaterRower S4 monitor over USB
+**Outputs** (one or both):
 
-```
-S4 monitor  ==(USB cable)==>  PiRowFlo (-i s4)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
+| Output | Used by |
+|---|---|
+| Bluetooth (BLE) | Phone and tablet apps |
+| ANT+ (FE-C) | Garmin and other ANT+ watches (needs an ANT+ USB stick) |
 
-The simplest setup: plug the S4 into the Pi with a USB cable. When PiRowFlo starts, the S4 beeps once.
+You pick the input and outputs on the [web page or the OLED screen](#using-pirowflo).
 
-### 2. SmartRow sensor directly over Bluetooth
+### SmartRow app and Garmin watch at the same time
 
-```
-SmartRow sensor  ==(SmartRow protocol)==>  PiRowFlo (-i sr)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
-
-PiRowFlo connects to the SmartRow sensor itself, so no phone is needed. The SmartRow app cannot be connected at
-the same time. Needs a USB Bluetooth dongle (see [Hardware](#hardware)). After 10 minutes without rowing,
-PiRowFlo lets go of the sensor so it can switch off; a pull on the handle wakes it again.
-
-### 3. FTMS rower over Bluetooth
-
-```
-FTMS rower  ==(FTMS)==>  PiRowFlo (-i ftms)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
-
-Works with any rower that speaks the Bluetooth Fitness Machine Service (FTMS), whatever the brand, not only
-WaterRower (for example a WaterRower with the Bluetooth ComModule). If your rower or its monitor says it supports
-FTMS, PiRowFlo can use it. It finds the rower by its FTMS service, not by name, and only reads from it.
-
-### 4. SmartRow app with FTMS rebroadcast
-
-```
-SmartRow sensor  ==(SmartRow protocol)==>  Phone/tablet with the SmartRow app
-                                                   |
-                                                   | rebroadcasts the data as FTMS (BLE)
-                                                   v
-                                        PiRowFlo (-i ftms)  ==(ANT+ / BLE)==>  Garmin watch / apps
-```
-
-Use this to keep the SmartRow app *and* record the workout on a Garmin watch or in another app:
+To keep the SmartRow app *and* record the workout on a Garmin watch or in another app, use the app's FTMS
+rebroadcast (the bottom path in the diagram):
 
 1. Connect the SmartRow sensor to the SmartRow app as usual and turn on its FTMS rebroadcast.
-2. On the PiRowFlo web page (or the OLED screen), pick **FTMS rower** and **ANT+** (and Bluetooth if you
-   also want an app), then press **Start rowing**.
+2. On the PiRowFlo web page (or the OLED screen), pick **FTMS rower** and **ANT+** (and Bluetooth if you also
+   want an app), then press **Start rowing**.
 3. On the watch, start an indoor rowing activity and pair the ANT+ fitness equipment (the Pi).
-4. Start rowing. The Connections card shows the SmartRow app as connected, and the log shows
-   `Using Rower Data 2 of 2 (it sends data)` once PiRowFlo has found the data.
+4. Start rowing. The Connections card shows the SmartRow app as connected.
 
-The SmartRow app offers two FTMS services: one only sends zeros, the other sends the real data. PiRowFlo uses
-the one that sends data (force one with `PIROWFLO_FTMS_SERVICE=1` or `2`). If several FTMS devices are around,
-set `PIROWFLO_FTMS_DEVICE` to the MAC address or name of the phone or tablet.
-
-## In action
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155432.jpg" height="170"><br><sub>Pi on the S4 monitor</sub></td>
-    <td align="center"><img src="docs/Hardware/Selection_015.png" height="170"><br><sub>App and S4 in sync</sub></td>
-    <td align="center"><img src="docs/Hardware/SmartRow.png" height="170"><br><sub>SmartRow</sub></td>
-    <td align="center"><img src="docs/Screen/screen-live.png" width="220"><br><sub>OLED screen while rowing</sub></td>
-  </tr>
-</table>
-
-<details>
-<summary>Original project overview</summary>
-
-<img src="docs/Project-overview.png" width="600">
-
-</details>
-
-## Hardware
-
-| Part | Needed for | Notes |
-|---|---|---|
-| Raspberry Pi (Zero W, 3 or 4) | always | Pi 1 and 2 work too, but have no built-in Bluetooth |
-| Micro SD card + 5 V / 2 A power supply | always | |
-| USB cable S4 to Pi | S4 input | the Zero W needs a micro USB adapter |
-| USB Bluetooth dongle (not 5.0, e.g. LogiLink BT0015) | SmartRow or FTMS input | the built-in radio serves the apps, the dongle talks to the rower. A Pi without built-in Bluetooth needs two dongles of **different** brands |
-| ANT+ USB stick (avoid CYCPLUS) | ANT+ output | |
-| USB hub | Zero W with more than one USB device | a USB hub HAT keeps it compact |
-| OLED screen HAT (SH1106, 3 keys and a joystick) | optional | see [docs/Hardware](docs/Hardware) |
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155452.jpg" height="170"><br><sub>ANT+ stick and dongle</sub></td>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155756.jpg" height="170"><br><sub>Pi 3 kit</sub></td>
-    <td align="center"><img src="docs/Hardware/IMG_20210104_155825.jpg" height="170"><br><sub>Pi Zero W kit</sub></td>
-  </tr>
-</table>
-
-A Raspberry Pi kit with case, SD card and power supply covers most of the list.
-
-## Installation
-
-Tested on Raspberry Pi OS Lite (Debian 13 "trixie", Python 3.13), 32-bit on a Pi Zero WH with the OLED screen
-(December 2026: S4 over USB, SmartRow, the SmartRow app's FTMS rebroadcast, ANT+ to a Garmin watch, web page)
-and 64-bit on a Pi 3.
-
-1. Write Raspberry Pi OS Lite with Raspberry Pi Imager 2.0 or newer. Set the hostname, user, Wi-Fi and SSH in
-   its settings (older Imager versions do not apply these settings to trixie images). The first boot of a Zero W
-   takes 5 to 10 minutes.
-2. Plug in the ANT+ stick and the Bluetooth dongle, then on the Pi:
-
-       sudo apt-get update
-       sudo apt-get install -y git
-       git clone https://github.com/inonoob/pirowflo.git
-       cd pirowflo
-       sudo ./install.sh
-
-   With the OLED screen HAT, use `sudo ./install.sh --screen` instead. Without that option the screen service
-   is not installed, because it watches the GPIO pins of the buttons and one of them (GPIO 16) reboots the Pi.
-   Later runs keep the screen as it is; `--no-screen` turns it off again.
-
-3. The script installs the packages, creates the Python venv, adds your user to the `bluetooth` and `dialout`
-   groups, sets up the ANT+ udev rule, the services and the web interface, then reboots. Start it with `sudo`
-   from your normal user (not logged in as root): the venv, the files and the services stay owned by and run
-   as your user, and a reinstall keeps your screen `settings.ini` and `logging.conf`. It takes about 10 minutes on a Pi 3 (longer on a Zero W or a slow SD card).
-   If you plugged in the ANT+ stick later, just run `install.sh` again.
-
-Over SSH, run it so a dropped connection does not stop it, and follow the log:
-
-    nohup sudo ./install.sh > ~/pirowflo-install.log 2>&1 &
-    tail -f ~/pirowflo-install.log
+The SmartRow app offers two FTMS services; PiRowFlo uses the one that sends data. If several FTMS devices are
+around, see `PIROWFLO_FTMS_DEVICE` and `PIROWFLO_FTMS_SERVICE` under [Configuration](#configuration).
 
 ## Using PiRowFlo
 
@@ -326,6 +223,145 @@ With the OLED screen HAT (installed with `--screen`) you can do the same on the 
 
 </details>
 
+## In action
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155432.jpg" height="170"><br><sub>Pi on the S4 monitor</sub></td>
+    <td align="center"><img src="docs/Hardware/Selection_015.png" height="170"><br><sub>App and S4 in sync</sub></td>
+    <td align="center"><img src="docs/Hardware/SmartRow.png" height="170"><br><sub>SmartRow</sub></td>
+    <td align="center"><img src="docs/Screen/screen-live.png" width="220"><br><sub>OLED screen while rowing</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>Original project overview</summary>
+
+<img src="docs/Project-overview.png" width="600">
+
+</details>
+
+## Tested devices
+
+What has been tested so far. Everything not listed may work too, it just has not been tested yet: please help
+[grow this list](#help-wanted-test-your-setup).
+
+### Tested rowers and setups
+
+| Rower | Setup | Status |
+|---|---|---|
+| WaterRower S4 monitor | USB cable to the Pi | :heavy_check_mark: working (December 2026) |
+| SmartRow | directly over Bluetooth | :heavy_check_mark: working (December 2026) |
+| SmartRow | SmartRow app with FTMS rebroadcast | :heavy_check_mark: working (December 2026) |
+| WaterRower with Bluetooth ComModule | FTMS | not confirmed yet |
+| Concept2 RowErg (PM5 monitor) | FTMS over Bluetooth | not tested yet, reports welcome |
+| Other FTMS rowers | FTMS | not tested yet, reports welcome |
+
+### Tested Raspberry Pi setups
+
+| Pi setup | Status |
+|---|---|
+| **Raspberry Pi Zero WH** + 4-port USB hub HAT + ANT+ USB stick + USB Bluetooth dongle + OLED screen HAT (SH1106), Raspberry Pi OS Lite 32-bit (trixie) | :heavy_check_mark: **fully working** (December 2026): install, web page, OLED screen, all inputs above, ANT+ to a Garmin watch |
+| Raspberry Pi 3 Model B + ANT+ USB stick + USB Bluetooth dongle, Raspberry Pi OS Lite 64-bit (trixie) | :heavy_check_mark: install tested (December 2026) |
+| Raspberry Pi 4, Pi 5, Zero 2 W | not tested yet, reports welcome |
+
+### Tested outputs: watches and apps
+
+**Watches (ANT+)**
+
+| Watch | Native rowing app | ErgIQ |
+|:------:|:------:|:------:|
+| Garmin Fenix 6 | :heavy_check_mark: | not yet |
+| Garmin Fenix 7 | :heavy_check_mark: | not tested |
+| Garmin Fenix 8 | :heavy_check_mark: | not tested |
+| Garmin Forerunner 970 | :heavy_check_mark: (tested December 2026) | not tested |
+
+**Apps (Bluetooth)**, last tested in February 2021
+
+With the S4 monitor:
+
+|        | Kinomap | CityRow Go | WaterRower Connect | Coxswain 7.9+ | Holofit |
+|:------:|:------:|:------:|:------:|:------:|:------:|
+| Android | test pending | :heavy_check_mark: | app needs an update | :heavy_check_mark: | :heavy_check_mark: |
+| iOS | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | - | :heavy_check_mark: |
+
+With SmartRow:
+
+|        | Kinomap | CityRow Go | WaterRower Connect | Coxswain 7.9+ | Holofit |
+|:------:|:------:|:------:|:------:|:------:|:------:|
+| Android | test pending | test pending | app needs an update | :heavy_check_mark: | :heavy_check_mark: |
+| iOS | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | - | :heavy_check_mark: |
+
+### Help wanted: test your setup
+
+This list is small, and you can make it better! Whatever you have, another Raspberry Pi model, another FTMS
+rower, another app or watch, or another ANT+ stick or Bluetooth dongle, your test helps other rowers know
+what works.
+
+If you try it, please [open a test report](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md)
+(whether it works or not) with:
+
+- Pi model, Raspberry Pi OS version (32 or 64-bit), USB hub, ANT+ stick and Bluetooth dongle
+- input (S4, SmartRow, FTMS rower and its brand, SmartRow app rebroadcast) and outputs (BLE, ANT+)
+- apps and watches you used, and what worked or did not
+- for problems: the log from the web page (the **Copy** button on the Log card)
+
+Every working setup you report will be added to the tables above. Thank you! 🙏
+
+## Hardware
+
+| Part | Needed for | Notes |
+|---|---|---|
+| Raspberry Pi (Zero W, 3 or 4) | always | Pi 1 and 2 work too, but have no built-in Bluetooth |
+| Micro SD card + 5 V / 2 A power supply | always | |
+| USB cable S4 to Pi | S4 input | the Zero W needs a micro USB adapter |
+| USB Bluetooth dongle (not 5.0, e.g. LogiLink BT0015) | SmartRow or FTMS input | the built-in radio serves the apps, the dongle talks to the rower. A Pi without built-in Bluetooth needs two dongles of **different** brands |
+| ANT+ USB stick (avoid CYCPLUS) | ANT+ output | |
+| USB hub | Zero W with more than one USB device | a USB hub HAT keeps it compact |
+| OLED screen HAT (SH1106, 3 keys and a joystick) | optional | see [docs/Hardware](docs/Hardware) |
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155452.jpg" height="170"><br><sub>ANT+ stick and dongle</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155756.jpg" height="170"><br><sub>Pi 3 kit</sub></td>
+    <td align="center"><img src="docs/Hardware/IMG_20210104_155825.jpg" height="170"><br><sub>Pi Zero W kit</sub></td>
+  </tr>
+</table>
+
+A Raspberry Pi kit with case, SD card and power supply covers most of the list.
+
+## Installation
+
+Tested on Raspberry Pi OS Lite (Debian 13 "trixie", Python 3.13), 32-bit on a Pi Zero WH with the OLED screen
+(December 2026: S4 over USB, SmartRow, the SmartRow app's FTMS rebroadcast, ANT+ to a Garmin watch, web page)
+and 64-bit on a Pi 3.
+
+1. Write Raspberry Pi OS Lite with Raspberry Pi Imager 2.0 or newer. Set the hostname, user, Wi-Fi and SSH in
+   its settings (older Imager versions do not apply these settings to trixie images). The first boot of a Zero W
+   takes 5 to 10 minutes.
+2. Plug in the ANT+ stick and the Bluetooth dongle, then on the Pi:
+
+       sudo apt-get update
+       sudo apt-get install -y git
+       git clone https://github.com/inonoob/pirowflo.git
+       cd pirowflo
+       sudo ./install.sh
+
+   With the OLED screen HAT, use `sudo ./install.sh --screen` instead. Without that option the screen service
+   is not installed, because it watches the GPIO pins of the buttons and one of them (GPIO 16) reboots the Pi.
+   Later runs keep the screen as it is; `--no-screen` turns it off again.
+
+3. The script installs the packages, creates the Python venv, adds your user to the `bluetooth` and `dialout`
+   groups, sets up the ANT+ udev rule, the services and the web interface, then reboots. Start it with `sudo`
+   from your normal user (not logged in as root): the venv, the files and the services stay owned by and run
+   as your user, and a reinstall keeps your screen `settings.ini` and `logging.conf`. It takes about 10 minutes on a Pi 3 (longer on a Zero W or a slow SD card).
+   If you plugged in the ANT+ stick later, just run `install.sh` again.
+
+Over SSH, run it so a dropped connection does not stop it, and follow the log:
+
+    nohup sudo ./install.sh > ~/pirowflo-install.log 2>&1 &
+    tail -f ~/pirowflo-install.log
+
 ## Configuration
 
 Settings are environment variables. Add them to the `[supervisord]` section of `services/supervisord.conf`,
@@ -356,33 +392,6 @@ Other settings:
   radio, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (e.g.
   `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.
 - **More log output:** in `src/logging.conf`, set `level=DEBUG` under `[handler_consoleHandler]`.
-
-## Supported apps and watches
-
-The app tables were last tested in February 2021.
-
-**Apps with the S4 monitor**
-
-|        | Kinomap | CityRow Go | WaterRower Connect | Coxswain 7.9+ | Holofit |
-|:------:|:------:|:------:|:------:|:------:|:------:|
-| Android | test pending | :heavy_check_mark: | app needs an update | :heavy_check_mark: | :heavy_check_mark: |
-| iOS | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | - | :heavy_check_mark: |
-
-**Apps with SmartRow**
-
-|        | Kinomap | CityRow Go | WaterRower Connect | Coxswain 7.9+ | Holofit |
-|:------:|:------:|:------:|:------:|:------:|:------:|
-| Android | test pending | test pending | app needs an update | :heavy_check_mark: | :heavy_check_mark: |
-| iOS | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | - | :heavy_check_mark: |
-
-**Watches**
-
-| Watch | Native rowing app | ErgIQ |
-|:------:|:------:|:------:|
-| Garmin Fenix 6 | :heavy_check_mark: | not yet |
-| Garmin Fenix 7 | :heavy_check_mark: | not tested |
-| Garmin Fenix 8 | :heavy_check_mark: | not tested |
-| Garmin Forerunner 970 | :heavy_check_mark: (tested December 2026) | not tested |
 
 ## Updating
 
@@ -460,6 +469,24 @@ in `src/logging.conf`.
 More notes on the code are in [docs/Develop.MD](docs/Develop.MD).
 
 ## Credits
+
+### Contributors
+
+A big thank you to **[Davidver1](https://github.com/Davidver1)**, whose pull requests brought PiRowFlo back to
+life on current Raspberry Pi OS:
+
+- 🚀 **FTMS rower as input** ([#93](https://github.com/inonoob/pirowflo/pull/93)): a game changer. It lets
+  PiRowFlo read any Bluetooth FTMS rower, and it is what makes the
+  [SmartRow app's FTMS rebroadcast](#smartrow-app-and-garmin-watch-at-the-same-time) possible: SmartRow app and Garmin
+  watch at the same time.
+- Installation and startup on Debian 13 "trixie" ([#88](https://github.com/inonoob/pirowflo/pull/88))
+- S4 fixes: elapsed time, heart rate, standstill and power ([#89](https://github.com/inonoob/pirowflo/pull/89))
+- BLE/FTMS output that works with strict FTMS apps ([#90](https://github.com/inonoob/pirowflo/pull/90))
+- SmartRow fixes ([#91](https://github.com/inonoob/pirowflo/pull/91)), ANT+ fixes such as the stroke count
+  rollover and a device number per Pi ([#92](https://github.com/inonoob/pirowflo/pull/92)), and review fixes
+  ([#94](https://github.com/inonoob/pirowflo/pull/94))
+
+### Based on
 
 Parts of the code are based on these projects, rewritten for PiRowFlo:
 
