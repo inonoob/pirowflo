@@ -35,6 +35,7 @@ from adapters.smartrow import smartrowtobleant
 from adapters.ftms import ftmstobleant
 from adapters.livestatus import LatestDeque, LiveStatus
 import pathlib
+import os
 import signal
 import sys
 
@@ -163,7 +164,15 @@ if __name__ == '__main__':
         parser.add_argument("-a", "--antfe", action='store_true', default=False,help="Broadcast Waterrower data over Ant+")
         args = parser.parse_args()
         logger.info(args)
-        sys.exit(main(args))
+        code = main(args)
     except KeyboardInterrupt:
         print("code has been shutdown")
+        code = 0
+    # Leave at once: a normal exit waits for Python to shut down with the Bluetooth (GLib/D-Bus)
+    # and ANT+ threads still inside C code, which can hang until supervisord kills the program
+    # after 10 s; switching between set-ups then took that long. The threads hold nothing that
+    # needs saving, and the live file is already removed.
+    logger.info("Exiting (code %d)", code)
+    logging.shutdown()
+    os._exit(code)
 

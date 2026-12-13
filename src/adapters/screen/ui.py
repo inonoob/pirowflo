@@ -201,8 +201,8 @@ class App:
             return
         commands = []
         if self.status.program:  # another set-up runs: stop it first
-            commands.append(["supervisorctl", "stop", self.status.program])
-        commands.append(["supervisorctl", "start", program])
+            commands.append(("stop", self.status.program))
+        commands.append(("start", program))
         self.workout.reset()
         self.page = "home"
         self.actions.submit("Starting", *commands)
@@ -213,7 +213,7 @@ class App:
             self.say("Not running")
             return
         self.page = "home"
-        self.actions.submit("Stopping", ["supervisorctl", "stop", self.status.program])
+        self.actions.submit("Stopping", ("stop", self.status.program))
 
     # ---- output --------------------------------------------------------------------------
     def contrast(self):
