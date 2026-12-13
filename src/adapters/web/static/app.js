@@ -133,6 +133,12 @@
     setText("m-ratio", live && live.ratio > 0 ? "Drive " + live.drive_s.toFixed(1) + " s · 1 : " + live.ratio.toFixed(1) : "");
     setText("m-watts", live ? String(Math.round(live.watts)) : dash);
     setText("m-dist", live ? thousands(live.distance_m) : dash);
+    // SmartRow only: work per stroke under the power, stroke length under the distance
+    var work = [];
+    if (live && live.work_j > 0) work.push("Work " + Math.round(live.work_j) + " J");
+    if (live && live.force_n > 0) work.push("Peak " + Math.round(live.force_n) + " N");
+    setText("m-work", work.join(" · "));
+    setText("m-stroke", live && live.stroke_length_cm > 0 ? "Stroke length " + (live.stroke_length_cm / 100).toFixed(2) + " m" : "");
     setText("m-time", live ? clock(live.elapsed_s) : dash);
     setText("m-hr", live && live.heart_rate > 0 ? String(live.heart_rate) : dash);
     setText("live-note", live ? "updates every second" : (running ? "waiting for the rower…" : "start a session to see live data"));
