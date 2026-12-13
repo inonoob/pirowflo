@@ -367,7 +367,7 @@ Other settings:
 | Setup | Status |
 |---|---|
 | **Raspberry Pi Zero WH** + 4-port USB hub HAT + ANT+ USB stick + USB Bluetooth dongle + OLED screen HAT (SH1106), Raspberry Pi OS Lite 32-bit (trixie) | :heavy_check_mark: **fully working** (December 2026): install, web page, OLED screen, S4 over USB, SmartRow, the SmartRow app's FTMS rebroadcast, ANT+ to a Garmin Forerunner 970 |
-| Raspberry Pi 3 Model B + ANT+ USB stick + USB Bluetooth dongle, Raspberry Pi OS Lite 64-bit (trixie) | :heavy_check_mark: install and S4 tested (December 2026) |
+| Raspberry Pi 3 Model B + ANT+ USB stick + USB Bluetooth dongle, Raspberry Pi OS Lite 64-bit (trixie) | :heavy_check_mark: install tested (December 2026) |
 
 ### Help wanted: test your setup
 

@@ -21,7 +21,7 @@ assignees: ''
 
 **Software**
 - Raspberry Pi OS version (e.g. Lite 32-bit trixie):
-- PiRowFlo version (shown at the bottom of the System card on the web page):
+- PiRowFlo version (shown on the System card of the web page):
 
 **Setup**
 - Input: S4 over USB / SmartRow / FTMS rower (brand and model: ...) / SmartRow app rebroadcast
