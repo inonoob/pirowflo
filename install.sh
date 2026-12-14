@@ -192,7 +192,7 @@ sed -i 's@#SUPERVISORD_PATH#@'"$supervisord_path"'@g' services/supervisord.servi
 sed -i 's@#SUPERVISORCTL_PATH#@'"$supervisorctl_path"'@g' services/supervisord.service.tmp
 sudo mv services/supervisord.service.tmp /etc/systemd/system/supervisord.service
 sudo chown root:root /etc/systemd/system/supervisord.service
-sudo chmod 655 /etc/systemd/system/supervisord.service
+sudo chmod 644 /etc/systemd/system/supervisord.service
 sudo systemctl enable supervisord
 sudo rm -f /tmp/pirowflo*
 sudo rm -f /tmp/supervisord.log
@@ -212,7 +212,7 @@ cp services/update-bt-cfg.service services/update-bt-cfg.service.tmp
 sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' services/update-bt-cfg.service.tmp
 sudo mv services/update-bt-cfg.service.tmp /etc/systemd/system/update-bt-cfg.service
 sudo chown root:root /etc/systemd/system/update-bt-cfg.service
-sudo chmod 655 /etc/systemd/system/update-bt-cfg.service
+sudo chmod 644 /etc/systemd/system/update-bt-cfg.service
 sudo systemctl enable update-bt-cfg
 
 
@@ -251,7 +251,7 @@ sed -i 's@#REPO_DIR#@'"$repo_dir"'@g' services/screen.service.tmp
 sed -i 's@#USER#@'"$CURRENT_USER"'@g' services/screen.service.tmp
 sudo mv services/screen.service.tmp /etc/systemd/system/screen.service
 sudo chown root:root /etc/systemd/system/screen.service
-sudo chmod 655 /etc/systemd/system/screen.service
+sudo chmod 644 /etc/systemd/system/screen.service
 sudo systemctl enable screen
 else
     echo "No screen HAT: screen service not enabled (install.sh --screen enables it)"
