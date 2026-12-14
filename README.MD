@@ -102,9 +102,10 @@ equipment, so you can record the workout natively on the watch.
 ```mermaid
 flowchart LR
     S4["WaterRower S4 monitor"] -- USB --> Pi
+    CM["WaterRower ComModule"] -- "BLE (FTMS)" --> Pi
     SR["SmartRow pulley"] -- BLE --> Pi
-    FTMS["Any FTMS rower"] -- BLE --> Pi
-    SRA["SmartRow pulley"] -- SmartRow --> APP["SmartRow app<br/>FTMS rebroadcast"] -- BLE --> Pi
+    FTMS["Any other FTMS rower"] -- "BLE (FTMS)" --> Pi
+    SRA["SmartRow pulley"] -- SmartRow --> APP["SmartRow app<br/>FTMS rebroadcast"] -- "BLE (FTMS)" --> Pi
     Pi["Raspberry Pi<br/>running PiRowFlo"] -- BLE --> Apps["Apps<br/>Kinomap, CityRow Go,<br/>Coxswain, Holofit, ..."]
     Pi -- ANT+ --> Watch["Garmin watch"]
 ```
@@ -114,8 +115,9 @@ flowchart LR
 | Rower | Connection | Good to know |
 |---|---|---|
 | WaterRower S4 monitor | USB cable from the S4 to the Pi | The simplest setup. The S4 beeps once when PiRowFlo starts. |
+| WaterRower ComModule | Bluetooth (FTMS) | WaterRower's own Bluetooth module for the S4 monitor, so no USB cable is needed. It speaks FTMS, so pick **FTMS rower** on the web page or screen. |
 | SmartRow | Bluetooth, straight from the SmartRow sensor | No phone needed, but the SmartRow app cannot be connected at the same time. Needs a USB Bluetooth dongle. After 10 minutes without rowing PiRowFlo lets go so the sensor can switch off; a pull on the handle wakes it. |
-| FTMS rower | Bluetooth | Any rower that speaks the Fitness Machine Service (FTMS), whatever the brand, for example a WaterRower with the ComModule. Found by its FTMS service, not by name; PiRowFlo only reads from it. Also used for the SmartRow app's rebroadcast (below). |
+| FTMS rower | Bluetooth | Any rower that speaks the Fitness Machine Service (FTMS), whatever the brand. Found by its FTMS service, not by name; PiRowFlo only reads from it. Also used for the SmartRow app's rebroadcast (below). |
 
 **Outputs** (one or both):
 
