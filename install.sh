@@ -169,7 +169,7 @@ fi
 
 echo " "
 echo "------------------------------------------------------"
-echo " configuring supervisor (advanced page on http://${HOSTNAME}:9001) "
+echo " configuring supervisor (advanced page on port 9001, from the Pi itself only) "
 echo "------------------------------------------------------"
 echo " "
 

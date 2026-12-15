@@ -522,7 +522,7 @@
   window.addEventListener("hashchange", showView);
   showView();
 
-  $("advanced").href = location.protocol + "//" + location.hostname + ":9001/";
+  $("advanced-tunnel").textContent = "ssh -L 9001:localhost:9001 <user>@" + location.hostname;
 
   render();
   poll();
