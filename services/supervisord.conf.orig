@@ -4,7 +4,7 @@ file=/tmp/supervisor.sock   ; the path to the socket file
 
 
 [inet_http_server]         ; inet (TCP) server disabled by default
-port=0.0.0.0:9001        ; ip_address:port specifier, *:port for all iface
+port=127.0.0.1:9001      ; only on the Pi itself: the web page and the screen use it there (SSH tunnel for the page)
 ;username=pirowflo; default is no username (open server)
 ;password=pirowflo              ; default is no password (open server)
 

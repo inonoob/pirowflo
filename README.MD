@@ -433,9 +433,13 @@ Fix with `sudo chown -R $USER:$USER ~/pirowflo`, or run `sudo ./install.sh` agai
 
 You only need this for debugging or development. Log in to the Pi over SSH (`ssh <user>@<hostname>.local`).
 
-**Supervisor page.** The web page starts and stops the supervisord programs. Their own page is still at
-`http://<hostname>.local:9001` (each program there is one combination of input and output), and from the
-console:
+**Supervisor page.** The web page starts and stops the supervisord programs. Their own page (each program
+there is one combination of input and output) only listens on the Pi itself, so others on your network cannot
+control it. Open it through an SSH tunnel:
+
+    ssh -L 9001:localhost:9001 <user>@<hostname>.local
+
+and then `http://localhost:9001` in the browser on your computer. From the console:
 
     cd ~/pirowflo
     sudo venv/bin/supervisorctl status
@@ -456,7 +460,7 @@ it inside the venv:
 Example, S4 monitor sent over BLE and ANT+: `venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a`
 
 **Services.** `pirowflo-web` (web page on port 80, `src/adapters/web/server.py`, Python standard library only),
-`supervisord` (the rower programs and the page on port 9001) and `screen` (OLED). Check them with
+`supervisord` (the rower programs, and their page on port 9001 on the Pi itself) and `screen` (OLED). Check them with
 `systemctl status pirowflo-web supervisord screen`.
 
 **Logs.** `src/pirowflo.log`, and for more console output set `level=DEBUG` under `[handler_consoleHandler]`
