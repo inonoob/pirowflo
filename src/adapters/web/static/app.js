@@ -725,16 +725,16 @@
   function zoneBars(z, label) {
     var total = z.time_s.reduce(function (a, b) { return a + b; }, 0) || 1;
     var start = label === "Z" && z.time_s.length === 6 ? 0 : 1;  // heart rate: zone 0 = below zone 1
-    var html = "";
+    var rows = [];
     z.time_s.forEach(function (sec, i) {
       var n = i + start;
       if (n === 0 && !sec) return;
       // Garmin's zone colours: heart rate grey, blue, green, orange, red; power adds yellow and purple
       var cls = ' class="' + (label === "Z" ? "hz" : "pz") + n + '"';
-      html += '<div class="zbar"><span class="zn">' + (n === 0 ? "< Z1" : "Z" + n) + '</span><div class="bar"><i' + cls + ' style="width:' +
-        (100 * sec / total).toFixed(0) + '%"></i></div><span class="zt">' + clock(sec) + "</span></div>";
+      rows.push('<div class="zbar"><span class="zn">' + (n === 0 ? "< Z1" : "Z" + n) + '</span><div class="bar"><i' + cls + ' style="width:' +
+        (100 * sec / total).toFixed(0) + '%"></i></div><span class="zt">' + clock(sec) + "</span></div>");
     });
-    return '<div class="zbars">' + html + "</div>";
+    return '<div class="zbars">' + rows.reverse().join("") + "</div>";  // highest zone first, as in Garmin Connect
   }
   function renderLoad(ld) {
     var el = $("td-load"), parts = [];
