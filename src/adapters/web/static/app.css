@@ -368,6 +368,11 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .zbar .bar i.hz1 { background: #A6A6A6; } .zbar .bar i.hz2 { background: #1E90FF; }
 .zbar .bar i.hz3 { background: #4CAF50; } .zbar .bar i.hz4 { background: #FF9800; }
 .zbar .bar i.hz5 { background: #E53935; }
+/* Power zones (7, % of FTP): 1 grey, 2 blue, 3 green, 4 yellow, 5 orange, 6 red, 7 purple */
+.zbar .bar i.pz1 { background: #A6A6A6; } .zbar .bar i.pz2 { background: #1E90FF; }
+.zbar .bar i.pz3 { background: #4CAF50; } .zbar .bar i.pz4 { background: #FDD835; }
+.zbar .bar i.pz5 { background: #FF9800; } .zbar .bar i.pz6 { background: #E53935; }
+.zbar .bar i.pz7 { background: #8E24AA; }
 .zbar .zt { text-align: right; }
 #td-load .listhead { margin-top: 4px; }
 .loadgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
