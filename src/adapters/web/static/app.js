@@ -729,7 +729,9 @@
     z.time_s.forEach(function (sec, i) {
       var n = i + start;
       if (n === 0 && !sec) return;
-      html += '<div class="zbar"><span class="zn">' + (n === 0 ? "< Z1" : "Z" + n) + '</span><div class="bar"><i style="width:' +
+      // heart rate: Garmin's zone colours (grey, blue, green, orange, red)
+      var cls = label === "Z" ? ' class="hz' + n + '"' : "";
+      html += '<div class="zbar"><span class="zn">' + (n === 0 ? "< Z1" : "Z" + n) + '</span><div class="bar"><i' + cls + ' style="width:' +
         (100 * sec / total).toFixed(0) + '%"></i></div><span class="zt">' + clock(sec) + "</span></div>";
     });
     return '<div class="zbars">' + html + "</div>";
