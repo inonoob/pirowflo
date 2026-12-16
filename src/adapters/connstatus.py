@@ -120,6 +120,12 @@ def ant_hr(**info):
         _ant.update(info)
 
 
+def ant_hr_number():
+    """ANT+ device number of the paired heart rate strap, or None."""
+    with _lock:
+        return _ant["hr_number"]
+
+
 def rower_mode(mode, wanted=()):
     with _lock:
         _rower_mode["mode"] = mode

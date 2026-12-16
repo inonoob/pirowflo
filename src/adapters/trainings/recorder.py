@@ -10,7 +10,7 @@ import logging
 import threading
 import time
 
-from adapters import connstatus
+from adapters import athletes, connstatus
 from adapters.trainings import session, store
 
 logger = logging.getLogger(__name__)
@@ -21,7 +21,7 @@ INTERVAL_S = 1.0
 class Recorder(threading.Thread):
 
     def __init__(self, sources, interface, outputs, path=None, live=connstatus.input_live,
-                 maintenance_path=None):
+                 maintenance_path=None, athletes_path=None):
         super().__init__(name="TrainingRecorder", daemon=True)
         self.maintenance_path = maintenance_path   # None: maintenance.json, False: don't count
         self.sources = sources
@@ -29,6 +29,7 @@ class Recorder(threading.Thread):
         self.outputs = outputs
         self.path = path
         self.live = live          # False while no rower is connected: its values are placeholders
+        self.athletes_path = athletes_path
         self.tracker = session.Tracker()
         self.stop_event = threading.Event()
         self.lock = threading.Lock()
@@ -45,10 +46,19 @@ class Recorder(threading.Thread):
         if done:
             self.save(done)
 
+    def athlete(self):
+        """Who rowed: the athlete of the paired ANT+ strap, else the one picked on the web page."""
+        try:
+            return athletes.resolve(connstatus.ant_hr_number(), path=self.athletes_path)
+        except Exception as e:
+            logger.warning("Could not read the athletes: %s", e)
+            return None
+
     def save(self, done):
         tags = self.count(done)
         try:
-            store.save(done, self.interface, self.outputs, path=self.path, tags=tags)
+            store.save(done, self.interface, self.outputs, path=self.path, tags=tags,
+                       athlete=self.athlete())
         except Exception as e:
             logger.warning("Could not save the training: %s", e)
 

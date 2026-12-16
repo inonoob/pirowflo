@@ -151,8 +151,8 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .setting p { margin: 0; flex: 1 1 240px; }
 
 /* Trainings view: list of saved sessions + the selected one */
-.trainings { max-width: 1320px; grid-template-areas: "stats stats" "list detail"; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-items: start; }
-.trainings.single { grid-template-areas: "stats" "list"; grid-template-columns: minmax(0, 1fr); }
+.trainings { max-width: 1320px; grid-template-areas: "athletes athletes" "stats stats" "list detail"; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-items: start; }
+.trainings.single { grid-template-areas: "athletes" "stats" "list"; grid-template-columns: minmax(0, 1fr); }
 .a-tstats { grid-area: stats; padding: 16px 22px; }
 .tstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; margin: 0; }
 .tstats div { min-width: 0; }
@@ -203,7 +203,7 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .split .bar i { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
 .split .bar i.best { background: var(--ok); }
 @media (max-width: 1100px) {
-  .trainings { grid-template-areas: "stats" "list" "detail"; grid-template-columns: minmax(0, 1fr); }
+  .trainings { grid-template-areas: "athletes" "stats" "list" "detail"; grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   .thead { display: none; }
@@ -343,3 +343,30 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .minps { display: flex; flex-wrap: wrap; gap: 6px; }
 .minp { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--bg); white-space: nowrap; }
 .minp .link { padding: 0; font-size: 12px; font-weight: 400; }
+/* Athletes */
+.a-athletes { grid-area: athletes; gap: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.achip { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 2px solid var(--line); background: var(--bg); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.achip[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
+#athlete-pick .sub:empty { display: none; }
+.athform { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--bg); }
+.athform h3 { margin: 0; font-size: 15px; }
+.athform .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
+.athform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.athform small { font-size: 11px; }
+.athform input, .athform select, #t-athlete { font: inherit; font-size: 15px; color: var(--text); background: var(--card); border: 1px solid var(--line2); border-radius: 8px; min-height: 40px; padding: 0 10px; min-width: 0; }
+.athform p { margin: 0; }
+.zones .zrow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.zones legend { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 13px; margin-bottom: 6px; }
+.zbars { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.zbar { display: grid; grid-template-columns: 34px minmax(0, 1fr) 54px; gap: 8px; align-items: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.zbar .bar { height: 8px; border-radius: 4px; background: var(--line2); }
+.zbar .bar i { display: block; height: 8px; border-radius: 4px; background: var(--accent); }
+.zbar .zn { color: var(--muted); }
+.zbar .zt { text-align: right; }
+#td-load .listhead { margin-top: 4px; }
+.loadgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 860px) {
+  .athform .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .loadgrid { grid-template-columns: minmax(0, 1fr); }
+}

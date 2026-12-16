@@ -65,6 +65,12 @@
         </div>
       </fieldset>
 
+      <fieldset id="athlete-pick">
+        <legend>Athlete</legend>
+        <div class="chips" id="athlete-chips"></div>
+        <p class="muted small sub" id="athlete-hint"></p>
+      </fieldset>
+
       <div class="run">
         <button type="button" id="run" class="btn-run"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start rowing</button>
         <span id="run-hint" class="muted"></span>
@@ -155,6 +161,36 @@
 </main>
 
 <main class="wrap trainings" id="view-trainings" hidden>
+    <div class="card a-athletes">
+      <div class="row-between">
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-user"/></svg> Athletes</h2>
+        <button type="button" class="btn-sm save" id="ath-add"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-plus"/></svg>Add athlete</button>
+      </div>
+      <ul class="devlist" id="ath-list"></ul>
+      <form class="athform" id="ath-form" hidden>
+        <h3 id="ath-form-title">New athlete</h3>
+        <div class="fields">
+          <label>Name <small>shown in the list</small><input name="name" maxlength="30" required autocomplete="off"></label>
+          <label>Max heart rate <small>bpm, optional</small><input name="max_hr" type="number" inputmode="numeric" min="100" max="240"></label>
+          <label>FTP <small>W, optional</small><input name="ftp" type="number" inputmode="numeric" min="30" max="1000"></label>
+          <label>Heart rate strap <small>picks this athlete</small><select name="hr_strap"></select></label>
+        </div>
+        <fieldset class="zones">
+          <legend>Heart rate zones start at <small>(optional, empty = 50 / 60 / 70 / 80 / 90 % of max)</small></legend>
+          <div class="zrow">
+            <label>Z1<input name="z1" type="number" inputmode="numeric"></label><label>Z2<input name="z2" type="number" inputmode="numeric"></label><label>Z3<input name="z3" type="number" inputmode="numeric"></label><label>Z4<input name="z4" type="number" inputmode="numeric"></label><label>Z5<input name="z5" type="number" inputmode="numeric"></label>
+          </div>
+        </fieldset>
+        <p class="muted small">With max heart rate the FIT file gets time in heart rate zones. With FTP (power you can hold for about an hour) it gets time in power zones, normalized power, IF and TSS. Leave both empty for the basic FIT file. Applies to sessions saved from now on.</p>
+        <div class="flexrow">
+          <button type="submit" class="btn-sm save">Save</button>
+          <button type="button" class="btn-sm" id="ath-cancel">Cancel</button>
+          <button type="button" class="btn-sm" id="ath-reset" hidden>Reset this athlete's totals</button>
+        </div>
+        <p class="error" id="ath-error" role="alert" hidden></p>
+      </form>
+    </div>
+
     <div class="card a-tstats">
       <h2 class="sr-only">Totals</h2>
       <dl class="tstats">
@@ -170,6 +206,7 @@
         <span class="muted small" id="t-count"></span>
       </div>
       <div class="tfilter">
+        <select id="t-athlete" aria-label="Athlete"></select>
         <div class="seg" role="group" aria-label="Show trainings by" id="t-unit">
           <button type="button" data-u="week">Week</button><button type="button" data-u="month">Month</button><button type="button" data-u="all">All</button>
         </div>
@@ -204,6 +241,7 @@
       </div>
       <div class="tiles" id="td-tiles"></div>
       <p class="muted small" id="td-extras" hidden></p>
+      <div id="td-load" hidden></div>
       <div>
         <div class="listhead">500 m splits <span class="muted">· laps in the FIT file</span></div>
         <div class="splits" id="td-splits"></div>
