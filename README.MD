@@ -195,7 +195,8 @@ The page has five tabs (Maintenance only when turned on):
 - **Trainings:** every session is saved on the Pi as a FIT file (an indoor rowing activity with 1 s
   records and a lap every 500 m: time, distance, pace, stroke rate, power, heart rate, strokes, calories).
   - A session is saved when you press **Save session**, stop PiRowFlo, reset the monitor, or rest for
-    5 minutes. Sessions under 100 m are skipped. The newest 100 are kept in `trainings/`; older ones are deleted automatically.
+    5 minutes. Sessions under 100 m are skipped. They are kept in `trainings/`, up to 100 MB (a FIT file
+    takes about 80 KB per hour, so over 1 000 hours of rowing); the oldest are deleted automatically.
   - On top: distance, sessions and time of the last 7 days, the last 30 days and in total.
   - Filter the list by **Week** or **Month** (arrows step back in time) or show **All**; the line under the
     filter sums up the period shown.
