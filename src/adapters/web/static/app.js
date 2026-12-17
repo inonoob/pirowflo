@@ -65,6 +65,14 @@
   function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
   function setText(id, text) { var el = $(id); if (el.textContent !== text) el.textContent = text; }
 
+  var END_REASONS = { end: "End workout", stop: "Stop", idle: "5 min without rowing", reset: "monitor reset" };
+  function workoutHint(wk) {
+    if (!wk || wk.state !== "ended") return "";
+    var at = wk.since ? new Date(wk.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    return " Workout ended" + (at ? " at " + at : "") + " (" + (END_REASONS[wk.reason] || wk.reason) +
+      "): saved in Trainings, apps and watch told. Row to start a new one.";
+  }
+
   // --- rendering ---
   function render() {
     var st = last;
@@ -105,6 +113,7 @@
       var since = prog.since ? new Date(prog.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       hint = (prog.input ? LABELS[prog.input] + " → " + prog.outputs.map(function (o) { return LABELS[o]; }).join(" + ") : prog.name) +
         (since ? " · since " + since : "") + ". Stop to change the rower or outputs.";
+      hint += workoutHint(st && st.live && st.live.workout);
     } else {
       setLabel(run, "play", busy ? "Starting…" : "Start rowing");
       run.className = "btn-run";
@@ -112,6 +121,12 @@
       hint = noOutput ? "Pick at least one output." : "Starts PiRowFlo for this rower and these outputs.";
     }
     setText("run-hint", hint);
+
+    // End workout: saves the session and tells the apps and the watch, PiRowFlo keeps running
+    var wk = running && st && st.live && st.live.workout;
+    var end = $("end-workout");
+    end.hidden = !(wk && wk.state === "active");
+    end.disabled = busy || prog.state !== "RUNNING";
 
     if (!st) return;
 
@@ -447,6 +462,9 @@
     var running = last && ACTIVE.indexOf(last.program.state) >= 0;
     if (running) action("/api/stop", {});
     else action("/api/start", { input: choice.input, outputs: choice.outputs });
+  });
+  $("end-workout").addEventListener("click", function () {
+    action("/api/end-workout", {}).then(function () { setTimeout(loadTrainings, 3000); });
   });
   $("log-refresh").addEventListener("click", loadLog);
   // Copy the log to paste it into a bug report. navigator.clipboard only works on https or

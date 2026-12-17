@@ -121,6 +121,16 @@ def stop_all(rpc):
                     raise
 
 
+def end_workout(rpc):
+    """End the workout but keep PiRowFlo running: SIGUSR1 to the running program saves the
+    session and tells the apps and the watch (adapters/workout.py)."""
+    for p in rpc.supervisor.getAllProcessInfo():
+        if parse_program(p["name"])[0] and p["statename"] == "RUNNING":
+            rpc.supervisor.signalProcess(p["name"], "USR1")
+            return p["name"]
+    raise ValueError("PiRowFlo is not running.")
+
+
 # --- the chosen set-up, shared with the OLED screen ----------------------------------------
 # The screen keeps its choice in its settings.ini; the web page reads and writes the same
 # lines, so both always offer the same input and outputs (each used to keep its own).
@@ -697,6 +707,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/stop":
                 stop_all(supervisor())
                 self.send_json({"ok": True})
+            elif self.path == "/api/end-workout":
+                self.send_json({"ok": True, "program": end_workout(supervisor())})
             elif self.path == "/api/update":
                 run_once(UPDATE_PROGRAM)
                 self.send_json({"ok": True})
