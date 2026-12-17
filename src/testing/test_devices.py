@@ -189,12 +189,104 @@ def test_hr_reads_paired_number_and_maker():
 
 
 def test_seen_list_newest_first():
-    connstatus.seen("ftms", "Old", A, -80)
+    connstatus.seen("ftms", "Old", A, -80, "public")
     connstatus._seen[A]["time"] -= 5
-    connstatus.seen("sr", "SmartRow 4821", B, -50)
+    connstatus.seen("sr", "SmartRow 4821", B, -50, "public")
     seen = connstatus.snapshot("sr", False, False)["seen"]
     assert [d["address"] for d in seen[:2]] == [B, A]
     assert "time" not in seen[0] and seen[1]["age_s"] >= 5
+
+
+# --- rowers whose address changes (tablets, phones) -----------------------------------------
+
+TAB1 = "66:B1:00:00:00:01"   # resolvable private addresses (top bits 01)
+TAB2 = "5A:22:00:00:00:02"
+PULLEY = "CC:97:87:C7:A2:DA"  # random static (top bits 11): stays
+
+
+def test_changing_address():
+    assert devices.changing_address(TAB1, "random") and devices.changing_address(TAB2, "random")
+    assert devices.changing_address("3A:00:00:00:00:01", "random")  # non-resolvable
+    assert not devices.changing_address(PULLEY, "random")
+    assert not devices.changing_address(TAB1, "public")
+    assert devices.changing_address(TAB1) and not devices.changing_address(PULLEY)  # no type: by bits
+    assert not devices.changing_address("nope")
+
+
+def test_tablet_saved_by_name_and_found_under_a_new_address():
+    path = tmpfile()
+    data = devices.add("ftms", TAB1, name="Fire Tablet", address_type="random", path=path)
+    tab = data["saved"][0]
+    assert tab["match"] == "name" and tab["id"] == "ftms-name-fire-tablet" and tab["default"]
+    data = devices.add("ftms", TAB2, name="Fire Tablet", address_type="random", path=path)
+    assert len(data["saved"]) == 1 and data["saved"][0]["address"] == TAB2  # same one, newest address
+    data = devices.add("sr", PULLEY, name="SmartRow", address_type="random", path=path)
+    assert data["saved"][1]["match"] == "address" and data["saved"][1]["id"] == "sr-cc9787c7a2da"
+    for mode in ("fav", "manual"):
+        devices.set_mode("rower", mode, path=path)
+        ch = devices.RowerChooser("ftms", devices.load(path))
+        assert ch.offer("71:00:00:00:00:09", "Fire Tablet")          # new address, same name
+        assert not ch.offer("71:00:00:00:00:0A", "Other Tablet")
+        assert ch.wanted == ["Fire Tablet"]
+    assert devices.nick_for("ftms", "44:00:00:00:00:01", name="Fire Tablet",
+                            data=devices.load(path)) == "Fire Tablet"
+
+
+def test_name_match_needs_a_real_name():
+    d = devices.make_device("ftms", TAB1, name="", match="name")
+    assert d["match"] == "address"
+    d = devices.make_device("ftms", TAB1, name=TAB1, match="name")
+    assert d["match"] == "address"
+    sr = devices.make_device("sr", TAB1, name="SmartRow", match="name")
+    assert sr["match"] == "address"  # every pulley is called that
+
+
+def test_address_matched_rower_ignores_name():
+    data = devices.empty()
+    data["saved"].append(devices.make_device("ftms", A, name="WRX", default=True))
+    ch = devices.RowerChooser("ftms", data)
+    assert not ch.offer(B, "WRX") and ch.offer(A, "Renamed")
+
+
+def test_old_file_is_migrated():
+    path = tmpfile()
+    import json
+    with open(path, "w") as f:
+        json.dump({"modes": {"rower": "fav", "hr": "fav"}, "saved": [
+            {"id": "ftms-66b100000001", "kind": "ftms", "address": TAB1, "name": "Fire Tablet",
+             "nick": "Fire Tablet", "default": False},
+            {"id": "ftms-5a2200000002", "kind": "ftms", "address": TAB2, "name": "Fire Tablet",
+             "nick": "Fire Tablet", "default": True},
+            {"id": "sr-cc9787c7a2da", "kind": "sr", "address": PULLEY, "name": "SmartRow",
+             "nick": "SmartRow", "default": True},
+            {"id": "hr-20817", "kind": "hr", "ant_number": 20817, "name": "HR strap #20817",
+             "nick": "My H9", "default": True}]}, f)
+    data = devices.load(path)
+    tabs = [d for d in data["saved"] if d["kind"] == "ftms"]
+    assert len(tabs) == 1 and tabs[0]["match"] == "name" and tabs[0]["default"]
+    sr = [d for d in data["saved"] if d["kind"] == "sr"][0]
+    assert sr["match"] == "address" and sr["id"] == "sr-cc9787c7a2da"
+    assert [d["nick"] for d in data["saved"] if d["kind"] == "hr"] == ["My H9"]
+    assert devices.RowerChooser("ftms", data).offer("77:00:00:00:00:01", "Fire Tablet")
+
+
+def test_seen_lists_a_tablet_once():
+    connstatus._seen.clear()
+    connstatus.seen("ftms", "Fire Tablet", TAB1, -60, "random")
+    connstatus.seen("ftms", "Fire Tablet", TAB2, -61, "random")
+    connstatus.seen("sr", "SmartRow", PULLEY, -50, "random")
+    seen = connstatus.snapshot("ftms", False, False)["seen"]
+    assert sorted((d["name"], d["changing"]) for d in seen) == [("Fire Tablet", True), ("SmartRow", False)]
+
+
+def test_scan_lists_a_tablet_once():
+    from adapters import scan
+    found = scan.one_per_name([
+        {"kind": "ftms", "name": "Fire Tablet", "address": TAB1, "rssi": -70, "changing": True},
+        {"kind": "ftms", "name": "Fire Tablet", "address": TAB2, "rssi": -60, "changing": True},
+        {"kind": "sr", "name": "SmartRow", "address": PULLEY, "rssi": -80, "changing": False},
+        {"kind": "sr", "name": "SmartRow", "address": "CC:00:00:00:00:01", "rssi": -90, "changing": False}])
+    assert [d["address"] for d in found] == [TAB2, PULLEY, "CC:00:00:00:00:01"]
 
 
 # --- scans ---------------------------------------------------------------------------------
