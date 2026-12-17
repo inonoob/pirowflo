@@ -284,18 +284,15 @@ def _migrate(data, now=None):
 
 
 def _with_saved(data, now=None, prefer_kind=None):
-    """Make sure there is a rower ("My rower"), every sensor belongs to one, and the Devices
-    tab's favourites are sensors (with their nicknames)."""
+    """Make sure there is a rower ("My rower") and every sensor belongs to one. Sensors that
+    are Devices tab favourites show their nicknames. (Favourites become sensors when the user
+    adds them to a rower, or when PiRowFlo rows with them.)"""
     _migrate(data, now)
     if not _rowers(data):
         data["current"] = _add_rower(data, now=now)
     for rid, kind, nick in saved_rowers(prefer_kind):
         r = data["rowers"].get(rid)
-        if r is None:
-            if len(data["rowers"]) >= MAX_ROWERS:
-                continue
-            _add_input(data, rid, kind, nick, now)
-        elif nick:
+        if r is not None and nick and not is_rower(r):
             r["name"] = _text(nick, r["name"])
     main = _primary(data)
     for rid, r in data["rowers"].items():
@@ -396,6 +393,7 @@ def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, str
         r["duration_s"] += float(duration_s or 0)
         r["strokes"] += int(strokes or 0)
         r["sessions"] += 1
+        r["since"] = min(r["since"], now)
         data["current"] = target
         if r["type"] in WATER_TYPES and r["water_l"]:
             tags["water_l"] = r["water_l"]
@@ -646,9 +644,46 @@ def assign(sensor, rower, path=None):
     return _change(fn, path)
 
 
+def available(prefer_kind=None, path=None, extra=()):
+    """What can be added to a rower as a sensor: the Devices tab's favourites that are on no
+    rower yet, then extra ({"id", "kind", "name", "source"}: the S4 on USB, Scan results)."""
+    data = load(path)
+    out, seen = [], set(data["rowers"])
+    for rid, kind, nick in saved_rowers(prefer_kind):
+        if rid not in seen:
+            seen.add(rid)
+            out.append({"id": rid, "kind": kind, "name": _default_name(kind, nick), "source": "favourite"})
+    for x in extra:
+        if x.get("id") and x["id"] not in seen:
+            seen.add(x["id"])
+            out.append(x)
+    return out
+
+
+def add_sensor(sensor, name=None, rower=None, path=None, now=None):
+    """Put an input on a rower (sensor: its id, as available() lists it), also before rowing
+    with it. rower None: the current rower."""
+    rid = sensor
+    if not valid_id(rid) or rid.startswith("rower-") or rid in ("sr", "ftms"):
+        raise ValueError("unknown sensor")
+    kind = rid.split("-")[0]
+
+    def fn(data):
+        target = rower or _primary(data)
+        if target not in data["rowers"] or not is_rower(data["rowers"][target]):
+            raise ValueError("rower not found")
+        if rid not in data["rowers"]:
+            if len(data["rowers"]) >= MAX_ROWERS:
+                raise ValueError("too many sensors")
+            nick = next((n for x, _k, n in saved_rowers() if x == rid), None)
+            data["rowers"][rid] = new_rower(kind, nick or name, now)
+        data["rowers"][rid]["same_as"] = target
+    return _change(fn, path)
+
+
 def remove(rid, path=None):
     """Remove a rower (its sensors go to the first other rower; the last rower stays) or a
-    sensor (a favourite comes back)."""
+    sensor (back in the Add sensor list if it is a favourite; rowing with it adds it again)."""
     def fn(data):
         if rid not in data["rowers"]:
             raise ValueError("rower not found")

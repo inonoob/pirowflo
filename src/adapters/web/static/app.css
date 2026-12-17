@@ -349,3 +349,7 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .maint .msensorlist { display: flex; flex-direction: column; gap: 8px; }
 .maint .msensor { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .maint .msensor select { max-width: 55%; }
+.maint .maddsensor { display: flex; gap: 8px; align-items: center; }
+.maint .maddsensor select { flex: 1; min-width: 0; }
+.maint .icon-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+.maint .icon-x:hover { color: var(--bad); }

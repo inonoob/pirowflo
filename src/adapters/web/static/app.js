@@ -869,19 +869,39 @@
     }).join("") + "</div>";
   }
 
+  var SOURCE_TEXT = { favourite: "Favourites (Devices tab)", usb: "Plugged in", scan: "Found by Scan" };
+  function addSensorRow() {
+    var av = maint.available || [];
+    if (!av.length) {
+      return '<p class="muted small">To add a sensor: save it as a favourite on the <a href="#devices">Devices</a> tab, plug in the S4, ' +
+        "or press Scan there to find Bluetooth rowers. Rowing with an input also adds it.</p>";
+    }
+    var groups = Object.keys(SOURCE_TEXT).map(function (src) {
+      var xs = av.filter(function (x) { return x.source === src; });
+      return xs.length ? '<optgroup label="' + SOURCE_TEXT[src] + '">' + xs.map(function (x) {
+        return '<option value="' + esc(x.id) + '" data-name="' + esc(x.name) + '">' + esc(x.name) + "</option>";
+      }).join("") + "</optgroup>" : "";
+    }).join("");
+    return '<div class="maddsensor"><select class="mselect" id="ms-add" aria-label="Sensor to add"><option value="">Add sensor…</option>' + groups +
+      '</select><button type="button" class="btn-sm" id="ms-addbtn">' + ic("plus") + "Add</button></div>";
+  }
   function sensorsBlock(r) {  // the inputs PiRowFlo reads, each on one rower (S4 + SmartRow + tablet on one WaterRower)
     var many = maint.rowers.length > 1;
     var list = (maint.sensors || []).filter(function (x) { return many || x.rower === r.id; });
+    var del = function (x) {
+      return '<button type="button" class="icon-x" data-unsensor="' + esc(x.id) + '" data-name="' + esc(x.name) + '" title="Remove ' + esc(x.name) + '" aria-label="Remove ' + esc(x.name) + '">×</button>';
+    };
     var rows = list.map(function (x) {
-      if (!many) return '<span class="minp">' + esc(x.name) + "</span>";
-      return '<label class="msensor"><span>' + esc(x.name) + '</span><select class="mselect" data-assign="' + esc(x.id) + '" aria-label="Rower of ' + esc(x.name) + '">' +
+      if (!many) return '<span class="minp">' + esc(x.name) + " " + del(x) + "</span>";
+      return '<div class="msensor"><span>' + esc(x.name) + " " + del(x) + '</span><select class="mselect" data-assign="' + esc(x.id) + '" aria-label="Rower of ' + esc(x.name) + '">' +
         maint.rowers.map(function (o) {
           return '<option value="' + esc(o.id) + '"' + (o.id === x.rower ? " selected" : "") + ">" + esc(o.name) + "</option>";
-        }).join("") + "</select></label>";
+        }).join("") + "</select></div>";
     }).join("");
     return '<div class="msensors"><dt>Sensors' + (many ? " (which rower each one is on)" : " (all on this rower)") + "</dt>" +
-      '<dd class="' + (many ? "msensorlist" : "minps") + '">' + (rows || '<span class="muted small">None yet: save your rower on the Devices tab or row one session.</span>') + "</dd>" +
-      '<div class="row-between"><span class="muted small">From your favourites on the Devices tab and the inputs you row with.</span>' +
+      '<dd class="' + (many ? "msensorlist" : "minps") + '">' + (rows || '<span class="muted small">None yet.</span>') + "</dd>" +
+      addSensorRow() +
+      '<div class="row-between"><span class="muted small">An S4, a SmartRow and the SmartRow app\'s rebroadcast on one rower are sensors of that one rower.</span>' +
       '<span class="flexrow small-gap">' + (many ? '<button type="button" class="link" id="mr-remove">Remove this rower</button>' : "") +
       '<button type="button" class="link" id="mr-add">Add rower</button></span></div></div>';
   }
@@ -1029,7 +1049,15 @@
     if (row && t.hasAttribute("data-save-check")) {
       mAction("check", { check: row.dataset.check, km: row.querySelector('[data-f="km"]').value, months: row.querySelector('[data-f="months"]').value }); return;
     }
+    if (t.dataset.unsensor) {
+      if (confirm("Remove " + t.dataset.name + " from the sensors? Its km stay on the rower.")) mAction("remove", { rower: t.dataset.unsensor });
+      return;
+    }
     switch (t.id) {
+      case "ms-addbtn":
+        var sel = $("ms-add");
+        if (sel.value) mAction("add_sensor", { sensor: sel.value, name: sel.selectedOptions[0].dataset.name, rower: r.id });
+        break;
       case "mr-add":
         mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit.rower = true; renderMaint(); } });
         break;

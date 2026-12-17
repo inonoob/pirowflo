@@ -262,17 +262,29 @@ def test_saved_rowers_from_devices_tab(path, tmp_path):
     devices.add("sr", "CC:11:22:33:44:55", name="SmartRow", nick="Club rower", path=dpath)
     devices.add("ftms", "5A:00:00:00:00:0F", name="Android Tablet", nick="My tablet", path=dpath, match="name")
     devices.add("s4", "ABC123", name="S4 Monitor", path=dpath)
+    # favourites are offered in "Add sensor" (the kind chosen on the Session page first) ...
+    av = m.available("ftms", path=path, extra=[{"id": "s4", "kind": "s4", "name": "S4 Monitor", "source": "usb"},
+                                               {"id": "ftms-cc0000000009", "kind": "ftms", "name": "FTMS rower", "source": "scan"}])
+    assert [(x["id"], x["source"]) for x in av] == [("ftms-name-android-tablet", "favourite"), ("sr-cc1122334455", "favourite"),
+                                                    ("s4", "favourite"), ("ftms-cc0000000009", "scan")]
     v = m.view(path, now=T0, prefer_kind="ftms")
-    # shown before any session, as sensors of "My rower"; the kind chosen on the Session page first
-    assert len(v["rowers"]) == 1 and v["rowers"][0]["id"] == "rower-1" and v["rowers"][0]["odometer_m"] == 0
-    assert [x["id"] for x in v["sensors"]] == ["ftms-name-android-tablet", "sr-cc1122334455", "s4"]
-    assert [x["name"] for x in v["rowers"][0]["sensors"]] == ["My tablet", "Club rower", "S4 Monitor"]
-    assert v["current"] == "rower-1"
-    # a session over any of them counts on that one rower
-    m.set_rower("ftms-name-android-tablet", {"type": "waterrower"}, path=path, now=T0)
+    assert v["sensors"] == [] and v["rowers"][0]["id"] == "rower-1"
+    # ... and become sensors when added to a rower, before any session, with their nicknames
+    m.add_sensor("ftms-name-android-tablet", path=path)
+    m.add_sensor("sr-cc1122334455", path=path)
+    m.add_rower("Concept2", path=path)
+    m.add_sensor("ftms-cc0000000009", "FTMS rower", "rower-2", path=path)
+    v = m.view(path, now=T0, prefer_kind="ftms")
+    assert [x["name"] for x in v["rowers"][0]["sensors"]] == ["My tablet", "Club rower"]
+    assert v["rowers"][1]["sensors"] == [{"id": "ftms-cc0000000009", "name": "FTMS rower"}]
+    assert [x["id"] for x in m.available("ftms", path=path)] == ["s4"]
+    with pytest.raises(ValueError):
+        m.add_sensor("rower-1", path=path)
+    # a session over a sensor counts on its rower; a sensor removed is offered again
     m.count_session("sr", "CC:11:22:33:44:55", "SmartRow", 2000, 600, 200, path=path, now=T0)
-    assert m.view(path, now=T0, prefer_kind="ftms")["rowers"][0]["odometer_m"] == 2000
-
+    assert m.view(path, now=T0)["rowers"][0]["odometer_m"] == 2000
+    m.remove("sr-cc1122334455", path=path)
+    assert "sr-cc1122334455" in [x["id"] for x in m.available(path=path)]
 
 def test_old_file_with_a_rower_per_input_becomes_one(path):
     """Older versions kept a rower per input (SmartRow and the tablet's FTMS rebroadcast on

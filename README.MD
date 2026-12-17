@@ -202,8 +202,9 @@ The page has five tabs (Maintenance only when turned on):
   - **My rower:** the type (WaterRower with its model, other water rower, air / fan, magnetic, other),
     suggested from the input (S4 = WaterRower) and confirmed by you, and the water level (saved with each
     training, so sessions at the same level compare).
-  - **Sensors:** the inputs PiRowFlo reads (your Devices favourites and the inputs you row with) all count on
-    My rower: an S4, a SmartRow and the SmartRow app's rebroadcast on one WaterRower are one rower. Own a
+  - **Sensors:** the inputs PiRowFlo reads. Add them to My rower with **Add sensor** (your Devices favourites,
+    the S4 on USB, rowers found by Scan), before you row; an input you row with is added too. An S4, a
+    SmartRow and the SmartRow app's rebroadcast on one WaterRower are sensors of that one rower. Own a
     second rower? **Add rower** and pick which rower each sensor is on.
   - **Checks** follow the type: bolts, seat rollers, strap and bungee, rail for all rowers, chlorine for water
     rowers, fan and chain for air rowers. Each is due after some km or months (whichever comes first, both
