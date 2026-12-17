@@ -261,8 +261,10 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .duenote .go { color: var(--accent); font-weight: 600; font-size: 13px; white-space: nowrap; }
 
 /* Maintenance view */
-.maint { max-width: 1320px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
+.maint { max-width: 1320px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: stretch; }
 .maint .mcol { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+/* both columns end on the same line: the last shown card of each column takes the spare height */
+.maint .mcol > .card:not([hidden]):not(:has(~ .card:not([hidden]))) { flex: 1 1 auto; }
 .maint .mrowers, .maint .a-moff, .maint .merr { grid-column: 1 / -1; }
 .maint.off .mcol { display: none; }
 @media (max-width: 960px) { .maint { grid-template-columns: minmax(0, 1fr); } }

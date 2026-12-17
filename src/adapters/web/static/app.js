@@ -850,11 +850,11 @@
         '<div class="top2"><span class="prog">' + prog + '</span><span class="last">' + (c.done_at ? "last " + shortDay(c.done_at) : "") + "</span></div></div>" +
         '<span class="chip ' + st + '">' + STATE_TEXT[st] + "</span>" + btn + "</div>";
     });
-    setHtml("m-checks", rows.join("") || '<p class="muted small">All checks are off. Choose checks to turn some on.</p>');
+    setHtml("m-checks", rows.join("") || '<p class="muted small">All checks are off. Use Edit checks and intervals to turn some on.</p>');
     $("m-counts").innerHTML = mEdit.checks ? "" : (counts.overdue ? '<span class="chip overdue">' + counts.overdue + " overdue</span>" : "") +
       (counts.soon ? '<span class="chip soon">' + counts.soon + " due soon</span>" : "") +
       (!counts.overdue && !counts.soon ? '<span class="chip ok">All OK</span>' : "");
-    $("m-edit-checks").textContent = mEdit.checks ? "Done choosing" : "Choose checks";
+    $("m-edit-checks").textContent = mEdit.checks ? "Done" : "Edit checks and intervals";
     setText("m-checks-hint", mEdit.checks ? "Each check is due after the km or the months, whichever comes first. 0 = not used."
       : "Done starts the count again from today and from the rower's km now.");
   }
