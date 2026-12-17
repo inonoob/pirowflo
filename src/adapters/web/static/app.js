@@ -543,7 +543,7 @@
   var tUnit = "all", tOffset = 0;
   try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ }
 
-  function km(m) { return m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m"; }
+  function km(m) { return thousands(Math.round(m)) + " m"; }   // distances always in metres
   function hm(s) {  // 1 h 05 min / 25 min
     s = Math.round(s || 0);
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -837,10 +837,10 @@
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
   function fromDate(v) { return v ? Math.round(new Date(v + "T12:00:00").getTime() / 1000) : null; }
-  function kmText(m) { return thousands(m / 1000) + " km"; }
+  function kmText(m) { return thousands(Math.round(m)) + " m"; }
   function ruleText(c) {
     var p = [];
-    if (c.km) p.push(thousands(c.km) + " km");
+    if (c.km) p.push(thousands(c.km * 1000) + " m");
     if (c.months) p.push(c.months + (c.months === 1 ? " month" : " months"));
     return (p.length > 1 ? "" : "every ") + p.join(" or ");
   }
@@ -910,7 +910,7 @@
       var icon = ic(CHECK_IC[c.id] || "wrench");
       if (mEdit.checks) {
         return '<div class="mcheck editing" data-check="' + c.id + '">' + icon + '<div class="body"><b>' + esc(c.label) + '</b>' +
-          '<div class="nums"><span>every</span><input class="minput num" type="number" min="0" max="100000" step="100" data-f="km" value="' + c.km + '" aria-label="km"> km' +
+          '<div class="nums"><span>every</span><input class="minput num" type="number" min="0" max="100000" step="1000" data-f="km" value="' + (c.km * 1000) + '" aria-label="metres"> m' +
           '<span>or</span><input class="minput num" type="number" min="0" max="120" step="1" data-f="months" value="' + c.months + '" aria-label="months"> months' +
           '<button type="button" class="btn-sm save" data-save-check>Save</button></div></div>' +
           '<button type="button" class="switch" role="switch" aria-checked="' + c.on + '" data-toggle-check aria-label="' + esc(c.label) + '"><i></i></button></div>';
@@ -929,8 +929,8 @@
       (counts.soon ? '<span class="chip soon">' + counts.soon + " due soon</span>" : "") +
       (!counts.overdue && !counts.soon ? '<span class="chip ok">All OK</span>' : "");
     $("m-edit-checks").textContent = mEdit.checks ? "Done" : "Edit checks and intervals";
-    setText("m-checks-hint", mEdit.checks ? "Each check is due after the km or the months, whichever comes first. 0 = not used."
-      : "Done starts the count again from today and from the rower's km now.");
+    setText("m-checks-hint", mEdit.checks ? "Each check is due after the metres or the months, whichever comes first. 0 = not used."
+      : "Done starts the count again from today and from the rower's metres now.");
   }
 
   function typeList(r) {
@@ -1014,11 +1014,11 @@
   function renderOdo(r) {
     var h = r.duration_s / 3600;
     var html = '<div class="mtiles">' +
-      '<div class="metric"><div class="label">Distance</div><div class="value">' + thousands(r.odometer_m / 1000) + "<i>km</i></div></div>" +
+      '<div class="metric"><div class="label">Distance</div><div class="value">' + thousands(Math.round(r.odometer_m)) + "<i>m</i></div></div>" +
       '<div class="metric"><div class="label">Time</div><div class="value">' + (h >= 10 ? thousands(h) : h.toFixed(1)) + "<i>h</i></div></div>" +
       '<div class="metric"><div class="label">Strokes</div><div class="value">' + (r.strokes >= 1e6 ? (r.strokes / 1e6).toFixed(2) + "<i>M</i>" : thousands(r.strokes)) + "</div></div></div>";
     if (mEdit.start) {
-      html += '<div class="mform"><label>Distance before PiRowFlo (km)<input class="minput" id="mo-start" type="number" min="0" step="1" value="' + Math.round(r.start_m / 1000) + '"></label></div>' +
+      html += '<div class="mform"><label>Distance before PiRowFlo (m)<input class="minput" id="mo-start" type="number" min="0" step="1" value="' + Math.round(r.start_m) + '"></label></div>' +
         '<div class="mbtns"><button type="button" class="btn-sm save" id="mo-save">Save</button><button type="button" class="btn-sm" id="mo-cancel">Cancel</button></div>';
     } else {
       html += '<div class="row-between"><span class="muted small">Counted by PiRowFlo since ' +
@@ -1119,10 +1119,10 @@
       mAction("check", { check: row.dataset.check, on: t.getAttribute("aria-checked") !== "true" }); return;
     }
     if (row && t.hasAttribute("data-save-check")) {
-      mAction("check", { check: row.dataset.check, km: row.querySelector('[data-f="km"]').value, months: row.querySelector('[data-f="months"]').value }); return;
+      mAction("check", { check: row.dataset.check, km: Number(row.querySelector('[data-f="km"]').value) / 1000, months: row.querySelector('[data-f="months"]').value }); return;
     }
     if (t.dataset.unsensor) {
-      if (confirm("Remove " + t.dataset.name + " from the sensors? Its km stay on the rower.")) mAction("remove", { rower: t.dataset.unsensor });
+      if (confirm("Remove " + t.dataset.name + " from the sensors? Its metres stay on the rower.")) mAction("remove", { rower: t.dataset.unsensor });
       return;
     }
     switch (t.id) {
@@ -1134,7 +1134,7 @@
         mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit.rower = true; renderMaint(); } });
         break;
       case "mr-remove":
-        if (confirm("Remove " + r.name + "? Its km and checks are deleted; its sensors go to your other rower.")) {
+        if (confirm("Remove " + r.name + "? Its metres and checks are deleted; its sensors go to your other rower.")) {
           mEdit.rower = false;
           mAction("remove", { rower: r.id }).then(function (ok) { if (ok) { mSel = maint.current; renderMaint(); } });
         }
@@ -1149,7 +1149,7 @@
       case "mo-edit": mEdit.start = true; renderMaint(); break;
       case "mo-cancel": mEdit.start = false; renderMaint(); break;
       case "mo-save":
-        mAction("rower", { start_km: $("mo-start").value }).then(function (ok) { if (ok) { mEdit.start = false; renderMaint(); } });
+        mAction("rower", { start_km: Number($("mo-start").value) / 1000 }).then(function (ok) { if (ok) { mEdit.start = false; renderMaint(); } });
         break;
       case "mw-log": mEdit.water = true; renderMaint(); break;
       case "mw-cancel": mEdit.water = false; renderMaint(); break;
