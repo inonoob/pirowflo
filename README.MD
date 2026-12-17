@@ -171,8 +171,8 @@ The page has five tabs (Maintenance only when turned on):
 
 - **Session**, for rowing:
   - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
-    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop**; stop first to change
-    the rower or outputs.
+    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop connection**: it ends the
+    workout and stops PiRowFlo (rower, Bluetooth and ANT+). Stop first to change the rower or outputs.
   - **Connections:** which rower is connected, which app or device is connected over Bluetooth, whether
     ANT+ is broadcasting (and a watch was heard) and the heart rate.
   - **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
@@ -185,10 +185,10 @@ The page has five tabs (Maintenance only when turned on):
     so every browser sees the same list; changes apply at the next start.
 - **End workout** (Session tab, while you row) ends the workout everywhere at once, and PiRowFlo keeps
   running for the next one: the FIT file is saved, Bluetooth apps get the FTMS "stopped by the user" and
-  "post-workout" status, and ANT+ watches see the rower switch to "finished". **Stop** (or **KEY2** on the
-  screen) does the same before PiRowFlo shuts down. Your next stroke starts a new workout.
-  - A watch usually only pauses on "finished": press Save on the watch to finish its activity. How apps
-    react to the FTMS status depends on the app.
+  "post-workout" status, and ANT+ receivers see the rower switch to "finished". **Stop connection** (or
+  **KEY2** on the screen) does the same before PiRowFlo shuts down. Your next stroke starts a new workout.
+  - Garmin watches ignore the ANT+ "finished" state (tested December 2026): pause and save the activity on
+    the watch yourself. How apps react to the FTMS status depends on the app.
   - For your own button (GPIO, Bluetooth remote): `supervisorctl signal USR1 <program>` on the Pi, or a
     POST with a JSON body to `/api/end-workout` on the web page, ends the workout the same way
     (see `src/adapters/workout.py`).

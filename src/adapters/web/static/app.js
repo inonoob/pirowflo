@@ -65,7 +65,7 @@
   function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
   function setText(id, text) { var el = $(id); if (el.textContent !== text) el.textContent = text; }
 
-  var END_REASONS = { end: "End workout", stop: "Stop", idle: "5 min without rowing", reset: "monitor reset" };
+  var END_REASONS = { end: "End workout", stop: "Stop connection", idle: "5 min without rowing", reset: "monitor reset" };
   function workoutHint(wk) {
     if (!wk || wk.state !== "ended") return "";
     var at = wk.since ? new Date(wk.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
@@ -107,12 +107,12 @@
     var run = $("run"), hint = "";
     var noOutput = choice.outputs.length === 0;
     if (running) {
-      setLabel(run, "square", "Stop");
+      setLabel(run, "square", "Stop connection");
       run.className = "btn-run stop";
       run.disabled = busy || prog.state === "STOPPING";
       var since = prog.since ? new Date(prog.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       hint = (prog.input ? LABELS[prog.input] + " → " + prog.outputs.map(function (o) { return LABELS[o]; }).join(" + ") : prog.name) +
-        (since ? " · since " + since : "") + ". Stop to change the rower or outputs.";
+        (since ? " · since " + since : "") + ". Stop connection to change the rower or outputs.";
       hint += workoutHint(st && st.live && st.live.workout);
     } else {
       setLabel(run, "play", busy ? "Starting…" : "Start rowing");
