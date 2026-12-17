@@ -23,7 +23,7 @@ ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
         "hr_wanted" (the saved strap PiRowFlo looks for, null in Auto).
     "rower_mode": {"mode": "fav", "wanted": ["My tablet"]}
         how the rower is picked (see devices.py) and the saved rowers it looks for.
-    "seen": [{"kind": "ftms", "name": "Fire Tablet", "address": "AA:..", "rssi": -63,
+    "seen": [{"kind": "ftms", "name": "Android Tablet", "address": "AA:..", "rssi": -63,
               "age_s": 4.0}]
         rowers found during this run's Bluetooth searches, so the web page can offer to save
         them. Newest first.
@@ -63,6 +63,13 @@ def set_input(state, **info):
             _last_data = None
         _input["state"] = state
         _input.update(info)
+
+
+def input_live():
+    """True once the connected rower has sent data. Before that the adapters hand out
+    placeholder zeros, not the rower's totals."""
+    with _lock:
+        return _input["state"] == "connected" and _last_data is not None
 
 
 def input_data():
