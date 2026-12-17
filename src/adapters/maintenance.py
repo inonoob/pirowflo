@@ -421,7 +421,7 @@ def check_state(r, cid, now=None):
     # what the note says: the part that is furthest along
     km_part = c["km"] and since_m / (c["km"] * 1000.0) >= (since_s / (c["months"] * MONTH) if c["months"] else 0)
     if km_part:
-        progress = "%s km since last time" % _thousands(since_m / 1000)
+        progress = "%s m since last time" % _thousands(since_m)
     else:
         progress = _ago(since_s) + " since last time"
     return {"id": cid, "label": label, "on": c["on"], "km": c["km"], "months": c["months"],

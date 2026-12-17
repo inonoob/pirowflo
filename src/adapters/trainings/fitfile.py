@@ -97,34 +97,68 @@ def crc16(data, crc=0):
     return crc
 
 
+def _pack(typ, v, scale):
+    _base, _size, code, invalid = TYPES[typ]
+    if v is None:
+        v = invalid
+    else:
+        v = int(round(v * scale))
+        v = min(max(v, 0), invalid - 1) if invalid else max(v, 0)  # keep in range, never "invalid"
+    return struct.pack("<" + code, v)
+
+
+# Only written when the athlete has a max heart rate and / or FTP (Athlete settings on the web page)
+HR_ZONE, POWER_ZONE, ZONES_TARGET = 8, 9, 7
+FIELDS[HR_ZONE] = [(254, "message_index", "uint16", 1), (1, "high_bpm", "uint8", 1)]
+FIELDS[POWER_ZONE] = [(254, "message_index", "uint16", 1), (1, "high_value", "uint16", 1)]
+FIELDS[ZONES_TARGET] = [(1, "max_heart_rate", "uint8", 1), (3, "functional_threshold_power", "uint16", 1),
+                        (5, "hr_calc_type", "enum", 1), (7, "pwr_calc_type", "enum", 1)]
+HR_ZONES, POWER_ZONES = 6, 7      # zone 0 (below zone 1) to 5; power zones 1 to 7
+
+
+def _extra_fields(hr, power):
+    lap, sess = [], []
+    if hr:
+        lap.append((57, "time_in_hr_zone", "uint32", 1000, HR_ZONES))
+        sess.append((65, "time_in_hr_zone", "uint32", 1000, HR_ZONES))
+    if power:
+        lap += [(60, "time_in_power_zone", "uint32", 1000, POWER_ZONES), (33, "normalized_power", "uint16", 1)]
+        sess += [(68, "time_in_power_zone", "uint32", 1000, POWER_ZONES), (34, "normalized_power", "uint16", 1),
+                 (35, "training_stress_score", "uint16", 10), (36, "intensity_factor", "uint16", 1000),
+                 (45, "threshold_power", "uint16", 1)]
+    return {LAP: lap, SESSION: sess}
+
+
 class FitWriter:
     """Collects messages; bytes() gives the finished file."""
 
-    def __init__(self):
+    def __init__(self, extra=None):
         self.body = bytearray()
         self.local = {}         # global message number -> local message type
+        self.extra = extra or {}  # global message number -> more fields (athlete settings)
+        self.fields = {}
 
     def write(self, mesg, **values):
-        fields = FIELDS[mesg]
         if mesg not in self.local:
             local = len(self.local)
             if local > 15:
                 raise ValueError("too many message types")
+            fields = FIELDS[mesg] + self.extra.get(mesg, [])
             self.local[mesg] = local
+            self.fields[mesg] = fields
             self.body += struct.pack("<BBBHB", 0x40 | local, 0, 0, mesg, len(fields))
-            for num, _name, typ, _scale in fields:
-                base, size, _code, _invalid = TYPES[typ]
-                self.body += struct.pack("<BBB", num, size, base)
+            for f in fields:
+                base, size, _code, _invalid = TYPES[f[2]]
+                count = f[4] if len(f) > 4 else 1      # arrays (time in zones)
+                self.body += struct.pack("<BBB", f[0], size * count, base)
         data = bytearray(struct.pack("<B", self.local[mesg]))
-        for _num, name, typ, scale in fields:
-            _base, _size, code, invalid = TYPES[typ]
+        for f in self.fields[mesg]:
+            _num, name, typ, scale = f[:4]
+            count = f[4] if len(f) > 4 else 1
             v = values.get(name)
-            if v is None:
-                v = invalid
-            else:
-                v = int(round(v * scale))
-                v = min(max(v, 0), invalid - 1) if invalid else max(v, 0)  # keep in range, never "invalid"
-            data += struct.pack("<" + code, v)
+            vs = (list(v) + [None] * count)[:count] if count > 1 else [v]
+            for v in vs:
+                data += _pack(typ, v, scale)
         self.body += data
 
     def bytes(self):
@@ -139,7 +173,7 @@ def _nz(v):
     return v if v else None
 
 
-def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, serial=None):
+def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, serial=None, load=None):
     """FIT bytes for one rowing session.
 
     summary: dict from session.summarize() (start, end, duration_s, distance_m, strokes, kcal, ...)
@@ -147,9 +181,18 @@ def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, seria
     laps:    list of dicts from session.laps()
     """
     start, end = summary["start"], summary["end"]
-    w = FitWriter()
+    load = load or {}
+    hr, power = load.get("hr"), load.get("power")
+    w = FitWriter(_extra_fields(hr, power))
     w.write(FILE_ID, type=4, manufacturer=manufacturer, product=1, serial_number=serial,
             time_created=fit_time(start))
+    if hr or power:
+        w.write(ZONES_TARGET, max_heart_rate=hr and hr["highs"][-1], functional_threshold_power=power and power["ftp"],
+                hr_calc_type=hr and (0 if hr["custom"] else 1), pwr_calc_type=power and 1)
+        for i, high in enumerate(hr["highs"] if hr else []):
+            w.write(HR_ZONE, message_index=i, high_bpm=high)
+        for i, high in enumerate(power["highs"] if power else []):
+            w.write(POWER_ZONE, message_index=i, high_value=high)
     w.write(SPORT, sport=SPORT_FITNESS_EQUIPMENT, sub_sport=SUB_SPORT_INDOOR_ROWING)
     w.write(EVENT, timestamp=fit_time(start), event=EVENT_TIMER, event_type=EVENT_TYPE_START, event_group=0)
 
@@ -159,10 +202,10 @@ def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, seria
                 cadence=r["spm"], power=r["watts"], heart_rate=_nz(r["hr"]),
                 total_cycles=r["strokes"], calories=r["kcal"])
         while li < len(laps) and laps[li]["end"] <= r["t"]:
-            _write_lap(w, li, laps[li])
+            _write_lap(w, li, laps[li], load)
             li += 1
     while li < len(laps):
-        _write_lap(w, li, laps[li])
+        _write_lap(w, li, laps[li], load)
         li += 1
 
     w.write(EVENT, timestamp=fit_time(end), event=EVENT_TIMER, event_type=EVENT_TYPE_STOP_ALL, event_group=0)
@@ -176,14 +219,30 @@ def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, seria
             avg_cadence=s["avg_spm"], max_cadence=s["max_spm"],
             avg_power=s["avg_watts"], max_power=s["max_watts"],
             first_lap_index=0, num_laps=len(laps), trigger=0,
-            avg_stroke_distance=_nz(s["stroke_distance_m"]), total_work=s["work_j"])
+            avg_stroke_distance=_nz(s["stroke_distance_m"]), total_work=s["work_j"],
+            **_load_values(load, "session"))
     utc_offset = _utc_offset(end)
     w.write(ACTIVITY, timestamp=fit_time(end), total_timer_time=s["duration_s"], num_sessions=1, type=0,
             event=EVENT_ACTIVITY, event_type=EVENT_TYPE_STOP, local_timestamp=fit_time(end) + utc_offset)
     return w.bytes()
 
 
-def _write_lap(w, index, lap):
+def _load_values(load, key, index=None):
+    """Zone times / normalized power / IF / TSS for the session (index None) or one lap."""
+    out = {}
+    hr, power = load.get("hr"), load.get("power")
+    if hr:
+        out["time_in_hr_zone"] = hr[key] if index is None else hr[key][index]
+    if power:
+        p = power[key] if index is None else power[key][index]
+        out["time_in_power_zone"] = p["time_s"]
+        out["normalized_power"] = p["np"]
+        if index is None:
+            out.update(training_stress_score=p["tss"], intensity_factor=p["if"], threshold_power=power["ftp"])
+    return out
+
+
+def _write_lap(w, index, lap, load=None):
     w.write(LAP, message_index=index, timestamp=fit_time(lap["end"]), event=EVENT_LAP, event_type=EVENT_TYPE_STOP,
             start_time=fit_time(lap["start"]), total_elapsed_time=lap["time_s"], total_timer_time=lap["time_s"],
             total_distance=lap["distance_m"], total_cycles=lap["strokes"], total_calories=lap["kcal"],
@@ -194,7 +253,7 @@ def _write_lap(w, index, lap):
             lap_trigger=LAP_TRIGGER_DISTANCE if lap["full"] else LAP_TRIGGER_SESSION_END,
             sport=SPORT_FITNESS_EQUIPMENT, sub_sport=SUB_SPORT_INDOOR_ROWING,
             avg_stroke_distance=_nz(lap["strokes"] and lap["distance_m"] / lap["strokes"]),
-            total_work=lap["work_j"])
+            total_work=lap["work_j"], **_load_values(load or {}, "laps", index))
 
 
 def _utc_offset(unix_s):

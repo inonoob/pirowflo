@@ -51,8 +51,10 @@ def read_fit(data):
             mesg, fields = defs[local]
             values = {}
             for num, fsize, base in fields:
-                code = {1: "B", 2: "H", 4: "I"}[fsize]
-                values[num] = struct.unpack("<" + code, data[pos:pos + fsize])[0]
+                bsize = {0x00: 1, 0x02: 1, 0x84: 2, 0x86: 4, 0x8C: 4}[base]
+                code = {1: "B", 2: "H", 4: "I"}[bsize]
+                vals = struct.unpack("<%d%s" % (fsize // bsize, code), data[pos:pos + fsize])
+                values[num] = vals[0] if len(vals) == 1 else list(vals)   # arrays: time in zones
                 pos += fsize
             out.append((mesg, values))
     assert pos == end

@@ -65,6 +65,12 @@
         </div>
       </fieldset>
 
+      <fieldset id="athlete-pick">
+        <legend>Athlete</legend>
+        <div class="chips" id="athlete-chips"></div>
+        <p class="muted small sub" id="athlete-hint"></p>
+      </fieldset>
+
       <div class="run">
         <button type="button" id="run" class="btn-run"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start rowing</button>
         <button type="button" id="end-workout" class="btn-run end" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-flag"/></svg>Save session</button>
@@ -156,6 +162,40 @@
 </main>
 
 <main class="wrap trainings" id="view-trainings" hidden>
+    <div class="card a-athletes">
+      <div class="row-between">
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-user"/></svg> Athletes</h2>
+        <button type="button" class="btn-sm save" id="ath-add"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-plus"/></svg>Add athlete</button>
+      </div>
+      <ul class="devlist" id="ath-list"></ul>
+      <form class="athform" id="ath-form" hidden>
+        <h3 id="ath-form-title">New athlete</h3>
+        <div class="fields">
+          <label>Name <small>shown in the list</small><input name="name" maxlength="30" required autocomplete="off"></label>
+          <label>Max heart rate <small>bpm, optional</small><input name="max_hr" type="number" inputmode="numeric" min="100" max="240"></label>
+          <label>FTP <small>W, optional</small><input name="ftp" type="number" inputmode="numeric" min="30" max="1000"></label>
+          <label>Heart rate strap <small>picks this athlete</small><select name="hr_strap"></select></label>
+        </div>
+        <fieldset class="zones">
+          <legend>Heart rate zones start at <small>(optional, empty = Garmin default 50 / 60 / 75 / 85 / 95 % of max)</small></legend>
+          <div class="zrow">
+            <label><span class="zl"><i class="hz1"></i>Z1</span><input name="z1" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz2"></i>Z2</span><input name="z2" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz3"></i>Z3</span><input name="z3" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz4"></i>Z4</span><input name="z4" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz5"></i>Z5</span><input name="z5" type="number" inputmode="numeric"></label>
+          </div>
+        </fieldset>
+        <fieldset class="zones">
+          <legend>Power zones <small>(worked out from FTP with Garmin's default: 49 / 68 / 82 / 94 / 108 / 135 %)</small></legend>
+          <div class="pzlist" id="ath-pz"></div>
+        </fieldset>
+        <p class="muted small">With max heart rate the FIT file gets time in heart rate zones. With FTP (power you can hold for about an hour) it gets time in power zones, normalized power, IF and TSS. Leave both empty for the basic FIT file. Applies to sessions saved from now on.</p>
+        <div class="flexrow">
+          <button type="submit" class="btn-sm save">Save</button>
+          <button type="button" class="btn-sm" id="ath-cancel">Cancel</button>
+          <button type="button" class="btn-sm" id="ath-reset" hidden>Reset this athlete's totals</button>
+        </div>
+        <p class="error" id="ath-error" role="alert" hidden></p>
+      </form>
+    </div>
+
     <div class="card a-tstats">
       <h2 class="sr-only">Totals</h2>
       <dl class="tstats">
@@ -171,6 +211,7 @@
         <span class="muted small" id="t-count"></span>
       </div>
       <div class="tfilter">
+        <select id="t-athlete" aria-label="Athlete"></select>
         <div class="seg" role="group" aria-label="Show trainings by" id="t-unit">
           <button type="button" data-u="week">Week</button><button type="button" data-u="month">Month</button><button type="button" data-u="all">All</button>
         </div>
@@ -205,6 +246,7 @@
       </div>
       <div class="tiles" id="td-tiles"></div>
       <p class="muted small" id="td-extras" hidden></p>
+      <div id="td-load" hidden></div>
       <div>
         <div class="listhead">500 m splits <span class="muted">· laps in the FIT file</span></div>
         <div class="splits" id="td-splits"></div>
@@ -227,7 +269,7 @@
         </div>
         <div id="m-checks"></div>
         <div class="row-between mfoot">
-          <span class="muted small" id="m-checks-hint">Done starts the count again from today and from the rower's km now.</span>
+          <span class="muted small" id="m-checks-hint">Done starts the count again from today and from the rower's metres now.</span>
           <button type="button" class="link" id="m-edit-checks">Edit checks and intervals</button>
         </div>
       </div>
@@ -315,7 +357,7 @@
     <div class="card a-maint">
       <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg> Maintenance</h2>
       <div class="setting">
-        <p class="muted small">Off by default. Turn on for reminders (bolts, strap, seat, water and chlorine), a lifetime km counter per rower and links to spare parts. Adds the Maintenance tab.</p>
+        <p class="muted small">Off by default. Turn on for reminders (bolts, strap, seat, water and chlorine), a lifetime distance counter per rower and links to spare parts. Adds the Maintenance tab.</p>
         <button type="button" class="switch" role="switch" aria-checked="false" id="sw-maint" aria-label="Maintenance"><i></i></button>
       </div>
       <div class="setting" id="sw-note-row" hidden>

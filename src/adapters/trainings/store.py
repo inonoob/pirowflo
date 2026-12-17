@@ -17,7 +17,7 @@ import re
 import threading
 import time
 
-from adapters.trainings import fitfile
+from adapters.trainings import fitfile, load as training_load
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +46,28 @@ def _write(path, data):
     os.replace(tmp, path)
 
 
-def save(session, interface=None, outputs=None, path=None, tags=None):
+def _load_summary(ld):
+    """What the web page shows of the training load (session level)."""
+    out = {}
+    if ld.get("hr"):
+        out["hr_zones"] = {"highs": ld["hr"]["highs"], "time_s": ld["hr"]["session"]}
+    if ld.get("power"):
+        p = ld["power"]
+        out["power_zones"] = {"highs": p["highs"], "time_s": p["session"]["time_s"]}
+        out.update(ftp=p["ftp"], np=p["session"]["np"], intensity=p["session"]["if"], tss=p["session"]["tss"])
+    return out
+
+
+def save(session, interface=None, outputs=None, path=None, tags=None, athlete=None):
     """Write the FIT file and the summary; returns the training id. tags: extra summary
     fields (water_l: the rower's water level, so sessions can be compared)."""
     d = _dir(path)
     s = session["summary"]
+    try:
+        ld = training_load.analyze(session, athlete)
+    except Exception as e:  # the basic FIT file is still saved
+        logger.warning("Could not work out the training load: %s", e)
+        ld = {}
     with _lock:
         os.makedirs(d, exist_ok=True)
         base = time.strftime("%Y%m%d-%H%M%S", time.localtime(s["start"]))
@@ -59,9 +76,11 @@ def save(session, interface=None, outputs=None, path=None, tags=None):
             n += 1
             tid = "%s-%d" % (base, n)
         maker = fitfile.MANUFACTURER_DEVELOPMENT if interface == "ftms" else fitfile.MANUFACTURER_WATERROWER
-        fit = fitfile.activity(s, session["records"], session["laps"], manufacturer=maker)
+        fit = fitfile.activity(s, session["records"], session["laps"], manufacturer=maker, load=ld)
         summary = {k: v for k, v in s.items()}
         summary.update({k: v for k, v in (tags or {}).items() if k in ("water_l",)})
+        summary["athlete"] = {"id": athlete["id"], "name": athlete["name"]} if athlete else None
+        summary["load"] = _load_summary(ld)
         summary.update(id=tid, interface=interface, outputs=outputs or [], fit_bytes=len(fit),
                        splits=[{"distance_m": l["end_distance_m"], "lap_m": l["distance_m"], "time_s": l["time_s"],
                                 "total_s": l["end"] - s["start"], "pace_s": l["pace_s"], "spm": l["avg_spm"],
@@ -70,15 +89,35 @@ def save(session, interface=None, outputs=None, path=None, tags=None):
         totals = _read_totals(d)          # before writing this session (first use counts the others)
         _write(os.path.join(d, tid + ".fit"), fit)
         _write(os.path.join(d, tid + ".json"), json.dumps(summary).encode())
-        if totals["sessions"] == 0:
-            totals["since"] = min(totals["since"], s["start"])
-        totals["sessions"] += 1
-        for k in TOTAL_KEYS[1:]:
-            totals[k] += s.get(k) or 0
+        _add(totals, s)
+        if athlete:
+            mine = totals["athletes"].get(athlete["id"]) or _zero(s["start"])
+            _add(mine, s)
+            totals["athletes"][athlete["id"]] = mine
         _write_totals(d, totals)
         _prune(d)
     logger.info("Training saved: %s (%d m, %d s, %d bytes FIT)", tid, s["distance_m"], s["duration_s"], len(fit))
     return tid
+
+
+def _zero(since):
+    out = {k: 0 for k in TOTAL_KEYS}
+    out["since"] = int(since)
+    return out
+
+
+def _add(totals, s):
+    if totals["sessions"] == 0:
+        totals["since"] = min(totals["since"], s["start"])
+    totals["sessions"] += 1
+    for k in TOTAL_KEYS[1:]:
+        totals[k] += s.get(k) or 0
+
+
+def _clean_totals(data):
+    out = {k: data[k] if isinstance(data.get(k), (int, float)) else 0 for k in TOTAL_KEYS}
+    out["since"] = data["since"] if isinstance(data.get("since"), (int, float)) else int(time.time())
+    return out
 
 
 def _totals_path(d):
@@ -87,17 +126,17 @@ def _totals_path(d):
 
 def _from_sessions(d):
     """Totals for the sessions on the Pi (first use: they were saved before totals.json)."""
-    out = {k: 0 for k in TOTAL_KEYS}
-    out["since"] = None
+    out = _zero(time.time())
+    out["athletes"] = {}
     for tid in ids(d):
         s = load(tid, d)
         if not s:
             continue
-        out["sessions"] += 1
-        for k in TOTAL_KEYS[1:]:
-            out[k] += s.get(k) or 0
-        out["since"] = min(out["since"] or s["start"], s["start"])
-    out["since"] = out["since"] or int(time.time())
+        _add(out, s)
+        aid = (s.get("athlete") or {}).get("id")
+        if aid:
+            out["athletes"].setdefault(aid, _zero(s["start"]))
+            _add(out["athletes"][aid], s)
     return out
 
 
@@ -105,8 +144,9 @@ def _read_totals(d):
     try:
         with open(_totals_path(d)) as f:
             data = json.load(f)
-        out = {k: data[k] if isinstance(data.get(k), (int, float)) else 0 for k in TOTAL_KEYS}
-        out["since"] = data["since"] if isinstance(data.get("since"), (int, float)) else int(time.time())
+        out = _clean_totals(data)
+        mine = data.get("athletes") if isinstance(data.get("athletes"), dict) else {}
+        out["athletes"] = {k: _clean_totals(v) for k, v in mine.items() if isinstance(v, dict)}
         return out
     except (OSError, ValueError, AttributeError):
         return _from_sessions(d)
@@ -119,20 +159,26 @@ def _write_totals(d, totals):
 def totals(path=None):
     """The odometer: everything rowed since the last reset (or since the first saved session)."""
     out = _read_totals(_dir(path))
-    out["distance_m"] = round(out["distance_m"], 1)
-    out["kcal"] = round(out["kcal"])
+    for t in [out] + list(out["athletes"].values()):
+        t["distance_m"] = round(t["distance_m"], 1)
+        t["kcal"] = round(t["kcal"])
     return out
 
 
-def reset_totals(path=None):
+def reset_totals(path=None, athlete=None):
+    """Zero the odometer (athlete None) or one athlete's totals."""
     d = _dir(path)
     with _lock:
         os.makedirs(d, exist_ok=True)
-        out = {k: 0 for k in TOTAL_KEYS}
-        out["since"] = int(time.time())
+        if athlete:
+            out = _read_totals(d)
+            out["athletes"][athlete] = _zero(time.time())
+        else:
+            out = _zero(time.time())
+            out["athletes"] = _read_totals(d)["athletes"]
         _write_totals(d, out)
-    logger.info("Training totals reset")
-    return out
+    logger.info("Training totals reset%s", " for " + athlete if athlete else "")
+    return totals(path)
 
 
 def ids(path=None):
@@ -192,7 +238,7 @@ def load(tid, path=None):
 
 
 LIST_KEYS = ("id", "start", "duration_s", "distance_m", "pace_s", "avg_watts", "avg_spm", "avg_hr",
-             "strokes", "kcal", "interface", "water_l")
+             "strokes", "kcal", "interface", "water_l", "athlete")
 
 
 def listing(path=None):

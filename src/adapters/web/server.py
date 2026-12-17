@@ -34,6 +34,7 @@ REPO_DIR = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO_DIR, "src"))
 
 from adapters import devices  # noqa: E402  (saved devices, shared with the rower process)
+from adapters import athletes  # noqa: E402  (athlete settings, read by the rower process)
 from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
 from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
 
@@ -519,6 +520,7 @@ def status():
             **STATIC_SYSTEM,
         },
         "devices": devices.load(),
+        "athletes": athletes.load(),
         "scan": scan_status(),
         "choice": read_choice(),
         "maintenance": maintenance_summary(),
@@ -691,6 +693,21 @@ def found_inputs():
 MAINTENANCE_ACTIONS = ("settings", "select", "rower", "check", "done", "water", "add_rower", "add_sensor", "assign", "remove")
 
 
+def athletes_action(action, body):
+    if action == "add":
+        return athletes.add(body)
+    if action == "update":
+        return athletes.update(body.get("id"), body)
+    if action == "remove":
+        return athletes.remove(body.get("id"))
+    if action == "current":
+        return athletes.set_current(body.get("id"))
+    raise ValueError("unknown action: %r" % (action,))
+
+
+ATHLETE_ACTIONS = ("add", "update", "remove", "current")
+
+
 # --- HTTP ----------------------------------------------------------------------------------
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -808,7 +825,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
             elif self.path == "/api/trainings/reset-totals":
                 try:
-                    totals = trainings.reset_totals()
+                    totals = trainings.reset_totals(athlete=body.get("athlete") or None)
                 except OSError as e:
                     self.send_json({"error": "could not reset the totals: %s" % e}, 500)
                     return
@@ -824,6 +841,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_json({"error": "could not save: %s" % e}, 500)
                     return
                 self.send_json({"ok": True, "maintenance": view})
+            elif self.path.startswith("/api/athletes/"):
+                action = self.path[len("/api/athletes/"):]
+                if action not in ATHLETE_ACTIONS:
+                    self.send_json({"error": "not found"}, 404)
+                    return
+                try:
+                    store = athletes_action(action, body)
+                except OSError as e:
+                    self.send_json({"error": "could not save the athletes: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True, "athletes": store})
             elif self.path.startswith("/api/devices/"):
                 action = self.path[len("/api/devices/"):]
                 if action not in DEVICE_ACTIONS:

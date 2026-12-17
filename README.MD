@@ -206,6 +206,11 @@ The page has five tabs (Maintenance only when turned on):
   - Filter the list by **Week** or **Month** (arrows step back in time) or show **All**; the line under the
     filter sums up the period shown.
   - Click a session to see its totals and 500 m splits, **FIT** downloads it, **Delete** removes it.
+  - **Athletes** (optional, for a shared rower): add a profile per person with their max heart rate
+    (and own zone limits if you like), FTP and heart rate strap. Pick who rows on the Session tab, or link
+    a saved ANT+ strap so its owner is picked by itself. The FIT file then also gets time in heart rate and
+    power zones, normalized power, IF and TSS. Without a profile (Guest) you get the basic FIT file.
+    The list and the counters can be filtered by athlete.
   - The total works like an odometer: deleting a session doesn't lower it. **Reset totals** on the System
     tab sets it back to zero (the saved sessions stay).
   - Upload the FIT file on Garmin Connect (**Import data**) to get the rowing session with strokes, pace and
