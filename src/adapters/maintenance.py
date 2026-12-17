@@ -431,7 +431,7 @@ def check_state(r, cid, now=None):
 
 
 def _thousands(x):
-    return "{:,}".format(int(round(x))).replace(",", " ")
+    return "{:,}".format(int(round(x))).replace(",", ".")    # 1.145.969, like the web page
 
 
 def _ago(s):

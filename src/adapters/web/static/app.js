@@ -62,7 +62,7 @@
     var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
     return "Up " + (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min";
   }
-  function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+  function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }  // 1.145.969 m: dots read easier
   function setText(id, text) { var el = $(id); if (el.textContent !== text) el.textContent = text; }
   // a short pop-up at the bottom of the page that goes away by itself (confirmations)
   var toastTimer = null;
@@ -916,7 +916,7 @@
       if (last && last.maintenance) last.maintenance.enabled = maint.enabled;
       renderMaint(); render();
       return true;
-    }).catch(function (e) { mError(e.message); return false; });
+    }).catch(function (e) { mError(e.message); toast("Could not save: " + e.message, 7000); return false; });
   }
 
   function curRower() {

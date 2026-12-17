@@ -144,14 +144,14 @@ def test_states_by_km_and_months(path):
     # 1 900 km later: strap (1 500 km) overdue, listed first, bolts (2 000 km) due soon
     m.count_session("s4", None, None, 1900000, 0, 0, path=path, now=T0 + 2 * DAY)
     note = m.due_note(path, now=T0 + 2 * DAY)
-    assert note == [{"id": "strap", "state": "overdue", "text": "Strap and bungee: 1 900 000 m since last time"},
-                    {"id": "bolts", "state": "soon", "text": "Tighten frame bolts: 1 900 000 m since last time"}]
+    assert note == [{"id": "strap", "state": "overdue", "text": "Strap and bungee: 1.900.000 m since last time"},
+                    {"id": "bolts", "state": "soon", "text": "Tighten frame bolts: 1.900.000 m since last time"}]
     # 6 months later: chlorine overdue, listed first
     later = T0 + 190 * DAY
     m.count_session("s4", None, None, 200000, 0, 0, path=path, now=later)
     note = m.due_note(path, now=later)
     assert note[0] == {"id": "chlorine", "state": "overdue", "text": "Chlorine tablet due"}
-    assert {"id": "bolts", "state": "overdue", "text": "Tighten frame bolts: 2 100 000 m since last time"} in note
+    assert {"id": "bolts", "state": "overdue", "text": "Tighten frame bolts: 2.100.000 m since last time"} in note
     # Done resets it
     m.done("s4", "bolts", path=path, now=later)
     assert "bolts" not in [n["id"] for n in m.due_note(path, now=later)]
