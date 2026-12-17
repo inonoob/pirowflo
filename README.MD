@@ -309,7 +309,7 @@ What has been tested so far. Everything not listed may work too, it just has not
 
 | Setup | Status |
 |---|---|
-| Pi Zero WH, SmartRow app with FTMS rebroadcast (Fire tablet), FIT upload to Garmin Connect | :heavy_check_mark: working (December 2026): imported as indoor rowing, values match the watch |
+| Pi Zero WH, SmartRow app with FTMS rebroadcast (Android tablet), FIT upload to Garmin Connect | :heavy_check_mark: working (December 2026): imported as indoor rowing, values match the watch |
 
 **Watches (ANT+)**
 
