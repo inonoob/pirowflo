@@ -361,7 +361,8 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .mtypes button .ic { width: 20px; height: 20px; color: var(--accent); }
 .mtypes button b { display: block; } .mtypes button small { display: block; color: var(--muted); font-size: 12px; }
 .mtypes .sugg { margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--accent); }
-.mtiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mtiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mtiles .metric:first-child { grid-column: 1 / -1; }  /* lifetime distance gets a whole row: 100.000.000 m fits */
 .mtiles .metric .value { font-size: 26px; }
 .mlink { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--bg); color: var(--text); text-decoration: none; }
 .mlink small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
