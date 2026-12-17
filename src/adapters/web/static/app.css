@@ -374,6 +374,12 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .zbar .bar i.pz3 { background: #4CAF50; } .zbar .bar i.pz4 { background: #FDD835; }
 .zbar .bar i.pz5 { background: #FF9800; } .zbar .bar i.pz6 { background: #E53935; }
 .zbar .bar i.pz7 { background: #8E24AA; }
+.pzlist { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pzlist .pz { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pzlist .pz i { width: 10px; height: 10px; border-radius: 3px; }
+.pzlist i.pz1 { background: #A6A6A6; } .pzlist i.pz2 { background: #1E90FF; } .pzlist i.pz3 { background: #4CAF50; }
+.pzlist i.pz4 { background: #FDD835; } .pzlist i.pz5 { background: #FF9800; } .pzlist i.pz6 { background: #E53935; }
+.pzlist i.pz7 { background: #8E24AA; }
 .zbar .zt { text-align: right; }
 #td-load .listhead { margin-top: 4px; }
 .loadgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
