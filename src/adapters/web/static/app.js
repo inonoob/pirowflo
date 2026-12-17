@@ -1260,7 +1260,7 @@
   }
   function zonePlaceholders() {
     var f = $("ath-form"), mx = Number(f.elements.max_hr.value);
-    [50, 60, 70, 80, 90].forEach(function (p, i) { f.elements["z" + (i + 1)].placeholder = mx ? String(Math.round(mx * p / 100)) : p + " %"; });
+    [50, 60, 75, 85, 95].forEach(function (p, i) { f.elements["z" + (i + 1)].placeholder = mx ? String(Math.floor(mx * p / 100 + 0.5)) : p + " %"; });
   }
   function athAction(action, body) {
     return api("POST", "/api/athletes/" + action, body).then(function (data) {

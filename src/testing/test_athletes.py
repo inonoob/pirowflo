@@ -88,7 +88,8 @@ def test_resolve_by_strap_then_pick():
 
 
 def test_zones():
-    assert athletes.hr_zone_highs({"max_hr": 200}) == [99, 119, 139, 159, 179, 200]
+    assert athletes.hr_zone_highs({"max_hr": 200}) == [99, 119, 149, 169, 189, 200]   # Garmin: 50/60/75/85/95 %
+    assert athletes.hr_zone_highs({"max_hr": 190}) == [94, 113, 142, 161, 180, 190]
     assert athletes.hr_zone_highs({"max_hr": 190, "hr_zones": [100, 120, 140, 160, 175]}) == [99, 119, 139, 159, 174, 190]
     assert athletes.hr_zone_highs({"max_hr": None}) is None
     assert athletes.power_zone_highs({"ftp": 200})[:6] == [110, 150, 180, 210, 240, 300]
@@ -115,7 +116,7 @@ def test_no_settings_no_load():
 def test_fit_with_zones_ftp_np_tss():
     s = a_session()                                              # 140 bpm, 170 W throughout
     ld = load.analyze(s, {"max_hr": 190, "ftp": 200})
-    assert ld["hr"]["session"][3] == len(s["records"])           # 140 bpm: zone 3 (133-151)
+    assert ld["hr"]["session"][2] == len(s["records"])           # 140 bpm: zone 2 (114-142)
     assert ld["power"]["session"]["np"] == 170
     msgs = read_fit(fitfile.activity(s["summary"], s["records"], s["laps"], load=ld))
     target = [v for m, v in msgs if m == fitfile.ZONES_TARGET][0]
@@ -123,7 +124,7 @@ def test_fit_with_zones_ftp_np_tss():
     assert len([1 for m, _ in msgs if m == fitfile.HR_ZONE]) == 6
     assert len([1 for m, _ in msgs if m == fitfile.POWER_ZONE]) == 7
     sess = [v for m, v in msgs if m == fitfile.SESSION][0]
-    assert sess[65][3] == len(s["records"]) * 1000 and len(sess[68]) == 7
+    assert sess[65][2] == len(s["records"]) * 1000 and len(sess[68]) == 7
     assert sess[34] == 170 and sess[45] == 200 and sess[36] == 850   # IF 0.85, scale 1000
     lap = [v for m, v in msgs if m == fitfile.LAP][0]
     assert sum(lap[57]) == 125 * 1000 and lap[33] == 170

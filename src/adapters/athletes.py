@@ -31,7 +31,7 @@ GUEST = {"id": "guest", "name": "Guest", "max_hr": None, "hr_zones": None, "ftp"
 MAX_ATHLETES = 20
 MAX_NAME = 30
 # heart rate zones from the max heart rate (Garmin's default): zone 1 starts at 50 %, 2 at 60 % ...
-HR_ZONE_PCT = (50, 60, 70, 80, 90)
+HR_ZONE_PCT = (50, 60, 75, 85, 95)   # Garmin default (% of max HR): Z1 50-59, Z2 60-74, Z3 75-84, Z4 85-94, Z5 95-100
 # power zones from FTP (Coggan): upper limits of zones 1-6 in % of FTP, zone 7 is above
 POWER_ZONE_PCT = (55, 75, 90, 105, 120, 150)
 
@@ -203,7 +203,7 @@ def hr_zone_highs(a):
     mx = a.get("max_hr")
     if not mx:
         return None
-    starts = a.get("hr_zones") or [int(round(mx * p / 100)) for p in HR_ZONE_PCT]
+    starts = a.get("hr_zones") or [int(mx * p / 100 + 0.5) for p in HR_ZONE_PCT]   # half up, as Garmin shows them
     return [s - 1 for s in starts] + [mx]
 
 
