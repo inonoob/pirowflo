@@ -315,6 +315,61 @@ def cpu_temp_c():
         return None
 
 
+def parse_os_release(text):
+    """KEY=value lines of /etc/os-release, quotes removed."""
+    info = {}
+    for line in (text or "").splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            info[key.strip()] = value.strip().strip('"\'')
+    return info
+
+
+def os_name(os_release_text, rpi_issue_text=None):
+    """Readable OS name, e.g. "Raspberry Pi OS 13 (trixie)".
+
+    Raspberry Pi OS reports itself as Debian (64-bit) or Raspbian (32-bit) in
+    /etc/os-release; /etc/rpi-issue only exists on Raspberry Pi OS images.
+    """
+    info = parse_os_release(os_release_text)
+    if rpi_issue_text and info.get("ID") in ("debian", "raspbian"):
+        name = "Raspberry Pi OS"
+        if info.get("VERSION_ID"):
+            name += " " + info["VERSION_ID"]
+        if info.get("VERSION_CODENAME"):
+            name += " (" + info["VERSION_CODENAME"] + ")"
+        return name
+    return info.get("PRETTY_NAME") or None
+
+
+def os_bits(machine):
+    if machine in ("aarch64", "arm64", "x86_64"):
+        return "64-bit"
+    if machine.startswith("arm") or machine in ("i386", "i686"):
+        return "32-bit"
+    return machine or None
+
+
+def board_model():
+    text = read_text("/proc/device-tree/model")
+    return text.strip("\x00\n ") if text else None
+
+
+def static_system_info():
+    """Facts that only change with a reboot: read once when the web server starts."""
+    uname = os.uname()
+    name = os_name(read_text("/etc/os-release"), read_text("/etc/rpi-issue"))
+    bits = os_bits(uname.machine)
+    return {
+        "model": board_model(),
+        "os": (name + " · " + bits) if name and bits else (name or bits),
+        "kernel": uname.release,
+    }
+
+
+STATIC_SYSTEM = static_system_info()
+
+
 def uptime_s():
     text = read_text("/proc/uptime")
     try:
@@ -461,6 +516,7 @@ def status():
             "s4_usb": s4.get("port") if s4 else None,
             "s4": s4,
             "version": VERSION,
+            **STATIC_SYSTEM,
         },
         "devices": devices.load(),
         "scan": scan_status(),
