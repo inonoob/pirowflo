@@ -516,7 +516,7 @@
   var RNAME = { s4: "S4", sr: "SmartRow", ftms: "FTMS" };
   var OUTNAME = { ble: "Bluetooth", ant: "ANT+" };
   var PAGE = 20;
-  var trainings = [], tMax = 100, tShown = PAGE, tSel = null, tDetail = null, tLoading = false, tTotals = null;
+  var trainings = [], tUsed = 0, tMaxBytes = 0, tShown = PAGE, tSel = null, tDetail = null, tLoading = false, tTotals = null;
   // filter: all, or one calendar week (Monday to Sunday) / month, offset 0 = the current one
   var tUnit = "all", tOffset = 0;
   try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ }
@@ -592,12 +592,15 @@
   function tHour(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
   function tError(msg) { var el = $("t-error"); el.textContent = msg || ""; el.hidden = !msg; }
 
+  function mb(b) { return b >= 10e6 ? Math.round(b / 1e6) + " MB" : (b / 1e6).toFixed(1) + " MB"; }
+
   function loadTrainings() {
     if (tLoading) return;
     tLoading = true;
     api("GET", "/api/trainings").then(function (data) {
       trainings = data.trainings || [];
-      tMax = data.max || 100;
+      tUsed = data.used_bytes || 0;
+      tMaxBytes = data.max_bytes || 0;
       tTotals = data.totals || null;
       tError("");
       if (tSel && !trainings.some(function (t) { return t.id === tSel; })) { tSel = null; tDetail = null; }
@@ -637,7 +640,8 @@
     if (!rows.length && trainings.length) rows.push('<li class="empty">No training in this ' + tUnit + ".</li>");
     if (!rows.length) rows.push('<li class="empty">No trainings yet. Start a session and row: when you stop PiRowFlo (or rest for 5 minutes, or reset the monitor) the session is saved here as a FIT file.</li>');
     setHtml("t-list", rows.join(""));
-    setText("t-count", trainings.length ? trainings.length + " of " + tMax + " kept · oldest removed automatically" : "");
+    setText("t-count", trainings.length ? trainings.length + " saved · " + mb(tUsed) + " of " + mb(tMaxBytes) +
+      " used · oldest removed automatically" : "");
     $("t-foot").hidden = list.length <= PAGE;
     setText("t-shown", "Showing " + Math.min(tShown, list.length) + " of " + list.length);
     $("t-more").hidden = tShown >= list.length;
