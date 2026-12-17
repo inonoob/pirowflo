@@ -8,3 +8,4 @@ src/adapters/screen/settings.ini
 devices.json
 src/logging.conf
 services/supervisord.conf
+/trainings/

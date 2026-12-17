@@ -34,6 +34,7 @@ REPO_DIR = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO_DIR, "src"))
 
 from adapters import devices  # noqa: E402  (saved devices, shared with the rower process)
+from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
 
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
@@ -575,6 +576,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_fit(self, tid):
+        path = trainings.fit_path(tid)
+        if not path:
+            self.send_json({"error": "not found"}, 404)
+            return
+        with open(path, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.ant.fit")
+        self.send_header("Content-Disposition", 'attachment; filename="pirowflo-%s.fit"' % tid)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/":
@@ -583,6 +599,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(status())
         elif path == "/api/log":
             self.send_json(log_view())
+        elif path == "/api/trainings":
+            self.send_json(trainings.listing())
+        elif path.startswith("/api/trainings/"):
+            tid = path[len("/api/trainings/"):]
+            if tid.endswith(".fit"):
+                self.send_fit(tid[:-4])
+                return
+            data = trainings.load(tid)
+            if data is None:
+                self.send_json({"error": "not found"}, 404)
+            else:
+                self.send_json(data)
         else:
             self.send_static(path.lstrip("/"))
 
@@ -620,6 +648,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/scan":
                 start_scan(body.get("what"))
                 self.send_json({"ok": True, "scan": scan_status()})
+            elif self.path == "/api/trainings/delete":
+                try:
+                    trainings.delete(body.get("id"))
+                except OSError as e:
+                    self.send_json({"error": "could not delete the training: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True})
+            elif self.path == "/api/trainings/reset-totals":
+                try:
+                    totals = trainings.reset_totals()
+                except OSError as e:
+                    self.send_json({"error": "could not reset the totals: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True, "totals": totals})
             elif self.path.startswith("/api/devices/"):
                 action = self.path[len("/api/devices/"):]
                 if action not in DEVICE_ACTIONS:

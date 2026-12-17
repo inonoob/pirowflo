@@ -38,6 +38,8 @@
 > - 🌐 a **web page** to control everything from your phone, tablet or PC
 > - 🚣 **FTMS input**: any Bluetooth FTMS rower, and the **SmartRow app's rebroadcast**, so you can use the
 >   SmartRow app and your Garmin watch at the same time
+> - 📈 **Trainings**: every session saved as a **FIT file** on the Pi, ready for Garmin Connect or Strava, with
+>   a history, week/month filter and a rowing odometer on the web page
 > - 🖥️ a redesigned **OLED screen** with live workout data and connection status
 > - 🛠️ an easier **installer** and many fixes for the S4, SmartRow, BLE and ANT+
 >
@@ -53,6 +55,7 @@
 - 📡 **Outputs:** Bluetooth Low Energy for apps, ANT+ for Garmin and other watches, or both at once
 - 🖥️ **Control:** a web page for PC, tablet and phone, or the optional OLED screen with buttons
 - ⌚ **Record natively** on your watch while using your favourite rowing app
+- 📈 **Trainings:** every session saved as a FIT file (indoor rowing with strokes, 500 m laps), with history and totals on the web page
 
 Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
@@ -164,7 +167,7 @@ address, which the OLED screen shows).
   </tr>
 </table>
 
-The page has three tabs:
+The page has four tabs:
 
 - **Session**, for rowing:
   - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
@@ -180,12 +183,29 @@ The page has three tabs:
     heart rate strap in range. During a session the page shows the rowers found and the paired strap.
   - **Saved devices** can be renamed, set as default or removed. They are kept on the Pi in `devices.json`,
     so every browser sees the same list; changes apply at the next start.
+- **Trainings:** every session is saved on the Pi as a FIT file (an indoor rowing activity with 1 s
+  records and a lap every 500 m: time, distance, pace, stroke rate, power, heart rate, strokes, calories).
+  - A session is saved when you stop PiRowFlo, reset the monitor, or rest for 5 minutes. Sessions under
+    100 m are skipped. The newest 100 are kept in `trainings/`; older ones are deleted automatically.
+  - On top: distance, sessions and time of the last 7 days, the last 30 days and in total.
+  - Filter the list by **Week** or **Month** (arrows step back in time) or show **All**; the line under the
+    filter sums up the period shown.
+  - Click a session to see its totals and 500 m splits, **FIT** downloads it, **Delete** removes it.
+  - The total works like an odometer: deleting a session doesn't lower it. **Reset totals** on the System
+    tab sets it back to zero (the saved sessions stay).
+  - Upload the FIT file on Garmin Connect (**Import data**) to get the rowing session with strokes, pace and
+    power, also if your watch has no indoor rowing profile. Strava and other sites read FIT files too.
+    Tested (December 2026): the FIT file uploads to Garmin Connect as an indoor rowing activity and matches
+    the session recorded on the watch.
 - **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
   stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
   and the **Log** of the current run, useful when something does not connect.
 
 <p align="center">
   <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">
+</p>
+<p align="center">
+  <img src="docs/webserver/web-trainings.png" width="720" alt="Trainings tab: past sessions, 500 m splits, FIT download">
 </p>
 <p align="center">
   <img src="docs/webserver/web-system.png" width="720" alt="System tab: Pi information, update, shut down, appearance and log">
@@ -268,6 +288,12 @@ What has been tested so far. Everything not listed may work too, it just has not
 | Raspberry Pi 4, Pi 5, Zero 2 W | not tested yet, reports welcome |
 
 ### Tested outputs: watches and apps
+
+**Trainings (FIT files)**
+
+| Setup | Status |
+|---|---|
+| Pi Zero WH, SmartRow app with FTMS rebroadcast (Fire tablet), FIT upload to Garmin Connect | :heavy_check_mark: working (December 2026): imported as indoor rowing, values match the watch |
 
 **Watches (ANT+)**
 

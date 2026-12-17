@@ -1,0 +1,197 @@
+"""Saved trainings on the Pi: one .fit file and one small .json summary per session, in
+trainings/ at the top of the repository (not in git, kept by updates). Only the newest
+MAX_KEEP sessions are kept; older ones are deleted when a new one is saved.
+
+The rower program writes them (recorder.py), the web page lists, downloads and deletes them.
+
+totals.json in the same folder is the rowing odometer: sessions, distance, time, strokes and
+calories of every saved session since the last reset. It is not lowered when old sessions are
+deleted (automatically or on the web page); only "Reset totals" on the web page sets it to zero.
+"""
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+
+from adapters.trainings import fitfile
+
+logger = logging.getLogger(__name__)
+
+REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+TRAININGS_DIR = os.environ.get("PIROWFLO_TRAININGS_DIR", os.path.join(REPO_DIR, "trainings"))
+MAX_KEEP = 100
+ID_RE = re.compile(r"^\d{8}-\d{6}(-\d{1,2})?$")
+
+TOTAL_KEYS = ("sessions", "distance_m", "duration_s", "strokes", "kcal")
+
+_lock = threading.Lock()
+
+
+def _dir(path):
+    return path or TRAININGS_DIR
+
+
+def valid_id(tid):
+    return isinstance(tid, str) and bool(ID_RE.match(tid))
+
+
+def _write(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def save(session, interface=None, outputs=None, path=None):
+    """Write the FIT file and the summary; returns the training id."""
+    d = _dir(path)
+    s = session["summary"]
+    with _lock:
+        os.makedirs(d, exist_ok=True)
+        base = time.strftime("%Y%m%d-%H%M%S", time.localtime(s["start"]))
+        tid, n = base, 1
+        while os.path.exists(os.path.join(d, tid + ".json")):
+            n += 1
+            tid = "%s-%d" % (base, n)
+        maker = fitfile.MANUFACTURER_DEVELOPMENT if interface == "ftms" else fitfile.MANUFACTURER_WATERROWER
+        fit = fitfile.activity(s, session["records"], session["laps"], manufacturer=maker)
+        summary = {k: v for k, v in s.items()}
+        summary.update(id=tid, interface=interface, outputs=outputs or [], fit_bytes=len(fit),
+                       splits=[{"distance_m": l["end_distance_m"], "lap_m": l["distance_m"], "time_s": l["time_s"],
+                                "total_s": l["end"] - s["start"], "pace_s": l["pace_s"], "spm": l["avg_spm"],
+                                "watts": l["avg_watts"], "hr": l["avg_hr"], "full": l["full"]}
+                               for l in session["laps"]])
+        totals = _read_totals(d)          # before writing this session (first use counts the others)
+        _write(os.path.join(d, tid + ".fit"), fit)
+        _write(os.path.join(d, tid + ".json"), json.dumps(summary).encode())
+        if totals["sessions"] == 0:
+            totals["since"] = min(totals["since"], s["start"])
+        totals["sessions"] += 1
+        for k in TOTAL_KEYS[1:]:
+            totals[k] += s.get(k) or 0
+        _write_totals(d, totals)
+        _prune(d)
+    logger.info("Training saved: %s (%d m, %d s, %d bytes FIT)", tid, s["distance_m"], s["duration_s"], len(fit))
+    return tid
+
+
+def _totals_path(d):
+    return os.path.join(d, "totals.json")
+
+
+def _from_sessions(d):
+    """Totals for the sessions on the Pi (first use: they were saved before totals.json)."""
+    out = {k: 0 for k in TOTAL_KEYS}
+    out["since"] = None
+    for tid in ids(d):
+        s = load(tid, d)
+        if not s:
+            continue
+        out["sessions"] += 1
+        for k in TOTAL_KEYS[1:]:
+            out[k] += s.get(k) or 0
+        out["since"] = min(out["since"] or s["start"], s["start"])
+    out["since"] = out["since"] or int(time.time())
+    return out
+
+
+def _read_totals(d):
+    try:
+        with open(_totals_path(d)) as f:
+            data = json.load(f)
+        out = {k: data[k] if isinstance(data.get(k), (int, float)) else 0 for k in TOTAL_KEYS}
+        out["since"] = data["since"] if isinstance(data.get("since"), (int, float)) else int(time.time())
+        return out
+    except (OSError, ValueError, AttributeError):
+        return _from_sessions(d)
+
+
+def _write_totals(d, totals):
+    _write(_totals_path(d), json.dumps(totals).encode())
+
+
+def totals(path=None):
+    """The odometer: everything rowed since the last reset (or since the first saved session)."""
+    out = _read_totals(_dir(path))
+    out["distance_m"] = round(out["distance_m"], 1)
+    out["kcal"] = round(out["kcal"])
+    return out
+
+
+def reset_totals(path=None):
+    d = _dir(path)
+    with _lock:
+        os.makedirs(d, exist_ok=True)
+        out = {k: 0 for k in TOTAL_KEYS}
+        out["since"] = int(time.time())
+        _write_totals(d, out)
+    logger.info("Training totals reset")
+    return out
+
+
+def ids(path=None):
+    """Saved training ids, newest first."""
+    try:
+        names = os.listdir(_dir(path))
+    except OSError:
+        return []
+    out = [n[:-5] for n in names if n.endswith(".json") and valid_id(n[:-5])]
+    return sorted(out, reverse=True)
+
+
+def _prune(d, keep=None):
+    keep = MAX_KEEP if keep is None else keep
+    for tid in ids(d)[keep:]:
+        _remove(d, tid)
+
+
+def _remove(d, tid):
+    for ext in (".fit", ".json"):
+        try:
+            os.remove(os.path.join(d, tid + ext))
+        except FileNotFoundError:
+            pass
+
+
+def load(tid, path=None):
+    if not valid_id(tid):
+        return None
+    try:
+        with open(os.path.join(_dir(path), tid + ".json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+LIST_KEYS = ("id", "start", "duration_s", "distance_m", "pace_s", "avg_watts", "avg_spm", "avg_hr",
+             "strokes", "kcal", "interface")
+
+
+def listing(path=None):
+    """Summaries for the list (without the splits), newest first."""
+    out = []
+    for tid in ids(path):
+        s = load(tid, path)
+        if s:
+            out.append({k: s.get(k) for k in LIST_KEYS})
+    return {"trainings": out, "max": MAX_KEEP, "totals": totals(path)}
+
+
+def fit_path(tid, path=None):
+    if not valid_id(tid):
+        return None
+    p = os.path.join(_dir(path), tid + ".fit")
+    return p if os.path.isfile(p) else None
+
+
+def delete(tid, path=None):
+    if not valid_id(tid):
+        raise ValueError("bad training id")
+    d = _dir(path)
+    if not os.path.exists(os.path.join(d, tid + ".json")):
+        raise ValueError("training not found")
+    with _lock:
+        _remove(d, tid)
