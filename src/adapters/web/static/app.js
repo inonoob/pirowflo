@@ -1221,7 +1221,7 @@
     var ftp = Number($("ath-form").elements.ftp.value);
     if (!(ftp >= 30)) { setHtml("ath-pz", '<span class="muted small">Enter an FTP to see your 7 power zones.</span>'); return; }
     var w = PZ_PCT.map(function (p) { return Math.round(ftp * p / 100); }), rows = [];
-    for (var z = 7; z >= 1; z--) {
+    for (var z = 1; z <= 7; z++) {     // low to high, like the heart rate zone fields above
       var lo = z === 1 ? 0 : w[z - 2] + 1, hi = z === 7 ? null : w[z - 1];
       rows.push('<span class="pz"><i class="pz' + z + '"></i>Z' + z + " " + (z === 1 ? "up to " + hi : hi === null ? "over " + w[5] : lo + "–" + hi) + " W</span>");
     }
