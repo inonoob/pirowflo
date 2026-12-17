@@ -821,6 +821,7 @@
       return;
     }
     $("m-edit-checks").hidden = !r.type; $("m-edit-rower").hidden = !r.type || mEdit.rower;
+    setText("m-rower-title", r.name);
     $("m-checks-hint").hidden = !r.type;
     renderChecks(r); renderRower(r); renderOdo(r); renderWater(r); renderParts(r);
   }
@@ -868,20 +869,20 @@
     }).join("") + "</div>";
   }
 
-  function linkRow(r) {  // a separated input or rower that is the same hardware after all: join it back
-    var others = maint.rowers.filter(function (x) { return x.id !== r.id; });
-    if (!others.length) return "";
-    return '<div class="mjoin"><span class="muted small">Same rower as ' + (others.length === 1 ? esc(others[0].name) : "another one") +
-      "? Join it: its km move there and its inputs count there.</span><div class=\"mbtns\">" +
-      others.map(function (x) {
-        return '<button type="button" class="btn-sm" data-join="' + esc(x.id) + '" data-name="' + esc(x.name) + '">' + ic("link") + "Join " + esc(x.name) + "</button>";
-      }).join("") + "</div></div>";
-  }
-  function inputsText(r) {
-    return ['<span class="minp">' + esc(r.name) + "</span>"].concat((r.inputs || []).map(function (x) {
-      return '<span class="minp">' + esc(x.name) + ' <button type="button" class="link" data-unlink="' + esc(x.id) + '" data-name="' + esc(x.name) +
-        '" title="Only if you own a second rower: count this input there.">move to 2nd rower</button></span>';
-    })).join("");
+  function sensorsBlock(r) {  // the inputs PiRowFlo reads, each on one rower (S4 + SmartRow + tablet on one WaterRower)
+    var many = maint.rowers.length > 1;
+    var list = (maint.sensors || []).filter(function (x) { return many || x.rower === r.id; });
+    var rows = list.map(function (x) {
+      if (!many) return '<span class="minp">' + esc(x.name) + "</span>";
+      return '<label class="msensor"><span>' + esc(x.name) + '</span><select class="mselect" data-assign="' + esc(x.id) + '" aria-label="Rower of ' + esc(x.name) + '">' +
+        maint.rowers.map(function (o) {
+          return '<option value="' + esc(o.id) + '"' + (o.id === x.rower ? " selected" : "") + ">" + esc(o.name) + "</option>";
+        }).join("") + "</select></label>";
+    }).join("");
+    return '<div class="msensors"><dt>Sensors' + (many ? " (which rower each one is on)" : " (all on this rower)") + "</dt>" +
+      '<dd class="' + (many ? "msensorlist" : "minps") + '">' + (rows || '<span class="muted small">None yet: save your rower on the Devices tab or row one session.</span>') + "</dd>" +
+      '<div class="row-between"><span class="muted small">From your favourites on the Devices tab and the inputs you row with.</span>' +
+      '<button type="button" class="link" id="mr-add">Add rower</button></div></div>';
   }
 
   function renderRower(r) {
@@ -889,7 +890,7 @@
     if (!r.type) {
       var why = r.has_s4 ? "PiRowFlo reads an <b>S4 Monitor</b>, so this is most likely a WaterRower. Please confirm."
         : "Which rower do you row on? The checks depend on it.";
-      html = '<p class="minfo">' + ic("info") + "<span>" + why + "</span></p>" + typeList(r) + linkRow(r);
+      html = '<p class="minfo">' + ic("info") + "<span>" + why + "</span></p>" + typeList(r) + sensorsBlock(r);
     } else if (mEdit.rower) {
       var models = '<option value="">Not set</option>' + Object.keys(maint.models).map(function (m) {
         return '<option value="' + m + '"' + (r.model === m ? " selected" : "") + ">" + esc(maint.models[m]) + "</option>";
@@ -904,15 +905,15 @@
         (r.type === "waterrower" ? '<label>Model<select class="mselect" id="mr-model">' + models + "</select></label>" : "") +
         (water ? '<label>Water level (L)<input class="minput" id="mr-water" type="number" min="' + maint.water_l[0] + '" max="' + maint.water_l[1] + '" step="0.5" value="' + (r.water_l || 17) + '"></label>' : "") +
         '</div><div class="mbtns"><button type="button" class="btn-sm save" id="mr-save">Save</button><button type="button" class="btn-sm" id="mr-cancel">Cancel</button></div>' +
-        (water ? '<p class="muted small">WaterRower: 17 L is standard, never above 19 L (see the tank sticker).</p>' : "") + linkRow(r);
+        (water ? '<p class="muted small">WaterRower: 17 L is standard, never above 19 L (see the tank sticker).</p>' : "") +
+        (maint.rowers.length > 1 ? '<div class="mbtns"><button type="button" class="btn-sm danger" id="mr-remove">' + ic("trash-2") + "Remove this rower</button></div>" : "");
     } else {
       var w = r.type === "waterrower" || r.type === "water";
       html = '<dl class="mkv"><div><dt>Type</dt><dd>' + esc(maint.types[r.type]) + "</dd></div>" +
         (r.type === "waterrower" ? "<div><dt>Model</dt><dd>" + (r.model ? esc(maint.models[r.model].replace(/ \(.*/, "")) : "Not set") + "</dd></div>" : "") +
         (w ? "<div><dt>Water level</dt><dd>" + (r.water_l ? r.water_l + " L" : "–") + "</dd></div>" : "") +
-        '<div class="mwide"><dt>' + ((r.inputs || []).length ? "Inputs (all count on this rower)" : "Input") + '</dt><dd class="minps">' + inputsText(r) + "</dd></div></dl>" +
-        (w ? '<p class="minfo">' + ic("info") + "<span>The water level is saved with every training, so you can compare sessions rowed at the same level.</span></p>" : "") +
-        linkRow(r);
+        "</dl>" + sensorsBlock(r) +
+        (w ? '<p class="minfo">' + ic("info") + "<span>The water level is saved with every training, so you can compare sessions rowed at the same level.</span></p>" : "");
     }
     setHtml("m-rower", html);
   }
@@ -1004,6 +1005,10 @@
   });
   $("m-edit-checks").addEventListener("click", function () { mEdit.checks = !mEdit.checks; renderMaint(); });
   $("m-edit-rower").addEventListener("click", function () { mEdit.rower = true; renderMaint(); });
+  $("view-maintenance").addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.dataset && t.dataset.assign) mAction("assign", { sensor: t.dataset.assign, rower: t.value });
+  });
   $("view-maintenance").addEventListener("click", function (e) {
     var t = e.target.closest("button");
     if (!t) return;
@@ -1023,20 +1028,16 @@
     if (row && t.hasAttribute("data-save-check")) {
       mAction("check", { check: row.dataset.check, km: row.querySelector('[data-f="km"]').value, months: row.querySelector('[data-f="months"]').value }); return;
     }
-    if (t.dataset.unlink) {
-      if (confirm("Only if you own a SECOND, different rower: move " + t.dataset.name + " there? Its sessions then count on that rower. " +
-          "Inputs on the same rower (S4, SmartRow, tablet) belong together, leave them here. You can join it back.")) {
-        mAction("link", { rower: t.dataset.unlink, same_as: "" }).then(function (ok) { if (ok) { mSel = t.dataset.unlink; renderMaint(); } });
-      }
-      return;
-    }
-    if (t.dataset.join) {
-      var to = t.dataset.join;
-      mEdit.rower = false;
-      mAction("link", { rower: r.id, same_as: to }).then(function (ok) { if (ok) { mSel = to; renderMaint(); } });
-      return;
-    }
     switch (t.id) {
+      case "mr-add":
+        mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit.rower = true; renderMaint(); } });
+        break;
+      case "mr-remove":
+        if (confirm("Remove " + r.name + "? Its km and checks are deleted; its sensors go to your other rower.")) {
+          mEdit.rower = false;
+          mAction("remove", { rower: r.id }).then(function (ok) { if (ok) { mSel = maint.current; renderMaint(); } });
+        }
+        break;
       case "mr-save":
         var body = { name: $("mr-name").value, type: $("mr-type").value };
         if ($("mr-model")) body.model = $("mr-model").value;

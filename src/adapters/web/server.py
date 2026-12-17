@@ -580,8 +580,10 @@ def maintenance_action(action, body):
         maintenance.done(rid, body.get("check"), body.get("at"))
     elif action == "water":
         maintenance.water_change(rid, body.get("at"), body.get("water_l"), body.get("dyed"))
-    elif action == "link":
-        maintenance.link(rid, body.get("same_as") or None)
+    elif action == "add_rower":
+        maintenance.add_rower(body.get("name"))
+    elif action == "assign":
+        maintenance.assign(body.get("sensor"), rid)
     elif action == "remove":
         maintenance.remove(rid)
     else:
@@ -598,7 +600,7 @@ def maintenance_view():
     return maintenance.view(prefer_kind=kind)
 
 
-MAINTENANCE_ACTIONS = ("settings", "select", "rower", "check", "done", "water", "link", "remove")
+MAINTENANCE_ACTIONS = ("settings", "select", "rower", "check", "done", "water", "add_rower", "assign", "remove")
 
 
 # --- HTTP ----------------------------------------------------------------------------------
