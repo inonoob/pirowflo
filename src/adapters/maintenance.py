@@ -204,11 +204,35 @@ def saved_rowers(prefer_kind=None):
 
 
 def _primary(data):
-    """The rower new inputs count on: the current one, else the first one that is a rower of
-    its own (not linked to another)."""
-    if data["current"] in data["rowers"]:
-        return resolve(data, data["current"])
-    return next((rid for rid in data["rowers"] if resolve(data, rid) == rid), None)
+    """The rower new inputs count on (the main rower): among the rowers of their own (not
+    linked, not separated with "other rower?"), the current one if it is set up, else the
+    first set-up one, else the current or first one."""
+    rowers = data["rowers"]
+    own = [rid for rid in rowers if resolve(data, rid) == rid and not rowers[rid].get("separate")]
+    cur = resolve(data, data["current"]) if data["current"] in rowers else None
+    cur = cur if cur in own else None
+    if cur and rowers[cur]["type"]:
+        return cur
+    return next((rid for rid in own if rowers[rid]["type"]), cur or (own[0] if own else None))
+
+
+def _join(data, rid, target):
+    """rid counts on target from now on; its km so far move there."""
+    r, t = data["rowers"][rid], data["rowers"][target]
+    for k in ("counted_m", "duration_s", "strokes", "sessions"):
+        t[k] += r[k]
+        r[k] = 0
+    if not t["start_m"] and r["start_m"]:
+        t["start_m"] = r["start_m"]
+    r["start_m"] = 0
+    t["since"] = min(t["since"], r["since"])
+    for o in data["rowers"].values():   # inputs already linked to rid follow it
+        if o.get("same_as") == rid:
+            o["same_as"] = target
+    r["same_as"] = target
+    r["separate"] = False
+    if data["current"] == rid:
+        data["current"] = target
 
 
 def _add_input(data, rid, kind, name, now=None):
@@ -219,10 +243,6 @@ def _add_input(data, rid, kind, name, now=None):
     if primary and primary != rid:
         r["same_as"] = primary
     return r
-
-
-def _unused(r):
-    return not r["same_as"] and not r["type"] and not r["sessions"] and not r["start_m"] and not r["checks"]
 
 
 def _with_saved(data, now=None, prefer_kind=None):
@@ -239,9 +259,10 @@ def _with_saved(data, now=None, prefer_kind=None):
         if data["current"] is None:
             data["current"] = rid
     primary = _primary(data)
-    for rid, r in data["rowers"].items():
-        if rid != primary and _unused(r) and not r.get("separate"):
-            r["same_as"] = primary
+    for rid, r in list(data["rowers"].items()):
+        # one rower unless the user said "other rower?": older files had a rower per input
+        if primary and rid != primary and not r["same_as"] and not r.get("separate"):
+            _join(data, rid, primary)
     return data
 
 
@@ -571,18 +592,7 @@ def link(rid, same_as, path=None):
         target = resolve(data, same_as)
         if target == rid:
             raise ValueError("a rower can't be the same as itself")
-        t = data["rowers"][target]
-        for k in ("counted_m", "duration_s", "strokes", "sessions"):
-            t[k] += r[k]
-            r[k] = 0
-        t["since"] = min(t["since"], r["since"])
-        for x, o in data["rowers"].items():   # inputs already linked to rid follow it
-            if o.get("same_as") == rid:
-                o["same_as"] = target
-        r["same_as"] = target
-        r["separate"] = False
-        if data["current"] == rid:
-            data["current"] = target
+        _join(data, rid, target)
     return _change(fn, path)
 
 

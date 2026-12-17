@@ -281,3 +281,20 @@ def test_same_rower_two_inputs(path):
     m.link("ftms-name-android-tablet", None, path=path)
     ids = {r["id"]: r["odometer_m"] for r in m.view(path, now=T0)["rowers"]}
     assert ids == {"sr-cc1122334455": 6000, "ftms-name-android-tablet": 0}
+
+
+def test_old_file_with_a_rower_per_input_becomes_one(path):
+    """Older versions kept a rower per input (SmartRow and the tablet's FTMS rebroadcast on
+    the same rower showed twice): they join the set-up rower, with their km."""
+    data = m.load(path)
+    for rid, kind, name, km in (("sr-aabbccddee01", "sr", "SmartRow", 5000), ("ftms-name-android-tablet", "ftms", "Android Tablet", 2000)):
+        r = data["rowers"][rid] = m.new_rower(kind, name, T0)
+        r["counted_m"], r["sessions"] = km, 1
+    data["rowers"]["ftms-name-android-tablet"]["type"] = "waterrower"
+    data["current"] = "sr-aabbccddee01"
+    m.save(data, path)
+    v = m.view(path, now=T0)
+    assert len(v["rowers"]) == 1
+    r = v["rowers"][0]
+    assert r["id"] == "ftms-name-android-tablet" and r["odometer_m"] == 7000 and r["type"] == "waterrower"
+    assert r["inputs"] == [{"id": "sr-aabbccddee01", "name": "SmartRow"}]
