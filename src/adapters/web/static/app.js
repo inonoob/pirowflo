@@ -707,9 +707,12 @@
     if (!d) return;
     setText("td-title", tDate(d.start) + " · " + tHour(d.start));
     var outs = (d.outputs || []).map(function (o) { return OUTNAME[o] || o; }).join(" + ");
-    setHtml("td-sub", ic(RIC[d.interface] || "waves") + " " + esc(LABELS[d.interface] || "Rower") + (outs ? " · " + esc(outs) : "") +
-      (d.water_l ? " · " + ic("droplet") + " " + d.water_l + " L water" : "") +
-      (d.athlete ? " · " + ic("user") + " " + esc(d.athlete.name) : ""));
+    // each item (icon + text) stays on one line; only the " · " between items may wrap
+    var items = [ic(RIC[d.interface] || "waves") + " " + esc(LABELS[d.interface] || "Rower")];
+    if (outs) items.push(esc(outs));
+    if (d.water_l) items.push(ic("droplet") + " " + d.water_l + " L water");
+    if (d.athlete) items.push(ic("user") + " " + esc(d.athlete.name));
+    setHtml("td-sub", items.map(function (x) { return '<span class="nw">' + x + "</span>"; }).join(" · "));
     renderLoad(d.load || {});
     var fit = $("td-fit");
     fit.href = "/api/trainings/" + encodeURIComponent(d.id) + ".fit";

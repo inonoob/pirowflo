@@ -406,3 +406,5 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .maint .maddsensor select { flex: 1; min-width: 0; }
 .maint .icon-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
 .maint .icon-x:hover { color: var(--bad); }
+
+.nw { white-space: nowrap; }
