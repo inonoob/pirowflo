@@ -522,13 +522,21 @@ def start_scan(what, scanners=None):
     threading.Thread(target=run, name="scan-" + what, daemon=True).start()
 
 
+def _match(changing):
+    """How a rower from the web page's lists is saved: by name when its address changes."""
+    if changing is None or changing == "":
+        return None  # not said: devices.add guesses from the address
+    return "name" if changing in (True, "true", 1, "1") else "address"
+
+
 def devices_action(action, body):
     """Change the saved devices (POST /api/devices/<action>); returns the new store."""
     if action == "mode":
         return devices.set_mode(body.get("which"), body.get("mode"))
     if action == "save":
         return devices.add(body.get("kind"), body.get("address"), body.get("ant_number"),
-                           body.get("name"), body.get("nick"))
+                           body.get("name"), body.get("nick"),
+                           match=_match(body.get("changing")))
     if action == "rename":
         return devices.rename(body.get("id"), body.get("nick"))
     if action == "default":
