@@ -207,6 +207,7 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .split .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--line2); }
 .split .bar i { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
 .split .bar i.best { background: var(--ok); }
+.split .bar i.worst { background: var(--bad); }
 @media (max-width: 1100px) {
   .trainings { grid-template-areas: "athletes" "stats" "list" "detail"; grid-template-columns: minmax(0, 1fr); }
 }

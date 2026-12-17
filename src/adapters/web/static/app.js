@@ -743,11 +743,12 @@
     var best = paces.length ? Math.min.apply(null, paces) : 0, worst = paces.length ? Math.max.apply(null, paces) : 0;
     var html = '<div class="split shead"><div>Split</div><div>Pace<span class="long"> /500 m</span></div><div>Total</div><div>spm</div><div>W</div><div>bpm</div></div>';
     splits.forEach(function (s, i) {
-      // bar: fastest split full, slowest a fifth
+      // bar: fastest split full and green, slowest a fifth and red (full 500 m splits only)
       var w = !(s.pace_s > 0) ? 0 : (worst > best ? 20 + 80 * (worst - s.pace_s) / (worst - best) : 100);
       w = Math.max(0, Math.min(100, w));
       html += '<div class="split"><div class="at">' + thousands(s.full ? (i + 1) * 500 : s.distance_m) + " m</div>" +
-        '<div class="pace"><span>' + tenths(s.pace_s) + '</span><div class="bar"><i class="' + (s.full && s.pace_s === best && paces.length > 1 ? "best" : "") +
+        '<div class="pace"><span>' + tenths(s.pace_s) + '</span><div class="bar"><i class="' +
+        (s.full && paces.length > 1 && worst > best ? (s.pace_s === best ? "best" : s.pace_s === worst ? "worst" : "") : "") +
         '" style="width:' + w.toFixed(0) + '%"></i></div></div>' +
         "<div>" + clock(s.total_s) + "</div><div>" + (s.spm || dash) + "</div><div>" + (s.watts || dash) + "</div><div>" + (s.hr || dash) + "</div></div>";
     });
