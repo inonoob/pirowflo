@@ -5,7 +5,12 @@ The rower adapters send running totals (distance, strokes, calories) that start 
 monitor shows. A session starts when the distance or the stroke count goes up and counts from
 there. It ends when PiRowFlo stops, when the monitor is reset (totals go down), or after
 IDLE_END_S without moving. Trailing idle seconds are cut off. Sessions shorter than
-MIN_DISTANCE_M are not kept.
+MIN_DISTANCE_M or MIN_DURATION_S are not kept.
+
+A jump in the totals that no rower can do in that time (more than MAX_SPEED_M_S, or
+MAX_STROKES_S strokes a second) is not rowing: the rower or app was connected while it already
+showed a distance, or it sent its totals late. Such a jump moves the baseline instead of adding
+to the session.
 """
 
 import time
@@ -14,6 +19,9 @@ SPLIT_M = 500
 IDLE_END_S = 300          # 5 min without moving ends the session (time for a break between intervals)
 MIN_DISTANCE_M = 100      # shorter sessions (a test pull on the handle) are not saved
 RESET_TOLERANCE_M = 10    # distance going down by more than this = the monitor was reset
+MIN_DURATION_S = 30       # a session must also last this long
+MAX_SPEED_M_S = 10        # faster than any rower (world record pace is about 6 m/s)
+MAX_STROKES_S = 3         # more strokes per second than anyone rows
 
 
 def _num(v):
@@ -55,6 +63,13 @@ class Tracker:
         self.last_move = None
         self.start_t = None
         self.last_t = None
+        self.last_feed = None     # when values last came in
+
+    def _jump(self, ref, cur, now):
+        """True if cur moved further from ref than rowing can since the last values."""
+        dt = max(now - self.last_feed, 1) if self.last_feed is not None else 1
+        return (cur["distance_m"] - ref["distance_m"] > MAX_SPEED_M_S * dt + 5
+                or cur["strokes"] - ref["strokes"] > MAX_STROKES_S * dt + 2)
 
     @property
     def active(self):
@@ -63,6 +78,13 @@ class Tracker:
     def feed(self, values, now):
         """values: the adapters' dict (or None), now: time.monotonic(). Returns a session or None."""
         cur = sample(values) if values else None
+        try:
+            return self._feed(cur, now)
+        finally:
+            if cur is not None:
+                self.last_feed = now
+
+    def _feed(self, cur, now):
         done = None
         if self.active:
             if cur and self.last and (cur["distance_m"] < self.last["distance_m"] - RESET_TOLERANCE_M
@@ -70,6 +92,10 @@ class Tracker:
                 done = self.finish()          # monitor reset: a new session may start from here
                 self.base = self.last = cur
                 return done
+            if cur and self._jump(self.last, cur, now):
+                b = self.base = dict(self.base)   # keep the session's distance where it was
+                for k in ("distance_m", "strokes", "kcal"):
+                    b[k] += max(0, cur[k] - self.last[k])
             if cur:
                 moved = cur["distance_m"] > self.last["distance_m"] or cur["strokes"] > self.last["strokes"]
                 self._record(cur, now)
@@ -83,6 +109,8 @@ class Tracker:
             return None
         if self.base is None or cur["distance_m"] < self.base["distance_m"] or cur["strokes"] < self.base["strokes"]:
             self.base = cur               # first values, or reset while idle
+        elif self._jump(self.last or self.base, cur, now):
+            self.base = cur               # connected mid-row or totals came late: not rowing
         elif cur["distance_m"] > self.base["distance_m"] or cur["strokes"] > self.base["strokes"]:
             self.records = []
             self.start_t = now - 1
@@ -109,7 +137,8 @@ class Tracker:
         start = self.start_t
         self.records = None
         self.base = self.last
-        if not records or records[-1]["distance_m"] < self.min_distance_m:
+        if (not records or records[-1]["distance_m"] < self.min_distance_m
+                or records[-1]["t"] - start < MIN_DURATION_S):
             return None
         offset = self.wall() - self.last_t      # monotonic -> wall clock, at the end (the Pi's clock
         for r in records:                        # may have been set by NTP during the session)
