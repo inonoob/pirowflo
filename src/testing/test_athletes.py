@@ -92,7 +92,7 @@ def test_zones():
     assert athletes.hr_zone_highs({"max_hr": 190}) == [94, 113, 142, 161, 180, 190]
     assert athletes.hr_zone_highs({"max_hr": 190, "hr_zones": [100, 120, 140, 160, 175]}) == [99, 119, 139, 159, 174, 190]
     assert athletes.hr_zone_highs({"max_hr": None}) is None
-    assert athletes.power_zone_highs({"ftp": 200})[:6] == [110, 150, 180, 210, 240, 300]
+    assert athletes.power_zone_highs({"ftp": 200})[:6] == [98, 136, 164, 188, 216, 270]   # Garmin: 49/68/82/94/108/135 %
     assert athletes.power_zone_highs({}) is None
 
 

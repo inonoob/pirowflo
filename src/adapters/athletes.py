@@ -32,8 +32,8 @@ MAX_ATHLETES = 20
 MAX_NAME = 30
 # heart rate zones from the max heart rate (Garmin's default): zone 1 starts at 50 %, 2 at 60 % ...
 HR_ZONE_PCT = (50, 60, 75, 85, 95)   # Garmin default (% of max HR): Z1 50-59, Z2 60-74, Z3 75-84, Z4 85-94, Z5 95-100
-# power zones from FTP (Coggan): upper limits of zones 1-6 in % of FTP, zone 7 is above
-POWER_ZONE_PCT = (55, 75, 90, 105, 120, 150)
+# power zones from FTP (Garmin's default split): upper limits of zones 1-6 in % of FTP, zone 7 is above
+POWER_ZONE_PCT = (49, 68, 82, 94, 108, 135)   # Garmin default (% of FTP): Z1 0-49, Z2 49-68, Z3 68-82, Z4 82-94, Z5 94-108, Z6 108-135, Z7 >135
 
 _lock = threading.Lock()
 
@@ -212,4 +212,4 @@ def power_zone_highs(a):
     ftp = a.get("ftp")
     if not ftp:
         return None
-    return [int(round(ftp * p / 100)) for p in POWER_ZONE_PCT] + [65535 - 1]
+    return [int(ftp * p / 100 + 0.5) for p in POWER_ZONE_PCT] + [65535 - 1]
