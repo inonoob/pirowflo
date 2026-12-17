@@ -171,8 +171,8 @@ The page has five tabs (Maintenance only when turned on):
 
 - **Session**, for rowing:
   - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
-    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop**; stop first to change
-    the rower or outputs.
+    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop connection**: it saves the
+    session and stops PiRowFlo (rower, Bluetooth and ANT+). Stop first to change the rower or outputs.
   - **Connections:** which rower is connected, which app or device is connected over Bluetooth, whether
     ANT+ is broadcasting (and a watch was heard) and the heart rate.
   - **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
@@ -183,10 +183,19 @@ The page has five tabs (Maintenance only when turned on):
     heart rate strap in range. During a session the page shows the rowers found and the paired strap.
   - **Saved devices** can be renamed, set as default or removed. They are kept on the Pi in `devices.json`,
     so every browser sees the same list; changes apply at the next start.
+- **Save session** (Session tab, while you row) ends the session on the Pi and PiRowFlo keeps running for
+  the next one: the FIT file is saved right away, Bluetooth apps get the FTMS "stopped by the user" and
+  "post-workout" status, and the ANT+ rower switches to "finished". **Stop connection** (or **KEY2** on the
+  screen) does the same before PiRowFlo shuts down. Your next stroke starts a new session.
+  - It does not stop your watch: Garmin watches ignore the ANT+ "finished" state (tested December 2026), so
+    pause and save the activity on the watch yourself. How apps react to the FTMS status depends on the app.
+  - For your own button (GPIO, Bluetooth remote): `supervisorctl signal USR1 <program>` on the Pi, or a
+    POST with a JSON body to `/api/end-workout` on the web page, saves the session the same way
+    (see `src/adapters/workout.py`).
 - **Trainings:** every session is saved on the Pi as a FIT file (an indoor rowing activity with 1 s
   records and a lap every 500 m: time, distance, pace, stroke rate, power, heart rate, strokes, calories).
-  - A session is saved when you stop PiRowFlo, reset the monitor, or rest for 5 minutes. Sessions under
-    100 m are skipped. The newest 100 are kept in `trainings/`; older ones are deleted automatically.
+  - A session is saved when you press **Save session**, stop PiRowFlo, reset the monitor, or rest for
+    5 minutes. Sessions under 100 m are skipped. The newest 100 are kept in `trainings/`; older ones are deleted automatically.
   - On top: distance, sessions and time of the last 7 days, the last 30 days and in total.
   - Filter the list by **Week** or **Month** (arrows step back in time) or show **All**; the line under the
     filter sums up the period shown.
@@ -237,7 +246,8 @@ The page adapts to the screen size, so a phone or tablet on the rower works as a
 
 With the OLED screen HAT (installed with `--screen`) you can do the same on the Pi itself:
 
-- **KEY1** starts PiRowFlo, **KEY2** stops it, **KEY3** pressed twice restarts the Pi.
+- **KEY1** starts PiRowFlo, **KEY2** stops it (and saves the session first, see **Save session** above),
+  **KEY3** pressed twice restarts the Pi.
 - **Joystick left/right** switches between Home, Input / Output and Connections. On Input / Output, move
   up/down to highlight and press to select.
 - **Home** shows the status and the IP address, and the live data while you row. After a pause of 60 s it
