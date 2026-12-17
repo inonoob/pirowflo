@@ -590,8 +590,12 @@ def maintenance_action(action, body):
         maintenance.done(rid, body.get("check"), body.get("at"))
     elif action == "water":
         maintenance.water_change(rid, body.get("at"), body.get("water_l"), body.get("dyed"))
-    elif action == "link":
-        maintenance.link(rid, body.get("same_as") or None)
+    elif action == "add_rower":
+        maintenance.add_rower(body.get("name"))
+    elif action == "add_sensor":
+        maintenance.add_sensor(body.get("sensor"), body.get("name"), rid)
+    elif action == "assign":
+        maintenance.assign(body.get("sensor"), rid)
     elif action == "remove":
         maintenance.remove(rid)
     else:
@@ -605,10 +609,30 @@ def maintenance_view():
         kind = (read_choice() or {}).get("input")
     except Exception:
         kind = None
-    return maintenance.view(prefer_kind=kind)
+    view = maintenance.view(prefer_kind=kind)
+    view["available"] = maintenance.available(kind, extra=found_inputs())
+    return view
 
 
-MAINTENANCE_ACTIONS = ("settings", "select", "rower", "check", "done", "water", "link", "remove")
+def found_inputs():
+    """Inputs found without saving them: the S4 on USB and the rowers of the last Bluetooth
+    scan, for the Maintenance tab's Add sensor list."""
+    out = []
+    try:
+        if s4_usb_info():
+            out.append({"id": "s4", "kind": "s4", "name": "S4 Monitor", "source": "usb"})
+    except Exception as e:  # the list is a help, never a reason to fail the page
+        logger.debug("S4 for maintenance: %s", e)
+    with _scan_lock:
+        found = list(_scan["bt"].get("found") or [])
+    for d in found:
+        rid = maintenance.rower_id(d.get("kind"), d.get("address"), d.get("name"), d.get("changing"))
+        if rid and d.get("kind") in ("sr", "ftms") and rid != d.get("kind"):
+            out.append({"id": rid, "kind": d["kind"], "name": d.get("name") or d["kind"], "source": "scan"})
+    return out
+
+
+MAINTENANCE_ACTIONS = ("settings", "select", "rower", "check", "done", "water", "add_rower", "add_sensor", "assign", "remove")
 
 
 # --- HTTP ----------------------------------------------------------------------------------

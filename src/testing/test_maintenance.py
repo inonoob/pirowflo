@@ -31,6 +31,12 @@ def path(tmp_path):
     return str(tmp_path / "maintenance.json")
 
 
+def rower_of(path, rid):
+    """The stored rower that rower or sensor rid counts on."""
+    data = m.load(path)
+    return data["rowers"][m.resolve(data, rid)]
+
+
 def test_off_by_default_and_no_file(path):
     data = m.load(path)
     assert data["enabled"] is False and data["rowers"] == {}
@@ -62,31 +68,41 @@ def test_odometer_counts_even_when_off(path):
     assert m.count_session("sr", "AA:BB:CC:DD:EE:01", "SmartRow", 5000, 1260, 520, path=path, now=T0) == {}
     m.count_session("sr", "AA:BB:CC:DD:EE:01", "SmartRow", 2000, 480, 200, path=path, now=T0 + 10)
     data = m.load(path)
-    sr = data["rowers"]["sr-aabbccddee01"]
+    sr = rower_of(path, "sr-aabbccddee01")
     assert sr["counted_m"] == 7000 and sr["sessions"] == 2 and sr["strokes"] == 720
-    assert data["current"] == "sr-aabbccddee01"
+    assert data["current"] == "rower-1" and data["rowers"]["sr-aabbccddee01"]["same_as"] == "rower-1"
     assert m.count_session("s4", None, None, 0, path=path) == {}   # nothing rowed: not counted
-    assert m.load(path)["rowers"]["sr-aabbccddee01"]["sessions"] == 2
+    assert rower_of(path, "sr-aabbccddee01")["sessions"] == 2
 
 
 def test_one_rower_by_default(path):
-    """Most people have one rower: a new input counts on it, whatever the input."""
+    """Most people have one rower: every sensor counts on "My rower", whatever the input."""
     m.count_session("sr", "AA:BB:CC:DD:EE:01", "SmartRow", 5000, 1260, 520, path=path, now=T0)
     m.count_session("s4", None, "WaterRower S4", 1000, 240, 100, path=path, now=T0 + 20)
     v = m.view(path, now=T0)
     assert len(v["rowers"]) == 1
     r = v["rowers"][0]
-    assert r["id"] == "sr-aabbccddee01" and r["odometer_m"] == 6000
-    assert r["inputs"] == [{"id": "s4", "name": "WaterRower S4"}]
-    assert r["suggested"] == "waterrower" and r["has_s4"]       # an S4 among the inputs: a WaterRower
-    # a second rower: separate the input, it counts on its own from then on
-    m.link("s4", None, path=path)
+    assert r["id"] == "rower-1" and r["name"] == "My rower" and r["odometer_m"] == 6000
+    assert r["sensors"] == [{"id": "sr-aabbccddee01", "name": "SmartRow"}, {"id": "s4", "name": "WaterRower S4"}]
+    assert r["suggested"] == "waterrower" and r["has_s4"]       # an S4 among the sensors: a WaterRower
+    # a second rower: add it and assign the sensor that is on it
+    m.add_rower("Concept2", path=path)
+    m.assign("s4", "rower-2", path=path)
     m.count_session("s4", None, None, 1000, 240, 100, path=path, now=T0 + 30)
-    ids = {x["id"]: x["odometer_m"] for x in m.view(path, now=T0)["rowers"]}
-    assert ids == {"sr-aabbccddee01": 6000, "s4": 1000}
-    # and stays separate (not joined again as "unused")
-    m.set_settings(enabled=True, path=path)
-    assert len(m.view(path, now=T0)["rowers"]) == 2
+    v = m.view(path, now=T0)
+    assert {x["id"]: x["odometer_m"] for x in v["rowers"]} == {"rower-1": 6000, "rower-2": 1000}
+    assert {x["id"]: x["rower"] for x in v["sensors"]} == {"sr-aabbccddee01": "rower-1", "s4": "rower-2"}
+    # a new sensor goes to the current rower (the one rowed last)
+    m.select("rower-1", path=path)
+    m.count_session("ftms", "CC:00:00:00:00:09", "FTMS rower", 500, 100, 50, path=path, now=T0 + 40)
+    assert rower_of(path, "ftms-cc0000000009")["name"] == "My rower"
+    # removing a rower gives its sensors to the other one; the last rower stays
+    m.remove("rower-2", path=path)
+    assert rower_of(path, "s4")["name"] == "My rower"
+    with pytest.raises(ValueError):
+        m.remove("rower-1", path=path)
+    with pytest.raises(ValueError):
+        m.assign("rower-1", "s4", path=path)
 
 
 def setup_waterrower(path, now=T0):
@@ -97,7 +113,7 @@ def setup_waterrower(path, now=T0):
 
 def test_type_gives_checks(path):
     setup_waterrower(path)
-    r = m.load(path)["rowers"]["s4"]
+    r = rower_of(path, "s4")
     assert set(r["checks"]) == {"chlorine", "bolts", "seat", "strap", "rail"}
     assert r["water_l"] == 17
     m.set_rower("s4", {"type": "air"}, path=path, now=T0)
@@ -129,9 +145,9 @@ def test_chlorine_tablets_water_change_and_dye(path):
     setup_waterrower(path)
     m.done("s4", "chlorine", path=path, now=T0 + DAY)
     m.done("s4", "chlorine", path=path, now=T0 + 2 * DAY)
-    assert m.load(path)["rowers"]["s4"]["tablets"] == 2
+    assert rower_of(path, "s4")["tablets"] == 2
     m.water_change("s4", at=T0 + 10 * DAY, water_l=17.5, path=path, now=T0 + 20 * DAY)
-    r = m.load(path)["rowers"]["s4"]
+    r = rower_of(path, "s4")
     assert r["tablets"] == 0 and r["water_changed"] == T0 + 10 * DAY and r["water_l"] == 17.5
     assert r["checks"]["chlorine"]["done_at"] == T0 + 10 * DAY
     v = m.view(path, now=T0 + 20 * DAY)["rowers"][0]
@@ -139,7 +155,7 @@ def test_chlorine_tablets_water_change_and_dye(path):
     # dyed water: chlorine paused, never in the note
     m.set_rower("s4", {"dyed": True}, path=path)
     later = T0 + 400 * DAY
-    st = m.check_state(m.load(path)["rowers"]["s4"], "chlorine", later)
+    st = m.check_state(rower_of(path, "s4"), "chlorine", later)
     assert st["state"] == "paused"
     assert "chlorine" not in [n["id"] for n in m.due_note(path, now=later)]
 
@@ -147,7 +163,7 @@ def test_chlorine_tablets_water_change_and_dye(path):
 def test_future_date_is_today(path):
     setup_waterrower(path)
     m.water_change("s4", at=T0 + 999 * DAY, path=path, now=T0)
-    assert m.load(path)["rowers"]["s4"]["water_changed"] == T0
+    assert rower_of(path, "s4")["water_changed"] == T0
 
 
 def test_water_level_limits(path):
@@ -172,7 +188,7 @@ def test_check_settings(path):
     setup_waterrower(path)
     m.set_check("s4", "rail", on=False, path=path)
     m.set_check("s4", "bolts", km=1000, months=0, path=path)
-    r = m.load(path)["rowers"]["s4"]
+    r = rower_of(path, "s4")
     assert r["checks"]["rail"]["on"] is False and r["checks"]["bolts"]["km"] == 1000
     with pytest.raises(ValueError):
         m.set_check("s4", "bolts", km=0, months=0, path=path)
@@ -218,7 +234,7 @@ def test_recorder_counts_and_tags_water_level(tmp_path):
     rec.stop()
     saved = store.listing(tdir)["trainings"]
     assert len(saved) == 1 and saved[0]["water_l"] == 18
-    r = m.load(mpath)["rowers"]["s4"]
+    r = rower_of(mpath, "s4")
     assert r["sessions"] == 2 and r["counted_m"] > 3000 + 1000
 
 
@@ -246,38 +262,45 @@ def test_saved_rowers_from_devices_tab(path, tmp_path):
     devices.add("sr", "CC:11:22:33:44:55", name="SmartRow", nick="Club rower", path=dpath)
     devices.add("ftms", "5A:00:00:00:00:0F", name="Android Tablet", nick="My tablet", path=dpath, match="name")
     devices.add("s4", "ABC123", name="S4 Monitor", path=dpath)
+    # favourites are offered in "Add sensor" (the kind chosen on the Session page first) ...
+    av = m.available("ftms", path=path, extra=[{"id": "s4", "kind": "s4", "name": "S4 Monitor", "source": "usb"},
+                                               {"id": "ftms-cc0000000009", "kind": "ftms", "name": "FTMS rower", "source": "scan"}])
+    assert [(x["id"], x["source"]) for x in av] == [("ftms-name-android-tablet", "favourite"), ("sr-cc1122334455", "favourite"),
+                                                    ("s4", "favourite"), ("ftms-cc0000000009", "scan")]
     v = m.view(path, now=T0, prefer_kind="ftms")
-    # shown before any session, as inputs of one rower; the kind chosen on the Session page first
-    assert len(v["rowers"]) == 1 and v["rowers"][0]["id"] == "ftms-name-android-tablet"
-    assert v["rowers"][0]["name"] == "My tablet" and v["rowers"][0]["odometer_m"] == 0
-    assert {x["id"] for x in v["rowers"][0]["inputs"]} == {"sr-cc1122334455", "s4"}
-    assert v["current"] == "ftms-name-android-tablet"
-    # a session over any of them counts on that one rower
-    m.set_rower("ftms-name-android-tablet", {"type": "waterrower"}, path=path, now=T0)
-    m.count_session("sr", "CC:11:22:33:44:55", "SmartRow", 2000, 600, 200, path=path, now=T0)
-    assert m.view(path, now=T0, prefer_kind="ftms")["rowers"][0]["odometer_m"] == 2000
-
-
-def test_same_rower_two_inputs(path):
-    """A SmartRow and the tablet rebroadcasting it are one WaterRower."""
-    setup = dict(path=path, now=T0)
-    m.count_session("sr", "CC:11:22:33:44:55", "SmartRow", 3000, 600, 300, **setup)
-    m.count_session("ftms", "5A:00:00:00:00:11", "Android Tablet", 2000, 400, 200, changing=True, **setup)
-    m.set_settings(enabled=True, path=path)
-    m.set_rower("sr-cc1122334455", {"type": "waterrower", "water_l": 18}, **setup)
-    m.link("ftms-name-android-tablet", "sr-cc1122334455", path=path)
-    v = m.view(path, now=T0)
-    assert [r["id"] for r in v["rowers"]] == ["sr-cc1122334455"]
-    r = v["rowers"][0]
-    assert r["odometer_m"] == 5000 and r["inputs"] == [{"id": "ftms-name-android-tablet", "name": "Android Tablet"}]
-    assert v["current"] == "sr-cc1122334455"
-    # later sessions over the tablet count on the SmartRow's rower, with its water level
-    tags = m.count_session("ftms", "5A:00:00:00:00:12", "Android Tablet", 1000, 200, 100, changing=True, **setup)
-    assert tags == {"water_l": 18}
-    assert m.view(path, now=T0)["rowers"][0]["odometer_m"] == 6000
+    assert v["sensors"] == [] and v["rowers"][0]["id"] == "rower-1"
+    # ... and become sensors when added to a rower, before any session, with their nicknames
+    m.add_sensor("ftms-name-android-tablet", path=path)
+    m.add_sensor("sr-cc1122334455", path=path)
+    m.add_rower("Concept2", path=path)
+    m.add_sensor("ftms-cc0000000009", "FTMS rower", "rower-2", path=path)
+    v = m.view(path, now=T0, prefer_kind="ftms")
+    assert [x["name"] for x in v["rowers"][0]["sensors"]] == ["My tablet", "Club rower"]
+    assert v["rowers"][1]["sensors"] == [{"id": "ftms-cc0000000009", "name": "FTMS rower"}]
+    assert [x["id"] for x in m.available("ftms", path=path)] == ["s4"]
     with pytest.raises(ValueError):
-        m.link("sr-cc1122334455", "ftms-name-android-tablet", path=path)   # would point at itself
-    # unlink: the tablet is its own rower again, the km stay
-    m.link("ftms-name-android-tablet", None, path=path)
-    ids = {r["id"]: r["odometer_m"] for r in m.view(path, now=T0)["rowers"]}
-    assert ids == {"sr-cc1122334455": 6000, "ftms-name-android-tablet": 0}
+        m.add_sensor("rower-1", path=path)
+    # a session over a sensor counts on its rower; a sensor removed is offered again
+    m.count_session("sr", "CC:11:22:33:44:55", "SmartRow", 2000, 600, 200, path=path, now=T0)
+    assert m.view(path, now=T0)["rowers"][0]["odometer_m"] == 2000
+    m.remove("sr-cc1122334455", path=path)
+    assert "sr-cc1122334455" in [x["id"] for x in m.available(path=path)]
+
+def test_old_file_with_a_rower_per_input_becomes_one(path):
+    """Older versions kept a rower per input (SmartRow and the tablet's FTMS rebroadcast on
+    the same rower showed twice): they become one rower, "My rower", with the set-up one's
+    settings and all their km."""
+    data = m.load(path)
+    for rid, kind, name, km in (("sr-aabbccddee01", "sr", "SmartRow", 5000), ("ftms-name-android-tablet", "ftms", "Android Tablet", 2000)):
+        r = data["rowers"][rid] = m.new_rower(kind, name, T0)
+        r["counted_m"], r["sessions"] = km, 1
+    data["rowers"]["ftms-name-android-tablet"]["type"] = "waterrower"
+    data["rowers"]["s4"] = dict(m.new_rower("s4", None, T0), counted_m=1000, sessions=1, separate=True, start_m=0)
+    data["current"] = "sr-aabbccddee01"
+    m.save(data, path)
+    v = m.view(path, now=T0)
+    assert [(r["id"], r["name"], r["odometer_m"], r["type"]) for r in v["rowers"]] == [("rower-1", "My rower", 8000, "waterrower")]
+    assert {x["id"]: x["rower"] for x in v["sensors"]} == {
+        "sr-aabbccddee01": "rower-1", "ftms-name-android-tablet": "rower-1", "s4": "rower-1"}
+    m.set_settings(enabled=True, path=path)        # the change is kept, and stays the same
+    assert m.load(path)["rowers"]["rower-1"]["counted_m"] == 8000 and len(m.view(path, now=T0)["rowers"]) == 1
