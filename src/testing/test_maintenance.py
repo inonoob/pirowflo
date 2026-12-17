@@ -122,6 +122,22 @@ def test_type_gives_checks(path):
     assert v["parts_url"] is None
 
 
+def test_reset_odometer(path):
+    setup_waterrower(path)
+    m.set_rower("s4", {"start_km": 1000}, path=path, now=T0)
+    m.count_session("s4", None, None, 500, 120, 50, path=path, now=T0 + DAY)
+    before = rower_of(path, "s4")
+    assert m.odometer_m(before) == 1003500 and before["checks"]["bolts"]["done_m"] == 1003000
+    m.reset_odometer("s4", path=path, now=T0 + 2 * DAY)
+    r = rower_of(path, "s4")
+    assert m.odometer_m(r) == 0 and r["duration_s"] == 0 and r["strokes"] == 0 and r["sessions"] == 0
+    assert r["since"] == T0 + 2 * DAY and r["type"] == "waterrower"
+    assert r["checks"]["bolts"]["done_m"] == -500   # the 500 m since last done are kept
+    assert m.check_state(r, "bolts", now=T0 + 2 * DAY)["since_m"] == 500
+    m.count_session("s4", None, None, 700, 0, 0, path=path, now=T0 + 3 * DAY)
+    assert m.odometer_m(rower_of(path, "s4")) == 700
+
+
 def test_states_by_km_and_months(path):
     setup_waterrower(path)
     assert m.due_note(path, now=T0 + DAY) == []

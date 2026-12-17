@@ -642,6 +642,8 @@ def maintenance_action(action, body):
     elif action == "rower":
         fields = {k: body[k] for k in ("type", "model", "name", "water_l", "dyed", "start_km") if k in body}
         maintenance.set_rower(rid, fields)
+    elif action == "reset_odometer":
+        maintenance.reset_odometer(rid)
     elif action == "check":
         maintenance.set_check(rid, body.get("check"), body.get("on"), body.get("km"), body.get("months"))
     elif action == "done":
@@ -690,7 +692,7 @@ def found_inputs():
     return out
 
 
-MAINTENANCE_ACTIONS = ("settings", "select", "rower", "check", "done", "water", "add_rower", "add_sensor", "assign", "remove")
+MAINTENANCE_ACTIONS = ("settings", "select", "rower", "reset_odometer", "check", "done", "water", "add_rower", "add_sensor", "assign", "remove")
 
 
 def athletes_action(action, body):

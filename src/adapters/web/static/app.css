@@ -199,6 +199,11 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .tstats dd { margin: 2px 0 0; }
 .tstats dd:nth-of-type(1) { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tfilter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.tselects { display: flex; flex-wrap: wrap; gap: 8px; }
+.sortby { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.sortby[aria-pressed="true"] { color: var(--accent); text-decoration: none; }
+.sortby[aria-pressed="true"]::after { content: " ▾"; }
+.c-power small { display: block; font-size: 12px; color: var(--muted); }
 .tperiod { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
 .tperiod span { min-width: 150px; text-align: center; }
 .tperiod .icon-btn { color: var(--text); }
@@ -375,6 +380,8 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 #m-rower, #m-odo, #m-water, #m-parts { display: flex; flex-direction: column; gap: 14px; }
 #m-odo .row-between { flex-wrap: nowrap; }
 #m-odo .link { white-space: nowrap; padding: 0; }
+.mlinks { display: inline-flex; flex-wrap: wrap; gap: 6px 16px; }
+.link.danger { color: var(--bad); }
 .mcheck .btn-sm { min-width: 124px; justify-content: center; }
 @media (max-width: 560px) { .mcheck .btn-sm { min-width: 0; } #m-odo .row-between { flex-wrap: wrap; } }
 /* Five tabs (Maintenance on) on a phone: icons only, the open tab keeps its name */
@@ -397,7 +404,7 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .athform .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
 .athform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .athform small { font-size: 11px; }
-.athform input, .athform select, #t-athlete { font: inherit; font-size: 15px; color: var(--text); background: var(--card); border: 1px solid var(--line2); border-radius: 8px; min-height: 40px; padding: 0 10px; min-width: 0; }
+.athform input, .athform select, #t-athlete, #t-sort { font: inherit; font-size: 15px; color: var(--text); background: var(--card); border: 1px solid var(--line2); border-radius: 8px; min-height: 40px; padding: 0 10px; min-width: 0; }
 .athform p { margin: 0; }
 .zones .zrow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .zones legend { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 13px; margin-bottom: 6px; }
@@ -446,3 +453,9 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .maint .icon-x:hover { color: var(--bad); }
 
 .nw { white-space: nowrap; }
+
+/* Pop-up confirmation at the bottom (e.g. "Session saved"), goes away by itself */
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 50; max-width: min(560px, calc(100% - 32px)); padding: 12px 18px; border-radius: 12px;
+  background: var(--text); color: var(--bg); font-size: 14px; font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0; pointer-events: none; transform: translate(-50%, 16px); transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }

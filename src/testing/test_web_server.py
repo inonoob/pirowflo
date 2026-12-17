@@ -126,3 +126,12 @@ def test_file_fallback_shows_only_the_last_run():
              "2026-12-13 08:51:12,1 - x - INFO - rowing"]
     assert server.last_run_lines(lines) == lines[2:]
     assert server.last_run_lines(lines[1:2]) == lines[1:2]
+
+
+def test_every_maintenance_action_is_allowed():
+    # the page posts to /api/maintenance/<action>: each action the handler knows must be let through
+    import inspect
+    src = inspect.getsource(server.maintenance_action)
+    for action in server.MAINTENANCE_ACTIONS:
+        assert 'action == "%s"' % action in src
+    assert "reset_odometer" in server.MAINTENANCE_ACTIONS

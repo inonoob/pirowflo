@@ -247,7 +247,9 @@ def listing(path=None):
     for tid in ids(path):
         s = load(tid, path)
         if s:
-            out.append({k: s.get(k) for k in LIST_KEYS})
+            row = {k: s.get(k) for k in LIST_KEYS}
+            row["tss"] = (s.get("load") or {}).get("tss")   # for sorting the list by TSS
+            out.append(row)
     return {"trainings": out, "max_bytes": MAX_BYTES, "used_bytes": used_bytes(path), "totals": totals(path)}
 
 

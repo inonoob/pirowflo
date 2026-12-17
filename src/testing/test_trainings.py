@@ -287,6 +287,7 @@ def test_save_list_load_delete():
     assert store.fit_path(tid, d).endswith(tid + ".fit")
     lst = store.listing(d)
     assert lst["max_bytes"] == store.MAX_BYTES and lst["used_bytes"] > 0 and lst["trainings"][0]["interface"] == "sr"
+    assert "tss" in lst["trainings"][0]          # the list can be sorted by TSS
     full = store.load(tid, d)
     assert len(full["splits"]) == 11 and full["splits"][0]["pace_s"] == 125.0 and full["outputs"] == ["ble", "ant"]
     read_fit(open(store.fit_path(tid, d), "rb").read())

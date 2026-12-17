@@ -214,7 +214,13 @@
         <span class="muted small" id="t-count"></span>
       </div>
       <div class="tfilter">
-        <select id="t-athlete" aria-label="Athlete"></select>
+        <div class="tselects">
+          <select id="t-athlete" aria-label="Athlete"></select>
+          <select id="t-sort" aria-label="Sort by">
+            <option value="date">Newest first</option><option value="distance">Longest distance</option>
+            <option value="pace">Fastest pace</option><option value="tss">Highest TSS</option>
+          </select>
+        </div>
         <div class="seg" role="group" aria-label="Show trainings by" id="t-unit">
           <button type="button" data-u="week">Week</button><button type="button" data-u="month">Month</button><button type="button" data-u="all">All</button>
         </div>
@@ -226,7 +232,7 @@
       </div>
       <p class="muted small tsum" id="t-sum"></p>
       <div class="tlist">
-        <div class="trow thead" aria-hidden="true"><div>Date</div><div>Rower</div><div>Time</div><div>Distance</div><div>Pace</div><div>Power</div><div></div></div>
+        <div class="trow thead" id="t-head"><div>Date</div><div>Rower</div><div>Time</div><div><button type="button" class="sortby" data-sort="distance">Distance</button></div><div><button type="button" class="sortby" data-sort="pace">Pace</button></div><div><button type="button" class="sortby" data-sort="tss">W · TSS</button></div><div></div></div>
         <ul id="t-list"></ul>
       </div>
       <div class="row-between tfoot" id="t-foot" hidden>
@@ -379,6 +385,7 @@
     </div>
 </main>
 
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
 </html>
