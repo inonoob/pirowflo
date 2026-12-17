@@ -66,6 +66,13 @@ def set_input(state, **info):
         _input.update(info)
 
 
+def input_live():
+    """True once the connected rower has sent data. Before that the adapters hand out
+    placeholder zeros, not the rower's totals."""
+    with _lock:
+        return _input["state"] == "connected" and _last_data is not None
+
+
 def input_data():
     """Call on every message from the rower."""
     global _last_data

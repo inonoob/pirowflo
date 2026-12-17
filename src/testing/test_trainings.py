@@ -189,6 +189,76 @@ def test_short_pulls_are_not_kept():
     assert session.Tracker().finish() is None
 
 
+def test_baseline_is_the_first_real_reading():
+    # PiRowFlo connected to the SmartRow app's rebroadcast while the app already showed 172 m.
+    # Before the rower connects the adapter sends placeholder zeros; the recorder hands those
+    # in as None. The 172 m already shown must not count as rowed.
+    tr = session.Tracker(wall=lambda: T0)
+    data = [(990 + i, None) for i in range(5)]
+    data += [(t, dict(v, total_distance_m=v["total_distance_m"] + 172, total_strokes=v["total_strokes"] + 20))
+             for t, v in rows(seconds=300)]
+    run(tr, data)
+    s = tr.finish()["summary"]
+    assert s["distance_m"] == 4 * 294 and s["strokes"] == int(294 / 2.5)
+
+
+def test_app_showing_a_distance_without_rowing_is_no_session():
+    tr = session.Tracker(wall=lambda: T0)
+    still = dict(rows(seconds=1)[0][1], total_distance_m=172, total_strokes=20)
+    run(tr, [(1000, None), (1001, None)] + [(1002 + i, still) for i in range(400)])
+    assert not tr.active and tr.finish() is None
+
+
+def test_ftms_totals_not_arrived_yet_are_not_a_baseline():
+    # Rower Data split over two messages: strokes first, the distance a moment later.
+    tr = session.Tracker(wall=lambda: T0)
+    v = rows(seconds=1)[0][1]
+    first = dict(v, total_distance_m=0, total_strokes=20, totals_known=False)
+    still = dict(v, total_distance_m=172, total_strokes=20, totals_known=True)
+    run(tr, [(1000, first)] + [(1001 + i, still) for i in range(400)])
+    assert not tr.active and tr.finish() is None
+
+
+def test_recorder_ignores_values_while_no_rower_is_connected():
+    d = tempfile.mkdtemp()
+    q = LatestDeque(maxlen=1)
+    live = [False]
+    rec = recorder.Recorder([q], "ftms", ["BLE"], path=d, live=lambda: live[0])
+    q.append(dict(rows(seconds=1)[0][1]))          # placeholder zeros while searching
+    rec.tick(now=999)
+    live[0] = True
+    for t, v in rows(seconds=200):
+        q.append(dict(v, total_distance_m=v["total_distance_m"] + 172))
+        rec.tick(now=t)
+    rec.stop()
+    assert store.load(store.ids(d)[0], d)["distance_m"] == 4 * 194
+
+
+def test_input_live_needs_data_from_a_connected_rower():
+    from adapters import connstatus
+    connstatus.set_input("searching")
+    assert not connstatus.input_live()
+    connstatus.set_input("connected")
+    assert not connstatus.input_live()
+    connstatus.input_data()
+    assert connstatus.input_live()
+    connstatus.set_input("lost")
+    assert not connstatus.input_live()
+
+
+def test_ftms_values_say_when_the_distance_has_arrived():
+    import sys
+    import types
+    for name in ("gatt", "dbus"):           # BlueZ bindings, not needed for the values
+        sys.modules.setdefault(name, types.ModuleType(name))
+    sys.modules["gatt"].DeviceManager = sys.modules["gatt"].Device = object
+    from adapters.ftms import ftmstobleant
+    dl = ftmstobleant.DataLogger()
+    assert dl.values()["totals_known"] is False
+    dl.fields.update(total_distance=172)
+    assert dl.values()["totals_known"] is True
+
+
 def test_splits_and_smartrow_extras():
     s = a_session(extras=True)
     laps = s["laps"]
@@ -283,7 +353,7 @@ def test_totals_start_from_sessions_saved_before():
 def test_recorder_reads_the_values_and_saves_on_stop():
     d = tempfile.mkdtemp()
     q = LatestDeque(maxlen=1)
-    rec = recorder.Recorder([LatestDeque(maxlen=1), q], "ftms", ["BLE"], path=d)
+    rec = recorder.Recorder([LatestDeque(maxlen=1), q], "ftms", ["BLE"], path=d, live=lambda: True)
     for t, v in rows(seconds=200):
         q.append(v)
         q.popleft()                     # the BLE thread empties the deque: latest stays
@@ -298,7 +368,7 @@ def test_recorder_never_raises_on_save_errors():
     path = os.path.join(tempfile.mkdtemp(), "file")
     open(path, "w").close()             # a file where the folder should be
     q = LatestDeque(maxlen=1)
-    rec = recorder.Recorder([q], "s4", [], path=path)
+    rec = recorder.Recorder([q], "s4", [], path=path, live=lambda: True)
     for t, v in rows(seconds=150):
         q.append(v)
         rec.tick(now=t)

@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 
+from adapters import connstatus
 from adapters.trainings import session, store
 
 logger = logging.getLogger(__name__)
@@ -19,18 +20,21 @@ INTERVAL_S = 1.0
 
 class Recorder(threading.Thread):
 
-    def __init__(self, sources, interface, outputs, path=None):
+    def __init__(self, sources, interface, outputs, path=None, live=connstatus.input_live):
         super().__init__(name="TrainingRecorder", daemon=True)
         self.sources = sources
         self.interface = interface
         self.outputs = outputs
         self.path = path
+        self.live = live          # False while no rower is connected: its values are placeholders
         self.tracker = session.Tracker()
         self.stop_event = threading.Event()
         self.lock = threading.Lock()
         self.errors = 0
 
     def latest(self):
+        if not self.live():
+            return None
         return next((s.latest for s in self.sources if s.latest is not None), None)
 
     def tick(self, now=None):

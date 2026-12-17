@@ -6,6 +6,11 @@ monitor shows. A session starts when the distance or the stroke count goes up an
 there. It ends when PiRowFlo stops, when the monitor is reset (totals go down), or after
 IDLE_END_S without moving. Trailing idle seconds are cut off. Sessions shorter than
 MIN_DISTANCE_M are not kept.
+
+The baseline is the first reading that holds the rower's real totals. Values = None means there
+are none yet (rower not connected, or no data from it yet); the adapters then send placeholder
+zeros, and a baseline taken from those would count everything the rower already shows (an app
+whose session is already running, a monitor not reset) as rowed in one second.
 """
 
 import time
@@ -62,6 +67,8 @@ class Tracker:
 
     def feed(self, values, now):
         """values: the adapters' dict (or None), now: time.monotonic(). Returns a session or None."""
+        if values and values.get("totals_known") is False:
+            values = None                 # FTMS: the distance has not arrived yet
         cur = sample(values) if values else None
         done = None
         if self.active:
@@ -80,6 +87,7 @@ class Tracker:
                 done = self.finish()
             return done
         if cur is None:
+            self.base = self.last = None  # no real totals: the next ones are the baseline
             return None
         if self.base is None or cur["distance_m"] < self.base["distance_m"] or cur["strokes"] < self.base["strokes"]:
             self.base = cur               # first values, or reset while idle

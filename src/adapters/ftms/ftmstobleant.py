@@ -173,6 +173,9 @@ class DataLogger():
             'force': 0,
             'watts_avg': max(0, f.get("avg_power", 0)),
             'pace_avg': f.get("avg_pace", 0),
+            # Rower Data can come split over several messages: the distance may arrive a
+            # moment after the strokes. Until it has, total_distance_m is a placeholder 0.
+            'totals_known': "total_distance" in f,
         }
 
 
