@@ -189,6 +189,10 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .tdhead h2 { font-size: 17px; }
 .tiles .metric .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .rower span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .c-rower { min-width: 0; }
+.trow .who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; margin-top: 2px; }
+.trow .who .ic { width: 13px; height: 13px; }
+.trow .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tfoot { padding-top: 10px; border-top: 1px solid var(--line); }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .tiles .metric { padding: 10px 12px; }

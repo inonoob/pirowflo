@@ -661,11 +661,15 @@
     var sum = sumOf(list);
     setText("t-sum", list.length ? sessionsText(sum.n) + " · " + km(sum.m) + " · " + hm(sum.s) +
       (sum.m > 0 ? " · " + tenths(sum.s * 500 / sum.m) + " /500 m" : "") : "");
+    // All athletes: show who rowed each session (only once athletes exist)
+    var showWho = !tAthlete && athleteStore().athletes.length > 0;
     var rows = list.slice(0, tShown).map(function (t) {
-      var sum = thousands(t.distance_m) + " m · " + clock(t.duration_s) + " · " + tenths(t.pace_s) + (t.avg_watts ? " · " + t.avg_watts + " W" : "");
+      var who = showWho ? (t.athlete ? t.athlete.name : "Guest") : "";
+      var sum = (who ? who + " · " : "") + thousands(t.distance_m) + " m · " + clock(t.duration_s) + " · " + tenths(t.pace_s) + (t.avg_watts ? " · " + t.avg_watts + " W" : "");
       return '<li class="trow' + (t.id === tSel ? " sel" : "") + '" data-id="' + esc(t.id) + '">' +
         '<div class="c-date"><div class="day">' + esc(tDate(t.start)) + '</div><div class="hour">' + esc(tHour(t.start)) + "</div></div>" +
-        '<div class="c-rower rower">' + ic(RIC[t.interface] || "waves") + "<span>" + esc(RNAME[t.interface] || "Rower") + "</span></div>" +
+        '<div class="c-rower"><div class="rower">' + ic(RIC[t.interface] || "waves") + "<span>" + esc(RNAME[t.interface] || "Rower") + "</span></div>" +
+        (who ? '<div class="who">' + ic("user") + "<span>" + esc(who) + "</span></div>" : "") + "</div>" +
         '<div class="c-time">' + clock(t.duration_s) + '</div><div class="c-dist">' + thousands(t.distance_m) + " m</div>" +
         '<div class="c-pace">' + tenths(t.pace_s) + '</div><div class="c-power">' + (t.avg_watts ? t.avg_watts + " W" : "–") + "</div>" +
         '<div class="c-sum">' + esc(sum) + "</div>" +
