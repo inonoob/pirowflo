@@ -28,6 +28,7 @@
     <a href="#" data-view="session"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg>Session</a>
     <a href="#devices" data-view="devices"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Devices</a>
     <a href="#trainings" data-view="trainings"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg>Trainings</a>
+    <a href="#maintenance" data-view="maintenance" id="tab-maint" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg>Maintenance</a>
     <a href="#system" data-view="system"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg>System</a>
   </nav>
   <div class="facts" id="facts">
@@ -36,6 +37,11 @@
 </header>
 
 <main class="wrap" id="view-session">
+    <a class="duenote" id="due-note" href="#maintenance" hidden>
+      <svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg>
+      <span class="grow" id="due-text"></span>
+      <span class="go">Maintenance <svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></span>
+    </a>
     <div class="card a-session">
       <div class="row-between">
         <h1><svg class="ic" aria-hidden="true"><use href="icons.svg#i-circle-play"/></svg> Start a session</h1>
@@ -206,6 +212,52 @@
     </div>
 </main>
 
+<main class="wrap maint" id="view-maintenance" hidden>
+    <div class="card a-moff" id="m-off" hidden>
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg> Maintenance is off</h2>
+      <p class="muted small">Turn it on in the <a href="#system">System</a> tab.</p>
+    </div>
+    <div class="mrowers seg" role="group" aria-label="Rower" id="m-rowers" hidden></div>
+    <div class="mcol">
+      <div class="card" id="m-checks-card">
+        <div class="row-between">
+          <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg> Checks</h2>
+          <span class="flexrow small-gap" id="m-counts"></span>
+        </div>
+        <div id="m-checks"></div>
+        <div class="row-between mfoot">
+          <span class="muted small" id="m-checks-hint">Done starts the count again from today and from the rower's km now.</span>
+          <button type="button" class="link" id="m-edit-checks">Choose checks</button>
+        </div>
+      </div>
+      <div class="card" id="m-water-card" hidden>
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-droplet"/></svg> Water</h2>
+        <div id="m-water"></div>
+      </div>
+    </div>
+    <div class="mcol">
+      <div class="card" id="m-rower-card">
+        <div class="row-between">
+          <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-waves"/></svg> My rower</h2>
+          <button type="button" class="btn-sm" id="m-edit-rower"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-pencil"/></svg>Edit</button>
+        </div>
+        <div id="m-rower"></div>
+      </div>
+      <div class="card" id="m-odo-card">
+        <div class="row-between">
+          <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-gauge"/></svg> Lifetime</h2>
+          <span class="muted small">this rower</span>
+        </div>
+        <div id="m-odo"></div>
+      </div>
+      <div class="card" id="m-parts-card" hidden>
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-package"/></svg> Spare parts</h2>
+        <div id="m-parts"></div>
+      </div>
+    </div>
+    <p id="m-error" class="error merr" role="alert" hidden></p>
+</main>
+
 <main class="wrap system" id="view-system" hidden>
     <div class="card a-pi">
       <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-cpu"/></svg> Raspberry Pi</h2>
@@ -253,6 +305,18 @@
       <div class="setting">
         <p class="muted small">Every saved session counts, also after it is deleted from the list. Reset to start counting from zero, for example for a new rower or a new year.</p>
         <button type="button" class="btn-ghost danger" id="odo-reset"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-rotate-cw"/></svg> Reset totals</button>
+      </div>
+    </div>
+
+    <div class="card a-maint">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg> Maintenance</h2>
+      <div class="setting">
+        <p class="muted small">Off by default. Turn on for reminders (bolts, strap, seat, water and chlorine), a lifetime km counter per rower and links to spare parts. Adds the Maintenance tab.</p>
+        <button type="button" class="switch" role="switch" aria-checked="false" id="sw-maint" aria-label="Maintenance"><i></i></button>
+      </div>
+      <div class="setting" id="sw-note-row" hidden>
+        <p class="muted small">Show a short note on the Session page when something is due.</p>
+        <button type="button" class="switch" role="switch" aria-checked="true" id="sw-note" aria-label="Note on the Session page"><i></i></button>
       </div>
     </div>
 

@@ -353,7 +353,8 @@ def test_totals_start_from_sessions_saved_before():
 def test_recorder_reads_the_values_and_saves_on_stop():
     d = tempfile.mkdtemp()
     q = LatestDeque(maxlen=1)
-    rec = recorder.Recorder([LatestDeque(maxlen=1), q], "ftms", ["BLE"], path=d, live=lambda: True)
+    rec = recorder.Recorder([LatestDeque(maxlen=1), q], "ftms", ["BLE"], path=d, live=lambda: True,
+                                maintenance_path=False)
     for t, v in rows(seconds=200):
         q.append(v)
         q.popleft()                     # the BLE thread empties the deque: latest stays
@@ -368,7 +369,8 @@ def test_recorder_never_raises_on_save_errors():
     path = os.path.join(tempfile.mkdtemp(), "file")
     open(path, "w").close()             # a file where the folder should be
     q = LatestDeque(maxlen=1)
-    rec = recorder.Recorder([q], "s4", [], path=path, live=lambda: True)
+    rec = recorder.Recorder([q], "s4", [], path=path, live=lambda: True,
+                                maintenance_path=False)
     for t, v in rows(seconds=150):
         q.append(v)
         rec.tick(now=t)

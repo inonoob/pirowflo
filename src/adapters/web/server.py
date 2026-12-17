@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.join(REPO_DIR, "src"))
 
 from adapters import devices  # noqa: E402  (saved devices, shared with the rower process)
 from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
+from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
 
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
@@ -454,7 +455,18 @@ def status():
         "devices": devices.load(),
         "scan": scan_status(),
         "choice": read_choice(),
+        "maintenance": maintenance_summary(),
     }
+
+
+def maintenance_summary():
+    """For every page: is the Maintenance tab on, and the Session page's note."""
+    try:
+        data = maintenance.load()
+        return {"enabled": data["enabled"], "note": data["note"], "due": maintenance.due_note()}
+    except Exception as e:  # the page works without it
+        logger.debug("maintenance: %s", e)
+        return {"enabled": False, "note": True, "due": []}
 
 
 # --- scans (Devices tab), only while PiRowFlo is stopped -----------------------------------
@@ -552,6 +564,43 @@ def devices_action(action, body):
 DEVICE_ACTIONS = ("mode", "save", "rename", "default", "remove", "forget")
 
 
+def maintenance_action(action, body):
+    """Change the maintenance settings (POST /api/maintenance/<action>); returns the new view."""
+    rid = body.get("rower")
+    if action == "settings":
+        maintenance.set_settings(body.get("enabled"), body.get("note"))
+    elif action == "select":
+        maintenance.select(rid)
+    elif action == "rower":
+        fields = {k: body[k] for k in ("type", "model", "name", "water_l", "dyed", "start_km") if k in body}
+        maintenance.set_rower(rid, fields)
+    elif action == "check":
+        maintenance.set_check(rid, body.get("check"), body.get("on"), body.get("km"), body.get("months"))
+    elif action == "done":
+        maintenance.done(rid, body.get("check"), body.get("at"))
+    elif action == "water":
+        maintenance.water_change(rid, body.get("at"), body.get("water_l"), body.get("dyed"))
+    elif action == "link":
+        maintenance.link(rid, body.get("same_as") or None)
+    elif action == "remove":
+        maintenance.remove(rid)
+    else:
+        raise ValueError("unknown action: %r" % (action,))
+    return maintenance_view()
+
+
+def maintenance_view():
+    """The Maintenance tab; saved rowers of the kind chosen on the Session page come first."""
+    try:
+        kind = (read_choice() or {}).get("input")
+    except Exception:
+        kind = None
+    return maintenance.view(prefer_kind=kind)
+
+
+MAINTENANCE_ACTIONS = ("settings", "select", "rower", "check", "done", "water", "link", "remove")
+
+
 # --- HTTP ----------------------------------------------------------------------------------
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -609,6 +658,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(log_view())
         elif path == "/api/trainings":
             self.send_json(trainings.listing())
+        elif path == "/api/maintenance":
+            self.send_json(maintenance_view())
         elif path.startswith("/api/trainings/"):
             tid = path[len("/api/trainings/"):]
             if tid.endswith(".fit"):
@@ -670,6 +721,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_json({"error": "could not reset the totals: %s" % e}, 500)
                     return
                 self.send_json({"ok": True, "totals": totals})
+            elif self.path.startswith("/api/maintenance/"):
+                action = self.path[len("/api/maintenance/"):]
+                if action not in MAINTENANCE_ACTIONS:
+                    self.send_json({"error": "not found"}, 404)
+                    return
+                try:
+                    view = maintenance_action(action, body)
+                except OSError as e:
+                    self.send_json({"error": "could not save: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True, "maintenance": view})
             elif self.path.startswith("/api/devices/"):
                 action = self.path[len("/api/devices/"):]
                 if action not in DEVICE_ACTIONS:

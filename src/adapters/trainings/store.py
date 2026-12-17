@@ -45,8 +45,9 @@ def _write(path, data):
     os.replace(tmp, path)
 
 
-def save(session, interface=None, outputs=None, path=None):
-    """Write the FIT file and the summary; returns the training id."""
+def save(session, interface=None, outputs=None, path=None, tags=None):
+    """Write the FIT file and the summary; returns the training id. tags: extra summary
+    fields (water_l: the rower's water level, so sessions can be compared)."""
     d = _dir(path)
     s = session["summary"]
     with _lock:
@@ -59,6 +60,7 @@ def save(session, interface=None, outputs=None, path=None):
         maker = fitfile.MANUFACTURER_DEVELOPMENT if interface == "ftms" else fitfile.MANUFACTURER_WATERROWER
         fit = fitfile.activity(s, session["records"], session["laps"], manufacturer=maker)
         summary = {k: v for k, v in s.items()}
+        summary.update({k: v for k, v in (tags or {}).items() if k in ("water_l",)})
         summary.update(id=tid, interface=interface, outputs=outputs or [], fit_bytes=len(fit),
                        splits=[{"distance_m": l["end_distance_m"], "lap_m": l["distance_m"], "time_s": l["time_s"],
                                 "total_s": l["end"] - s["start"], "pace_s": l["pace_s"], "spm": l["avg_spm"],
@@ -167,7 +169,7 @@ def load(tid, path=None):
 
 
 LIST_KEYS = ("id", "start", "duration_s", "distance_m", "pace_s", "avg_watts", "avg_spm", "avg_hr",
-             "strokes", "kcal", "interface")
+             "strokes", "kcal", "interface", "water_l")
 
 
 def listing(path=None):

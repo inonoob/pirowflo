@@ -167,7 +167,7 @@ address, which the OLED screen shows).
   </tr>
 </table>
 
-The page has four tabs:
+The page has five tabs (Maintenance only when turned on):
 
 - **Session**, for rowing:
   - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
@@ -197,6 +197,19 @@ The page has four tabs:
     power, also if your watch has no indoor rowing profile. Strava and other sites read FIT files too.
     Tested (December 2026): the FIT file uploads to Garmin Connect as an indoor rowing activity and matches
     the session recorded on the watch.
+- **Maintenance** (optional, off by default; turn it on in the System tab): reminders to look after the rower,
+  a lifetime counter per rower and spare parts links.
+  - **My rower:** the type (WaterRower with its model, other water rower, air / fan, magnetic, other),
+    suggested from the input (S4 = WaterRower) and confirmed by you, and the water level (saved with each
+    training, so sessions at the same level compare).
+  - **Checks** follow the type: bolts, seat rollers, strap and bungee, rail for all rowers, chlorine for water
+    rowers, fan and chain for air rowers. Each is due after some km or months (whichever comes first, both
+    can be changed or the check turned off) and shows OK, due soon or overdue. **Done** starts it again.
+  - **Water:** last water change, days in the tank, chlorine tablets since the change, and "water dyed blue"
+    (then the page warns not to add chlorine). The advice links to WaterRower's own FAQ.
+  - **Lifetime:** km, hours and strokes of every session PiRowFlo saved with this rower (also for a SmartRow),
+    plus a starting value for what was rowed before.
+  - When something is due, a short note on the Session page says what. Nothing shows while it is off.
 - **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
   stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
   and the **Log** of the current run, useful when something does not connect.
@@ -206,6 +219,9 @@ The page has four tabs:
 </p>
 <p align="center">
   <img src="docs/webserver/web-trainings.png" width="720" alt="Trainings tab: past sessions, 500 m splits, FIT download">
+</p>
+<p align="center">
+  <img src="docs/webserver/web-maintenance.png" width="720" alt="Maintenance tab: checks, water, lifetime km and spare parts">
 </p>
 <p align="center">
   <img src="docs/webserver/web-system.png" width="720" alt="System tab: Pi information, update, shut down, appearance and log">

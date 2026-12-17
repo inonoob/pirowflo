@@ -20,8 +20,10 @@ INTERVAL_S = 1.0
 
 class Recorder(threading.Thread):
 
-    def __init__(self, sources, interface, outputs, path=None, live=connstatus.input_live):
+    def __init__(self, sources, interface, outputs, path=None, live=connstatus.input_live,
+                 maintenance_path=None):
         super().__init__(name="TrainingRecorder", daemon=True)
+        self.maintenance_path = maintenance_path   # None: maintenance.json, False: don't count
         self.sources = sources
         self.interface = interface
         self.outputs = outputs
@@ -44,10 +46,28 @@ class Recorder(threading.Thread):
             self.save(done)
 
     def save(self, done):
+        tags = self.count(done)
         try:
-            store.save(done, self.interface, self.outputs, path=self.path)
+            store.save(done, self.interface, self.outputs, path=self.path, tags=tags)
         except Exception as e:
             logger.warning("Could not save the training: %s", e)
+
+    def count(self, done):
+        """Add the session to the rower's lifetime odometer (Maintenance tab); returns the
+        training's tags (water level). Never stops the training from being saved."""
+        if self.maintenance_path is False:
+            return {}
+        try:
+            from adapters import maintenance
+            info = connstatus.input_info()
+            s = done["summary"]
+            return maintenance.count_session(self.interface, info.get("address"), info.get("name"),
+                                             s.get("distance_m"), s.get("duration_s"), s.get("strokes"),
+                                             path=self.maintenance_path,
+                                             changing=connstatus.address_changing(info.get("address")))
+        except Exception as e:
+            logger.warning("Could not count the session for maintenance: %s", e)
+            return {}
 
     def run(self):
         while not self.stop_event.wait(INTERVAL_S):

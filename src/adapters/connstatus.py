@@ -66,6 +66,23 @@ def set_input(state, **info):
         _input.update(info)
 
 
+def input_info():
+    """A copy of what is known about the input (kind, name, address, port)."""
+    with _lock:
+        return dict(_input)
+
+
+def address_changing(address):
+    """Whether the search saw this address as a changing one (phone or tablet); None if unknown."""
+    if not address:
+        return None
+    with _lock:
+        for d in _seen.values():
+            if d["address"] == str(address).upper():
+                return d.get("changing")
+    return None
+
+
 def input_live():
     """True once the connected rower has sent data. Before that the adapters hand out
     placeholder zeros, not the rower's totals."""

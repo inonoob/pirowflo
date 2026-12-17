@@ -140,10 +140,12 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .help dt { font-weight: 600; } .help dd { margin: 0; color: var(--soft); }
 
 /* System view */
-.system { grid-template-areas: "pi look" "pi odo" "log log"; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-rows: auto 1fr auto; align-items: start; }
-.a-pi { grid-area: pi; } .a-look { grid-area: look; } .a-log { grid-area: log; } .a-odo { grid-area: odo; }
+.system { grid-template-areas: "pi look" "pi odo" "pi maint" "log log"; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-rows: auto auto auto auto; align-items: start; }
+.a-pi { grid-area: pi; } .a-look { grid-area: look; } .a-log { grid-area: log; } .a-odo { grid-area: odo; } .a-maint { grid-area: maint; }
+/* the Pi card takes the full height next to the right column, its parts spread evenly */
+.a-pi { align-self: stretch; justify-content: space-between; }
 @media (max-width: 860px) {
-  .system { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pi" "look" "odo" "log"; }
+  .system { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pi" "look" "odo" "maint" "log"; }
 }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .setting p { margin: 0; flex: 1 1 240px; }
@@ -244,3 +246,98 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
   .btn-run { width: 100%; }
 }
 .a-odo p { margin: 0; }
+
+/* On / off switch */
+.switch { flex: none; position: relative; width: 46px; height: 28px; border-radius: 14px; border: 0; padding: 0; background: var(--line2); }
+.switch i { position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"] i { left: 22px; background: var(--on-accent); }
+
+/* Session page: note when a maintenance check is due */
+.duenote { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--note-bg); border: 1px solid var(--line2); color: var(--text); text-decoration: none; font-size: 14px; }
+.duenote > .ic { color: var(--warn); width: 18px; height: 18px; }
+.duenote .grow { flex: 1; min-width: 0; }
+.duenote .grow span { color: var(--soft); }
+.duenote .go { color: var(--accent); font-weight: 600; font-size: 13px; white-space: nowrap; }
+
+/* Maintenance view */
+.maint { max-width: 1320px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
+.maint .mcol { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.maint .mrowers, .maint .a-moff, .maint .merr { grid-column: 1 / -1; }
+.maint.off .mcol { display: none; }
+@media (max-width: 960px) { .maint { grid-template-columns: minmax(0, 1fr); } }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.chip.ok { color: var(--ok); background: var(--inuse-bg); }
+.chip.soon { color: var(--warn); background: var(--note-bg); }
+.chip.overdue { color: var(--bad); background: var(--bad-bg); }
+.chip.paused { color: var(--bad); background: var(--bad-bg); }
+.chip.off { color: var(--muted); background: var(--new-bg); }
+.mcheck { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px; border-radius: 10px; }
+.mcheck.soon { background: var(--hi); box-shadow: inset 3px 0 0 var(--warn); }
+.mcheck.overdue, .mcheck.paused { background: var(--hi); box-shadow: inset 3px 0 0 var(--bad); }
+.mcheck > .ic { width: 18px; height: 18px; color: var(--ok); }
+.mcheck.soon > .ic { color: var(--warn); } .mcheck.overdue > .ic, .mcheck.paused > .ic { color: var(--bad); }
+.mcheck .body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mcheck .top2 { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mcheck .top2 b { font-weight: 600; }
+.mcheck .rule, .mcheck .last { font-size: 12px; color: var(--muted); }
+.mcheck .prog { font-size: 12px; color: var(--soft); }
+.mbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.mbar i { display: block; height: 100%; border-radius: 3px; background: var(--ok); }
+.mcheck.soon .mbar i { background: var(--warn); } .mcheck.overdue .mbar i, .mcheck.paused .mbar i { background: var(--bad); }
+.mcheck.editing { grid-template-columns: 24px minmax(0, 1fr) auto; background: transparent; box-shadow: none; border-top: 1px solid var(--line); border-radius: 0; }
+.mcheck .nums { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--muted); }
+.mfoot { padding-top: 10px; border-top: 1px solid var(--line); }
+.mfoot .link { padding: 0; }
+.minput, .mselect { min-height: 38px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+.minput.num { width: 84px; }
+.mform { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.mform label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.mform label.inline { flex-direction: row; align-items: center; gap: 10px; font-size: 14px; color: var(--text); }
+.mkv { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; margin: 0; }
+.mkv dt { font-size: 12px; color: var(--muted); }
+.mkv dd { margin: 3px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mkv dd.sub2 { margin: 2px 0 0; font-size: 12px; font-weight: 400; color: var(--muted); }
+.minfo { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--hi); color: var(--soft); font-size: 13px; }
+.minfo .ic { color: var(--accent); margin-top: 1px; }
+.minfo.warn { background: var(--bad-bg); } .minfo.warn .ic { color: var(--bad); }
+.mtypes { display: flex; flex-direction: column; gap: 8px; }
+.mtypes button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
+.mtypes button .ic { width: 20px; height: 20px; color: var(--accent); }
+.mtypes button b { display: block; } .mtypes button small { display: block; color: var(--muted); font-size: 12px; }
+.mtypes .sugg { margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--accent); }
+.mtiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mtiles .metric .value { font-size: 26px; }
+.mlink { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--bg); color: var(--text); text-decoration: none; }
+.mlink small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.mlink .ic { color: var(--accent); width: 18px; height: 18px; }
+.mbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.mbtns .btn-sm { display: inline-flex; align-items: center; }
+.btn-sm.accent { background: var(--accent-bg); border-color: var(--accent); }
+.mrowers { justify-self: start; }
+.td-water { margin-left: 4px; }
+@media (max-width: 560px) {
+  .mcheck { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .mcheck .chip { grid-column: 3; grid-row: 1; align-self: start; }
+  .mcheck .btn-sm { grid-column: 2 / 4; justify-self: end; }
+  .mtiles .metric .value { font-size: 20px; }
+}
+#m-rower, #m-odo, #m-water, #m-parts { display: flex; flex-direction: column; gap: 14px; }
+#m-odo .row-between { flex-wrap: nowrap; }
+#m-odo .link { white-space: nowrap; padding: 0; }
+.mcheck .btn-sm { min-width: 124px; justify-content: center; }
+@media (max-width: 560px) { .mcheck .btn-sm { min-width: 0; } #m-odo .row-between { flex-wrap: wrap; } }
+/* Five tabs (Maintenance on) on a phone: icons only, the open tab keeps its name */
+@media (max-width: 560px) {
+  .tabs.five a:not([aria-current="page"]) { font-size: 0; padding: 8px 12px; }
+  .tabs.five a .ic { display: inline-block !important; width: 17px; height: 17px; }
+  .tabs.five a:not([aria-current="page"]) .ic { margin-right: 0; }
+  .tabs.five a[aria-current="page"] { font-size: 14px; }
+}
+.mlinkrow { align-items: end; padding-top: 12px; border-top: 1px solid var(--line); }
+.mkv dd .link { padding: 0 0 0 4px; font-size: 12px; font-weight: 400; }
+.mkv .mwide { grid-column: 1 / -1; }
+.minps { display: flex; flex-wrap: wrap; gap: 6px; }
+.minp { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--bg); white-space: nowrap; }
+.minp .link { padding: 0; font-size: 12px; font-weight: 400; }
