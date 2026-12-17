@@ -38,6 +38,8 @@
 > - 🌐 a **web page** to control everything from your phone, tablet or PC
 > - 🚣 **FTMS input**: any Bluetooth FTMS rower, and the **SmartRow app's rebroadcast**, so you can use the
 >   SmartRow app and your Garmin watch at the same time
+> - 📈 **Trainings**: every session saved as a **FIT file** on the Pi, ready for Garmin Connect or Strava, with
+>   a history, week/month filter and a rowing odometer on the web page
 > - 🖥️ a redesigned **OLED screen** with live workout data and connection status
 > - 🛠️ an easier **installer** and many fixes for the S4, SmartRow, BLE and ANT+
 >
@@ -53,6 +55,7 @@
 - 📡 **Outputs:** Bluetooth Low Energy for apps, ANT+ for Garmin and other watches, or both at once
 - 🖥️ **Control:** a web page for PC, tablet and phone, or the optional OLED screen with buttons
 - ⌚ **Record natively** on your watch while using your favourite rowing app
+- 📈 **Trainings:** every session saved as a FIT file (indoor rowing with strokes, 500 m laps), with history and totals on the web page
 
 Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
@@ -190,6 +193,8 @@ The page has four tabs:
     tab sets it back to zero (the saved sessions stay).
   - Upload the FIT file on Garmin Connect (**Import data**) to get the rowing session with strokes, pace and
     power, also if your watch has no indoor rowing profile. Strava and other sites read FIT files too.
+    Tested (December 2026): the FIT file uploads to Garmin Connect as an indoor rowing activity and matches
+    the session recorded on the watch.
 - **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
   stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
   and the **Log** of the current run, useful when something does not connect.
@@ -281,6 +286,12 @@ What has been tested so far. Everything not listed may work too, it just has not
 | Raspberry Pi 4, Pi 5, Zero 2 W | not tested yet, reports welcome |
 
 ### Tested outputs: watches and apps
+
+**Trainings (FIT files)**
+
+| Setup | Status |
+|---|---|
+| Pi Zero WH, SmartRow app with FTMS rebroadcast (Fire tablet), FIT upload to Garmin Connect | :heavy_check_mark: working (December 2026): imported as indoor rowing, values match the watch |
 
 **Watches (ANT+)**
 
