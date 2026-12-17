@@ -137,6 +137,9 @@
     setText("s-wifi", sys.wifi_dbm != null ? sys.wifi_dbm + " dBm" : "–");
     setText("s-temp", sys.cpu_temp_c != null ? Math.round(sys.cpu_temp_c) + " °C" : "–");
     setText("s-up", sys.uptime_s != null ? duration(sys.uptime_s).replace(/^Up /, "") : "–");
+    setText("s-model", sys.model || "–");
+    setText("s-os", sys.os || "–");
+    setText("s-kernel", sys.kernel || "–");
     setText("f-version", sys.version || "–");
 
     // live values

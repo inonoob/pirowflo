@@ -56,6 +56,27 @@ def test_log_shows_only_the_current_run():
     assert server.current_run(lines, None) == lines
     assert server.current_run(lines[:3], start) == []
 
+def test_os_name_raspberry_pi_os():
+    release = 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nNAME="Debian GNU/Linux"\nVERSION_ID="13"\nVERSION_CODENAME=trixie\nID=debian\n'
+    assert server.os_name(release, "Raspberry Pi reference 2025-01-01\n") == "Raspberry Pi OS 13 (trixie)"
+    raspbian = 'PRETTY_NAME="Raspbian GNU/Linux 12 (bookworm)"\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\nID=raspbian\n'
+    assert server.os_name(raspbian, "Raspberry Pi reference\n") == "Raspberry Pi OS 12 (bookworm)"
+    # without /etc/rpi-issue (e.g. plain Debian or Ubuntu) the OS's own name is kept
+    assert server.os_name(release, None) == "Debian GNU/Linux 13 (trixie)"
+    assert server.os_name(None, None) is None
+
+
+def test_os_bits():
+    assert server.os_bits("aarch64") == "64-bit"
+    assert server.os_bits("armv7l") == "32-bit"
+    assert server.os_bits("armv6l") == "32-bit"
+
+
+def test_status_has_os_and_kernel():
+    info = server.static_system_info()
+    assert info["kernel"] == os.uname().release
+    assert "os" in info and "model" in info
+
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
