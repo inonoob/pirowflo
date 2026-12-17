@@ -223,8 +223,10 @@ class FTMSRowerManager(gatt.DeviceManager):
             if not is_rower(ftms_data):
                 self._skip(device, "not a rower (FTMS service data %s)" % ftms_data.hex())
                 return
-            connstatus.seen("ftms", name, device.mac_address, _device_property(device, "RSSI"))
-            if not self.chooser.offer(device.mac_address):
+            address_type = str(_device_property(device, "AddressType", "") or "") or None
+            connstatus.seen("ftms", name, device.mac_address, _device_property(device, "RSSI"),
+                            address_type)
+            if not self.chooser.offer(device.mac_address, name):
                 if self.chooser.fallback == device.mac_address.upper():
                     self.fallback_name = name
                 self._skip(device, "not a saved rower (%s mode)" % self.chooser.mode)

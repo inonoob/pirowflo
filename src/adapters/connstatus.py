@@ -23,10 +23,11 @@ ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
         "hr_wanted" (the saved strap PiRowFlo looks for, null in Auto).
     "rower_mode": {"mode": "fav", "wanted": ["My tablet"]}
         how the rower is picked (see devices.py) and the saved rowers it looks for.
-    "seen": [{"kind": "ftms", "name": "Fire Tablet", "address": "AA:..", "rssi": -63,
-              "age_s": 4.0}]
+    "seen": [{"kind": "ftms", "name": "Fire Tablet", "address": "66:..", "rssi": -63,
+              "changing": true, "age_s": 4.0}]
         rowers found during this run's Bluetooth searches, so the web page can offer to save
-        them. Newest first.
+        them. Newest first. changing: the address changes (phone or tablet), so it is listed
+        and saved by name.
 """
 
 import logging
@@ -45,7 +46,7 @@ _last_data = None
 _ant = {"state": "starting", "hr_time": None, "watch_time": None, "hr_mode": "auto",
         "hr_number": None, "hr_maker": None, "hr_wanted": None}
 _rower_mode = {"mode": "auto", "wanted": []}
-_seen = {}            # address -> {"kind", "name", "address", "rssi", "time"}
+_seen = {}            # address (or kind+name) -> {"kind", "name", "address", "rssi", "changing", "time"}
 SEEN_MAX = 20
 
 
@@ -108,14 +109,20 @@ def rower_mode(mode, wanted=()):
         _rower_mode["wanted"] = list(wanted)
 
 
-def seen(kind, name, address, rssi=None):
-    """A rower found by a Bluetooth search (whether or not it was taken)."""
+def seen(kind, name, address, rssi=None, address_type=None):
+    """A rower found by a Bluetooth search (whether or not it was taken).
+
+    A rower whose address changes (phone or tablet, see devices.changing_address) is listed
+    once under its name, with the address it used last."""
+    from adapters import devices
     if not address:
         return
+    changing = devices.changing_address(address, address_type) and bool(name)
+    key = (kind, "name", name) if changing else address.upper()
     with _lock:
-        _seen[address.upper()] = {"kind": kind, "name": name, "address": address.upper(),
-                                  "rssi": int(rssi) if rssi is not None else None,
-                                  "time": time.time()}
+        _seen[key] = {"kind": kind, "name": name, "address": address.upper(),
+                      "rssi": int(rssi) if rssi is not None else None,
+                      "changing": changing, "time": time.time()}
         if len(_seen) > SEEN_MAX:
             del _seen[min(_seen, key=lambda a: _seen[a]["time"])]
 
