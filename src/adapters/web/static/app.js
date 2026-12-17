@@ -832,7 +832,8 @@
       $("m-counts").innerHTML = "";
       return;
     }
-    var rows = r.checks.filter(function (c) { return c.on || mEdit.checks; }).map(function (c) {
+    var inWater = r.type === "waterrower" || r.type === "water";  // chlorine is shown in the Water card, only its interval is set here
+    var rows = r.checks.filter(function (c) { return mEdit.checks || (c.on && !(inWater && c.id === "chlorine")); }).map(function (c) {
       var icon = ic(CHECK_IC[c.id] || "wrench");
       if (mEdit.checks) {
         return '<div class="mcheck editing" data-check="' + c.id + '">' + icon + '<div class="body"><b>' + esc(c.label) + '</b>' +
@@ -936,7 +937,7 @@
     $("m-water-card").hidden = !w;
     if (!w) return;
     var help = '<a href="' + esc(maint.water_help) + '" target="_blank" rel="noopener">WaterRower FAQ: water treatment ' + ic("external-link") + "</a>";
-    var html;
+    var html, chl = r.checks.filter(function (c) { return c.id === "chlorine" && c.on; })[0];
     if (mEdit.water) {
       html = '<div class="mform"><label>Date<input class="minput" id="mw-date" type="date" max="' + dateValue() + '" value="' + dateValue() + '"></label>' +
         '<label>Water level (L)<input class="minput" id="mw-level" type="number" min="' + maint.water_l[0] + '" max="' + maint.water_l[1] + '" step="0.5" value="' + (r.water_l || 17) + '"></label>' +
@@ -947,13 +948,18 @@
       html = (r.dyed ? '<p class="minfo warn">' + ic("ban") + "<span><b>Water dyed blue: don't add chlorine.</b> The chlorine reminder is paused. See the " + help + "</span></p>" : "") +
         '<dl class="mkv"><div><dt>Last water change</dt><dd>' + (r.water_changed ? dayText(r.water_changed) : "Not logged") + "</dd>" +
         (r.days_in_tank != null ? '<dd class="sub2">' + r.days_in_tank + (r.days_in_tank === 1 ? " day" : " days") + " in the tank</dd>" : "") + "</div>" +
-        "<div><dt>Chlorine tablets since</dt><dd>" + r.tablets + "</dd></div>" +
+        "<div><dt>Chlorine tablets since</dt><dd>" + r.tablets + "</dd>" + chlorineState(chl, r.dyed) + "</div>" +
         '<div><dt>Water dyed blue</dt><dd><button type="button" class="switch" role="switch" aria-checked="' + r.dyed + '" id="mw-dyedsw" aria-label="Water dyed blue"><i></i></button></dd></div></dl>' +
         '<div class="mbtns"><button type="button" class="btn-sm accent" id="mw-log">' + ic("droplet") + "Log water change</button>" +
-        (r.dyed || !r.checks.some(function (c) { return c.id === "chlorine"; }) ? "" : '<button type="button" class="btn-sm" data-done="chlorine">' + ic("pill") + "Add chlorine tablet</button>") + "</div>" +
+        (r.dyed || !chl ? "" : '<button type="button" class="btn-sm" data-done="chlorine">' + ic("pill") + "Add chlorine tablet</button>") + "</div>" +
         '<p class="muted small">How much and how often: ' + help + "</p>";
     }
     setHtml("m-water", html);
+  }
+
+  function chlorineState(c, dyed) {  // the chlorine reminder lives here, not in Checks
+    if (!c || dyed) return "";
+    return '<dd class="sub2"><span class="chip ' + c.state + '">' + STATE_TEXT[c.state] + '</span></dd><dd class="sub2">' + esc(c.progress) + "</dd>";
   }
 
   function renderParts(r) {
