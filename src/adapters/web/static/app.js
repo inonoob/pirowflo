@@ -882,7 +882,8 @@
     return '<div class="msensors"><dt>Sensors' + (many ? " (which rower each one is on)" : " (all on this rower)") + "</dt>" +
       '<dd class="' + (many ? "msensorlist" : "minps") + '">' + (rows || '<span class="muted small">None yet: save your rower on the Devices tab or row one session.</span>') + "</dd>" +
       '<div class="row-between"><span class="muted small">From your favourites on the Devices tab and the inputs you row with.</span>' +
-      '<button type="button" class="link" id="mr-add">Add rower</button></div></div>';
+      '<span class="flexrow small-gap">' + (many ? '<button type="button" class="link" id="mr-remove">Remove this rower</button>' : "") +
+      '<button type="button" class="link" id="mr-add">Add rower</button></span></div></div>';
   }
 
   function renderRower(r) {
@@ -906,7 +907,7 @@
         (water ? '<label>Water level (L)<input class="minput" id="mr-water" type="number" min="' + maint.water_l[0] + '" max="' + maint.water_l[1] + '" step="0.5" value="' + (r.water_l || 17) + '"></label>' : "") +
         '</div><div class="mbtns"><button type="button" class="btn-sm save" id="mr-save">Save</button><button type="button" class="btn-sm" id="mr-cancel">Cancel</button></div>' +
         (water ? '<p class="muted small">WaterRower: 17 L is standard, never above 19 L (see the tank sticker).</p>' : "") +
-        (maint.rowers.length > 1 ? '<div class="mbtns"><button type="button" class="btn-sm danger" id="mr-remove">' + ic("trash-2") + "Remove this rower</button></div>" : "");
+""
     } else {
       var w = r.type === "waterrower" || r.type === "water";
       html = '<dl class="mkv"><div><dt>Type</dt><dd>' + esc(maint.types[r.type]) + "</dd></div>" +
