@@ -15,7 +15,13 @@ from adapters import btadapters  # noqa: E402
 _REAL_DBUS = sys.modules.get("dbus")
 
 
+_SYSFS, _RUN, _SLEEP = btadapters.SYSFS_BLUETOOTH, btadapters.subprocess.run, btadapters.time.sleep
+
+
 def teardown_function(function):
+    btadapters.SYSFS_BLUETOOTH = _SYSFS
+    btadapters.subprocess.run = _RUN
+    btadapters.time.sleep = _SLEEP
     if _REAL_DBUS is None:
         sys.modules.pop("dbus", None)
     else:
@@ -71,6 +77,60 @@ def test_power_on_raises_a_clear_error_when_refused():
         raise AssertionError("no AdapterError")
 
 
+def fake_sysfs(tmp_path, soft, hard="0"):
+    rfkill = tmp_path / "hci1" / "rfkill3"
+    rfkill.mkdir(parents=True)
+    (rfkill / "soft").write_text(soft + "\n")
+    (rfkill / "hard").write_text(hard + "\n")
+    btadapters.SYSFS_BLUETOOTH = str(tmp_path)
+
+
+def fake_run(calls, fail=False):
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if fail:
+            raise btadapters.subprocess.CalledProcessError(1, cmd)
+    btadapters.subprocess.run = run
+
+
+def test_unblock_leaves_an_unblocked_adapter_alone(tmp_path):
+    fake_sysfs(tmp_path, soft="0")
+    calls = []
+    fake_run(calls)
+    btadapters.unblock("hci1")
+    assert calls == []
+
+
+def test_unblock_lifts_a_soft_block(tmp_path):
+    fake_sysfs(tmp_path, soft="1")
+    calls = []
+    fake_run(calls)
+    btadapters.time.sleep = lambda s: None
+    btadapters.unblock("hci1")
+    assert calls[0][1:] == ["unblock", "3"]
+
+
+def test_unblock_says_how_when_it_cannot(tmp_path):
+    fake_sysfs(tmp_path, soft="1")
+    fake_run([], fail=True)
+    try:
+        btadapters.unblock("hci1")
+    except btadapters.AdapterError as e:
+        assert "sudo rfkill unblock bluetooth" in str(e)
+    else:
+        raise AssertionError("no AdapterError")
+
+
+def test_hard_block_is_reported(tmp_path):
+    fake_sysfs(tmp_path, soft="0", hard="1")
+    try:
+        btadapters.unblock("hci1")
+    except btadapters.AdapterError as e:
+        assert "hard blocked" in str(e)
+    else:
+        raise AssertionError("no AdapterError")
+
+
 def test_search_keeps_the_result_or_the_error():
     found = {}
     btadapters.search(found, lambda name: "AA:BB:CC:DD:EE:01", "hci1")
@@ -84,7 +144,13 @@ def test_search_keeps_the_result_or_the_error():
 
 
 if __name__ == "__main__":
+    import pathlib
+    import tempfile
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
-            fn()
+            if "tmp_path" in fn.__code__.co_varnames[:fn.__code__.co_argcount]:
+                fn(pathlib.Path(tempfile.mkdtemp()))
+            else:
+                fn()
+            teardown_function(fn)
             print("ok", name)
