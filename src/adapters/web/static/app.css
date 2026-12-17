@@ -29,10 +29,10 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 /* Buttons grow a little under the mouse and shrink when pressed (CSS only, GPU transform) */
 button, a.btn-sm, .tabs a { transition: transform .12s ease-out; }
 @media (hover: hover) {
-  button:hover:not(:disabled), a.btn-sm:hover, .tabs a:hover { transform: scale(1.05); }
-  .choice:hover:not(:disabled), .mtypes button:hover { transform: scale(1.02); } /* big cards: less, so they don't touch */
+  button:hover:not(:disabled), a.btn-sm:hover, .tabs a:hover { transform: scale(1.08); }
+  .choice:hover:not(:disabled), .mtypes button:hover { transform: scale(1.03); } /* big cards: less, so they don't touch */
 }
-button:active:not(:disabled), a.btn-sm:active, .tabs a:active { transform: scale(0.96); }
+button:active:not(:disabled), a.btn-sm:active, .tabs a:active { transform: scale(0.94); }
 @media (prefers-reduced-motion: reduce) {
   button, a.btn-sm, .tabs a { transition: none; }
 }
