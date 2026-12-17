@@ -22,6 +22,9 @@ import glob
 import logging
 import os
 import re
+import shutil
+import subprocess
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -69,3 +72,83 @@ def smartrow_adapter():
 def ftms_adapter():
     """Adapter name (e.g. 'hci1') for the connection to an FTMS rower."""
     return _client_adapter("PIROWFLO_FTMS_ADAPTER", "FTMS rower")
+
+
+class AdapterError(Exception):
+    """The Bluetooth adapter is missing or cannot be switched on."""
+
+
+def _rfkill(name):
+    """(rfkill index, soft blocked, hard blocked) of the adapter, or None if not known."""
+    for path in glob.glob(os.path.join(SYSFS_BLUETOOTH, name, "rfkill*")):
+        index = os.path.basename(path)[len("rfkill"):]
+        if not index.isdigit():
+            continue
+        try:
+            with open(os.path.join(path, "soft")) as f:
+                soft = f.read().strip() == "1"
+            with open(os.path.join(path, "hard")) as f:
+                hard = f.read().strip() == "1"
+        except OSError:
+            return None
+        return index, soft, hard
+    return None
+
+
+def unblock(name):
+    """Lift an rfkill soft block on the adapter (Raspberry Pi OS can boot with Bluetooth
+    blocked, e.g. after moving the SD card to another Pi). BlueZ cannot switch a blocked
+    adapter on; it only answers "Failed"."""
+    state = _rfkill(name)
+    if not state:
+        return
+    index, soft, hard = state
+    if hard:
+        raise AdapterError("Bluetooth adapter %s is hard blocked by rfkill (a switch or the "
+                           "firmware turned it off)" % name)
+    if not soft:
+        return
+    logger.warning("Bluetooth adapter %s is blocked by rfkill, unblocking it", name)
+    try:
+        rfkill = shutil.which("rfkill") or "/usr/sbin/rfkill"  # sbin is not in every PATH
+        subprocess.run([rfkill, "unblock", index], check=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise AdapterError("Bluetooth adapter %s is blocked by rfkill and could not be "
+                           "unblocked (%s). Run 'sudo rfkill unblock bluetooth'" % (name, e))
+    time.sleep(0.5)  # BlueZ sees the adapter again
+
+
+def power_on(name, timeout=3):
+    """Switch the adapter on if it is off (e.g. a USB dongle after a reboot or a replug).
+
+    Raises AdapterError with a hint when BlueZ does not know the adapter or refuses to switch
+    it on (blocked by rfkill, or the dongle failed to start)."""
+    import dbus
+    unblock(name)
+    bus = dbus.SystemBus()
+    try:
+        props = dbus.Interface(bus.get_object("org.bluez", "/org/bluez/" + name),
+                               "org.freedesktop.DBus.Properties")
+        if props.Get("org.bluez.Adapter1", "Powered"):
+            return
+        logger.info("Bluetooth adapter %s is switched off, switching it on", name)
+        props.Set("org.bluez.Adapter1", "Powered", dbus.Boolean(True))
+    except dbus.exceptions.DBusException as e:
+        raise AdapterError("Bluetooth adapter %s could not be switched on (%s). "
+                           "Check it with 'rfkill list' and 'bluetoothctl list'" % (name, e))
+    end = time.time() + timeout
+    while time.time() < end:
+        if props.Get("org.bluez.Adapter1", "Powered"):
+            return
+        time.sleep(0.2)
+    raise AdapterError("Bluetooth adapter %s did not switch on within %d s" % (name, timeout))
+
+
+def search(found, find, *args):
+    """Thread body: found["mac"] = find(*args), or found["error"] if the search fails, so the
+    caller does not wait for ever on a search thread that died."""
+    try:
+        found["mac"] = find(*args)
+    except Exception as e:
+        found["error"] = e

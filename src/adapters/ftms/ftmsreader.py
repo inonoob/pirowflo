@@ -24,7 +24,7 @@ import threading
 import dbus
 import gatt
 
-from adapters import connstatus, devices
+from adapters import btadapters, connstatus, devices
 from .rowerdata import is_rower
 
 logger = logging.getLogger(__name__)
@@ -256,6 +256,7 @@ def find_rower(adapter_name):
     manager = FTMSRowerManager(adapter_name=adapter_name)
     logger.info("Searching for an FTMS rower on %s%s", adapter_name,
                 " (PIROWFLO_FTMS_DEVICE=%s)" % manager.pin if manager.pin else "")
+    btadapters.power_on(adapter_name)
     manager.start_discovery(service_uuids=[FTMS_SERVICE_UUID])
     ticker = devices.Ticker(manager.check_fallback)
     ticker.start()
