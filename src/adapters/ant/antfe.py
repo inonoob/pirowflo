@@ -4,6 +4,16 @@
 # ---------------------------------------------------------------------------
 #
 
+from adapters import workout
+
+
+def fe_state(state=None):
+    """ANT+ FE state for the workout state: FINISHED once the workout ended (adapters/workout.py),
+    IN_USE otherwise. Before the first stroke it stays IN_USE, as PiRowFlo always sent: watches
+    know that, and READY could change when they start recording."""
+    state = workout.current.state if state is None else state
+    return 4 if state == workout.ENDED else 3
+
 
 class antFE(object):
     def __init__(self, ant_dongle):
@@ -46,13 +56,13 @@ class antFE(object):
         elif self.EventCounter % 3 == 0 or self.EventCounter % 4 == 0:
 
             self.AccumlatedStrokecount = self.Rollovercalc(self.StrokeCount,256)
-            self.info = self._ant_dongle.msgPage22_RowingData(self._ant_dongle.channel_FE, self.AccumlatedStrokecount, self.Cadence, self.InstPower)
+            self.info = self._ant_dongle.msgPage22_RowingData(self._ant_dongle.channel_FE, self.AccumlatedStrokecount, self.Cadence, self.InstPower, fe_state())
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
         else:
             self.AccumlatedElapsedTime = self.Rollovercalc(self.ElapsedTime,256)
             self.AccumlatedDistanceTravelled = self.Rollovercalc(self.DistanceTravelled,256)
-            self.info = self._ant_dongle.msgPage16_GeneralFEdata(self._ant_dongle.channel_FE, self.AccumlatedElapsedTime, self.AccumlatedDistanceTravelled, self.Speed, self.Heart)
+            self.info = self._ant_dongle.msgPage16_GeneralFEdata(self._ant_dongle.channel_FE, self.AccumlatedElapsedTime, self.AccumlatedDistanceTravelled, self.Speed, self.Heart, fe_state())
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
 

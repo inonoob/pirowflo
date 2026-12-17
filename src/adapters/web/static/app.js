@@ -65,6 +65,14 @@
   function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
   function setText(id, text) { var el = $(id); if (el.textContent !== text) el.textContent = text; }
 
+  var END_REASONS = { end: "Save session", stop: "Stop connection", idle: "5 min without rowing", reset: "monitor reset" };
+  function workoutHint(wk) {
+    if (!wk || wk.state !== "ended") return "";
+    var at = wk.since ? new Date(wk.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    return " Session saved" + (at ? " at " + at : "") + " (" + (END_REASONS[wk.reason] || wk.reason) +
+      "), see Trainings. Pause and save your watch yourself. Row to start a new session.";
+  }
+
   // --- rendering ---
   function render() {
     var st = last;
@@ -99,12 +107,13 @@
     var run = $("run"), hint = "";
     var noOutput = choice.outputs.length === 0;
     if (running) {
-      setLabel(run, "square", "Stop");
+      setLabel(run, "square", "Stop connection");
       run.className = "btn-run stop";
       run.disabled = busy || prog.state === "STOPPING";
       var since = prog.since ? new Date(prog.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       hint = (prog.input ? LABELS[prog.input] + " → " + prog.outputs.map(function (o) { return LABELS[o]; }).join(" + ") : prog.name) +
-        (since ? " · since " + since : "") + ". Stop to change the rower or outputs.";
+        (since ? " · since " + since : "") + ". Stop connection to change the rower or outputs.";
+      hint += workoutHint(st && st.live && st.live.workout);
     } else {
       setLabel(run, "play", busy ? "Starting…" : "Start rowing");
       run.className = "btn-run";
@@ -112,6 +121,12 @@
       hint = noOutput ? "Pick at least one output." : "Starts PiRowFlo for this rower and these outputs.";
     }
     setText("run-hint", hint);
+
+    // Save session: ends the session on the Pi (FIT file) and tells FTMS apps; PiRowFlo keeps running
+    var wk = running && st && st.live && st.live.workout;
+    var end = $("end-workout");
+    end.hidden = !(wk && wk.state === "active");
+    end.disabled = busy || prog.state !== "RUNNING";
 
     if (!st) return;
 
@@ -447,6 +462,9 @@
     var running = last && ACTIVE.indexOf(last.program.state) >= 0;
     if (running) action("/api/stop", {});
     else action("/api/start", { input: choice.input, outputs: choice.outputs });
+  });
+  $("end-workout").addEventListener("click", function () {
+    action("/api/end-workout", {}).then(function () { setTimeout(loadTrainings, 3000); });
   });
   $("log-refresh").addEventListener("click", loadLog);
   // Copy the log to paste it into a bug report. navigator.clipboard only works on https or

@@ -35,14 +35,20 @@ from adapters.smartrow import smartrowtobleant
 from adapters.ftms import ftmstobleant
 from adapters.livestatus import LatestDeque, LiveStatus
 from adapters.trainings.recorder import Recorder
+from adapters import workout
 import pathlib
 import signal
 import sys
+import time
 
 loggerconfigpath = str(pathlib.Path(__file__).parent.absolute()) +'/' +'logging.conf'
 
 logger = logging.getLogger(__name__)
 Mainlock = threading.Lock()
+
+# After the workout ended on stop, keep broadcasting this long so the apps and the watch get the
+# "stopped" / FINISHED state before the Bluetooth and ANT+ signals go away.
+END_LINGER_S = 2.0
 
 
 class Graceful:
@@ -51,6 +57,12 @@ class Graceful:
         self.run = True
         signal.signal(signal.SIGINT, self.exit_gracefully)
         signal.signal(signal.SIGTERM, self.exit_gracefully)
+        # End workout without stopping PiRowFlo: the web page's button, or any hardware button
+        # (supervisorctl signal USR1 <program>). See adapters/workout.py.
+        signal.signal(signal.SIGUSR1, self.end_workout)
+
+    def end_workout(self, signum, frame):
+        workout.current.request_end("end")
 
     def exit_gracefully(self,signum, frame):
         Mainlock.acquire()
@@ -142,7 +154,10 @@ def main(args=None):
     try:
         return wait_for_threads(threads, grace)
     finally:
-        recorder.stop()
+        # End the workout everywhere first (FIT saved, FTMS and ANT+ say "stopped"), then give
+        # the outputs a moment to send that before the program and its radios go away.
+        if recorder.stop() and outputs:
+            time.sleep(END_LINGER_S)
         live.stop()
         if args.interface in ("sr", "ftms"):
             release_rower()

@@ -74,6 +74,7 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .run { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
 .btn-run { min-height: 52px; padding: 0 32px; border-radius: 12px; border: 0; font-size: 17px; font-weight: 600; background: var(--accent); color: var(--on-accent); }
 .btn-run.stop { background: var(--bad-bg); color: var(--bad); }
+.btn-run.end { order: -1; }
 .btn-ghost { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line2); background: transparent; font-size: 14px; }
 .btn-ghost.danger { border-color: var(--danger-line); color: var(--bad); }
 .link { background: none; border: 0; padding: 8px 0; font-size: 13px; text-decoration: underline; }

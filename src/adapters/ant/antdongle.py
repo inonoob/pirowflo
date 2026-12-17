@@ -774,7 +774,13 @@ class clsAntDongle():
     # Notes:    Even though HRM is defined, it appears not being picked up by
     #           Trainer Road.
     # ------------------------------------------------------------------------------
-    def msgPage16_GeneralFEdata(self, Channel, ElapsedTime, DistanceTravelled, Speed, HeartRate):
+    # FE state (bits 4-6 of the last byte of pages 16 and 22; FE profile: 1 ASLEEP, 2 READY,
+    # 3 IN_USE, 4 FINISHED). FINISHED tells the watch the workout is over (adapters/workout.py).
+    FE_STATE_IN_USE = 3
+    FE_STATE_FINISHED = 4
+
+    def msgPage16_GeneralFEdata(self, Channel, ElapsedTime, DistanceTravelled, Speed, HeartRate,
+                                FEState=FE_STATE_IN_USE):
         DataPageNumber = 16
         EquipmentType = 0x16  # Rower
         ElapsedTime = int(min(0xff, ElapsedTime))
@@ -782,11 +788,12 @@ class clsAntDongle():
         Speed = int(min(0xffff, Speed))
         HeartRate = int(min(0xff, HeartRate))
         #Capabilities = 0x30 | 0x03 | 0x00 | 0x00  # IN_USE | HRM | Distance | Speed
-        # 0x34 = FE state IN_USE (0x30) | distance travelled enabled (0x04). The heart rate data
+        # 0x04 = distance travelled enabled, plus the FE state in bits 4-6 (0x34 while IN_USE,
+        # 0x44 once FINISHED). The heart rate data
         # source (bits 0-1) is 0 = invalid, on purpose: a watch then ignores the heart rate in this
         # page and uses its own strap. Setting a source would make it take the S4's heart rate,
         # which the S4 smooths and which lags the strap by 7 to 14 s.
-        Capabilities = 0x34
+        Capabilities = 0x04 | (FEState & 0x07) << 4
 
         # #               bit 7.... ...0
         # HRM =               0b00000011  # 0b____ __xx bits 0-1 0 = hand contact sensor    (2020-12-28 Unclear why option chosen)
@@ -887,14 +894,15 @@ class clsAntDongle():
     #  trainer: D000001231_-_ANT+_Device_Profile_-_Fitness_Equipment_-_Rev_5.0_(6).pdf
     #           Data page 22 (0x16) Specific Rower Data
     # ------------------------------------------------------------------------------
-    def msgPage22_RowingData(self,Channel, StrokeCount, Cadence, InstPower):
+    def msgPage22_RowingData(self,Channel, StrokeCount, Cadence, InstPower, FEState=FE_STATE_IN_USE):
         DataPageNumber = 22
         Reserved = 0xff
         Reserved = 0xff
         StrokeCount = int(min(0xff, StrokeCount))
         Cadence = int(min(0xfe, Cadence))
         InstPower = int(min(0xfffe, InstPower))
-        Flags = 0x31  # 00110000 Hmmm.... leave as is but do not understand the value
+        # bits 0-3 capabilities (bit 0 = accumulated strokes), bits 4-6 FE state (3 = IN_USE)
+        Flags = 0x01 | (FEState & 0x07) << 4
         #todo: thin about the lap flag for 500m splits
 
         fChannel = sc.unsigned_char  # First byte of the ANT+ message content

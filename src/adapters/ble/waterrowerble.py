@@ -14,7 +14,7 @@ import dbus.mainloop.glib
 import dbus.service
 import struct
 
-from adapters import btadapters
+from adapters import btadapters, workout
 from .ble import (
     Advertisement,
     Characteristic,
@@ -257,7 +257,40 @@ class FTMservice(Service):
         status = FitnessMachineStatus(bus, 3, self)
         self.add_characteristic(FitnessMachineControlPoint(bus, 2, self, status))
         self.add_characteristic(status)
-        self.add_characteristic(TrainingStatus(bus, 4, self))
+        training = TrainingStatus(bus, 4, self)
+        self.add_characteristic(training)
+        # The workout starts and ends (adapters/workout.py): tell the app. The listener runs in
+        # the training recorder's thread; D-Bus is only used from the GLib main loop.
+        WorkoutStatus(status, training).follow(workout.current)
+
+
+class WorkoutStatus:
+    """Tell FTMS apps when the workout starts and ends.
+
+    FTMS 4.17 Fitness Machine Status: 0x04 "Started or Resumed by the User" at the first stroke,
+    0x02 0x01 "Stopped or Paused by the User", parameter Stop, when it ends.
+    FTMS 4.10 Training Status: 0x0D Manual Mode (Quick Start) while rowing, 0x0F Post-Workout
+    once it ended (0x01 Idle before the first stroke).
+    """
+    STARTED = [0x04]
+    STOPPED = [0x02, 0x01]
+
+    def __init__(self, status, training):
+        self.status = status
+        self.training = training
+
+    def follow(self, state):
+        state.subscribe(lambda new, reason: GLib.idle_add(self.apply, new))
+        if state.state != workout.IDLE:     # PiRowFlo's BLE side started after the first stroke
+            self.training.set(TrainingStatus.for_workout(state.state))
+
+    def apply(self, new):
+        try:
+            self.status.send(self.STOPPED if new == workout.ENDED else self.STARTED)
+            self.training.set(TrainingStatus.for_workout(new))
+        except Exception as e:
+            logger.warning("Could not send the workout status: %s", e)
+        return False   # GLib.idle_add: run once
 
 
 class FitnessMachineFeature(Characteristic):
@@ -440,7 +473,21 @@ class TrainingStatus(Characteristic):
             ['read', 'notify'],
             service)
         self.notifying = False
-        self.value = [dbus.Byte(0x00), dbus.Byte(0x01)]  # no status string; Idle
+        self.value = [dbus.Byte(0x00), dbus.Byte(self.IDLE)]  # no status string; Idle
+
+    IDLE = 0x01
+    MANUAL_MODE = 0x0D      # Quick Start: rowing without a programmed workout
+    POST_WORKOUT = 0x0F
+
+    @classmethod
+    def for_workout(cls, state):
+        return {workout.ACTIVE: cls.MANUAL_MODE, workout.ENDED: cls.POST_WORKOUT}.get(state, cls.IDLE)
+
+    def set(self, status):
+        """A new training status: kept for reads and notified (FTMS 4.10.1)."""
+        self.value = [dbus.Byte(0x00), dbus.Byte(status)]
+        if self.notifying:
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': self.value}, [])
 
     def ReadValue(self, options):
         return self.value
