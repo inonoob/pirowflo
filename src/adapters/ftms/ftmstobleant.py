@@ -18,6 +18,7 @@ EXT_HR_TIMEOUT = 30    # s without a heart rate message before that heart rate c
 STANDSTILL_S = 10      # s without a new stroke before the rower counts as standing still (as for the S4)
 CONNECT_TIMEOUT_S = 30
 RETRY_DELAY_S = 5
+SEARCH_RETRY_S = 30  # after the search itself failed (e.g. Bluetooth adapter off)
 MAX_STROKE_RATE = 120  # 0.5/min units: 60 strokes/min, more than any rower rows
 MAX_DISTANCE_STEP = 20  # m between two messages (they come several times a second)
 
@@ -235,10 +236,15 @@ def main(in_q, ble_out_q, ant_out_q):
     while True:
         found = {}
         connstatus.set_input("searching", name=None, address=None)
-        finder = threading.Thread(target=lambda: found.update(mac=ftmsreader.find_rower(adapter_name)))
+        finder = threading.Thread(target=btadapters.search, args=(found, ftmsreader.find_rower, adapter_name))
         finder.daemon = True
         finder.start()
-        publisher.wait(lambda: 'mac' in found)
+        publisher.wait(lambda: 'mac' in found or 'error' in found)
+        if 'error' in found:
+            logger.warning("Search for an FTMS rower failed: %s; trying again in %d s",
+                           found['error'], SEARCH_RETRY_S)
+            publisher.wait(timeout=SEARCH_RETRY_S)
+            continue
 
         manager = gatt.DeviceManager(adapter_name=adapter_name)
         rower = ftmsreader.FTMSRower(mac_address=found['mac'], manager=manager)

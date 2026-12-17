@@ -94,11 +94,7 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
     manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
     local = {str(p["org.bluez.Adapter1"]["Address"]).upper()
              for p in manager.GetManagedObjects().values() if "org.bluez.Adapter1" in p}
-    props = dbus.Interface(bus.get_object("org.bluez", path), "org.freedesktop.DBus.Properties")
-    if not props.Get("org.bluez.Adapter1", "Powered"):
-        logger.info("Scan: %s is powered off, switching it on", adapter)
-        props.Set("org.bluez.Adapter1", "Powered", dbus.Boolean(True))
-        time.sleep(1)
+    btadapters.power_on(adapter)
     try:
         ad.SetDiscoveryFilter({"Transport": "le", "DuplicateData": dbus.Boolean(False)})
     except dbus.exceptions.DBusException as e:

@@ -303,6 +303,7 @@ REST_S = float(os.environ.get("PIROWFLO_SMARTROW_REST_S", "600"))
 REST_HOLD_S = 90
 CONNECT_TIMEOUT_S = 30  # from finding the SmartRow to its services being resolved
 RETRY_DELAY_S = 5       # before searching again after a lost or failed connection
+SEARCH_RETRY_S = 30     # after the search itself failed (e.g. Bluetooth adapter off)
 EXT_HR_TIMEOUT_S = 30   # an ANT+ strap heart rate older than this is not reported
 STANDSTILL_S = 10       # s without a new stroke before the rowing values are 0 (as for the S4)
 
@@ -374,10 +375,16 @@ def main(in_q, ble_out_q, ant_out_q):
         # when the SmartRow advertises, e.g. after a pull of the handle).
         found = {}
         connstatus.set_input("searching", name=None, address=None)
-        finder = threading.Thread(target=lambda: found.update(mac=smartrowreader.connecttosmartrow(adapter_name, found)))
+        finder = threading.Thread(target=btadapters.search,
+                                  args=(found, smartrowreader.connecttosmartrow, adapter_name, found))
         finder.daemon = True
         finder.start()
-        publisher.wait(lambda: 'mac' in found)
+        publisher.wait(lambda: 'mac' in found or 'error' in found)
+        if 'error' in found:
+            logger.warning("Search for the SmartRow failed: %s; trying again in %d s",
+                           found['error'], SEARCH_RETRY_S)
+            publisher.wait(timeout=SEARCH_RETRY_S)
+            continue
 
         manager = gatt.DeviceManager(adapter_name=adapter_name)
         connstatus.set_input("connecting", name=found.get('name') or "SmartRow", address=found['mac'])

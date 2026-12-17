@@ -188,6 +188,7 @@ def connecttosmartrow(adapter_name=None, info=None):
         adapter_name = btadapters.smartrow_adapter()
     manager = SmartRowManager(adapter_name=adapter_name)
     logger.info("starting discovery")
+    btadapters.power_on(adapter_name)
     manager.start_discovery()  # from the DeviceManager class call the methode start_discorvery
     ticker = devices.Ticker(manager.check_fallback)
     ticker.start()

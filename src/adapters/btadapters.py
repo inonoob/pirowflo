@@ -22,6 +22,7 @@ import glob
 import logging
 import os
 import re
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -69,3 +70,41 @@ def smartrow_adapter():
 def ftms_adapter():
     """Adapter name (e.g. 'hci1') for the connection to an FTMS rower."""
     return _client_adapter("PIROWFLO_FTMS_ADAPTER", "FTMS rower")
+
+
+class AdapterError(Exception):
+    """The Bluetooth adapter is missing or cannot be switched on."""
+
+
+def power_on(name, timeout=3):
+    """Switch the adapter on if it is off (e.g. a USB dongle after a reboot or a replug).
+
+    Raises AdapterError with a hint when BlueZ does not know the adapter or refuses to switch
+    it on (blocked by rfkill, or the dongle failed to start)."""
+    import dbus
+    bus = dbus.SystemBus()
+    try:
+        props = dbus.Interface(bus.get_object("org.bluez", "/org/bluez/" + name),
+                               "org.freedesktop.DBus.Properties")
+        if props.Get("org.bluez.Adapter1", "Powered"):
+            return
+        logger.info("Bluetooth adapter %s is switched off, switching it on", name)
+        props.Set("org.bluez.Adapter1", "Powered", dbus.Boolean(True))
+    except dbus.exceptions.DBusException as e:
+        raise AdapterError("Bluetooth adapter %s could not be switched on (%s). "
+                           "Check it with 'rfkill list' and 'bluetoothctl list'" % (name, e))
+    end = time.time() + timeout
+    while time.time() < end:
+        if props.Get("org.bluez.Adapter1", "Powered"):
+            return
+        time.sleep(0.2)
+    raise AdapterError("Bluetooth adapter %s did not switch on within %d s" % (name, timeout))
+
+
+def search(found, find, *args):
+    """Thread body: found["mac"] = find(*args), or found["error"] if the search fails, so the
+    caller does not wait for ever on a search thread that died."""
+    try:
+        found["mac"] = find(*args)
+    except Exception as e:
+        found["error"] = e
