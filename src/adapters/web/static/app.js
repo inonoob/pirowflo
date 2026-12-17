@@ -65,12 +65,12 @@
   function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
   function setText(id, text) { var el = $(id); if (el.textContent !== text) el.textContent = text; }
 
-  var END_REASONS = { end: "End workout", stop: "Stop connection", idle: "5 min without rowing", reset: "monitor reset" };
+  var END_REASONS = { end: "Save session", stop: "Stop connection", idle: "5 min without rowing", reset: "monitor reset" };
   function workoutHint(wk) {
     if (!wk || wk.state !== "ended") return "";
     var at = wk.since ? new Date(wk.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-    return " Workout ended" + (at ? " at " + at : "") + " (" + (END_REASONS[wk.reason] || wk.reason) +
-      "): saved in Trainings, apps and watch told. Row to start a new one.";
+    return " Session saved" + (at ? " at " + at : "") + " (" + (END_REASONS[wk.reason] || wk.reason) +
+      "), see Trainings. Pause and save your watch yourself. Row to start a new session.";
   }
 
   // --- rendering ---
@@ -122,7 +122,7 @@
     }
     setText("run-hint", hint);
 
-    // End workout: saves the session and tells the apps and the watch, PiRowFlo keeps running
+    // Save session: ends the session on the Pi (FIT file) and tells FTMS apps; PiRowFlo keeps running
     var wk = running && st && st.live && st.live.workout;
     var end = $("end-workout");
     end.hidden = !(wk && wk.state === "active");
