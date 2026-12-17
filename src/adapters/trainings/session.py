@@ -3,9 +3,9 @@
 
 The rower adapters send running totals (distance, strokes, calories) that start at whatever the
 monitor shows. A session starts when the distance or the stroke count goes up and counts from
-there. It ends when PiRowFlo stops, when the monitor is reset (totals go down), or after
-IDLE_END_S without moving. Trailing idle seconds are cut off. Sessions shorter than
-MIN_DISTANCE_M are not kept.
+there. It ends when PiRowFlo stops, on End workout (adapters/workout.py), when the monitor is
+reset (totals go down), or after IDLE_END_S without moving. Trailing idle seconds are cut off.
+Sessions shorter than MIN_DISTANCE_M are not kept.
 
 The baseline is the first reading that holds the rower's real totals. Values = None means there
 are none yet (rower not connected, or no data from it yet); the adapters then send placeholder
@@ -60,6 +60,7 @@ class Tracker:
         self.last_move = None
         self.start_t = None
         self.last_t = None
+        self.end_reason = None    # why the last session ended: "reset", "idle" or the caller's reason
 
     @property
     def active(self):
@@ -74,7 +75,7 @@ class Tracker:
         if self.active:
             if cur and self.last and (cur["distance_m"] < self.last["distance_m"] - RESET_TOLERANCE_M
                                       or cur["strokes"] < self.last["strokes"] - 5):
-                done = self.finish()          # monitor reset: a new session may start from here
+                done = self.finish("reset")   # monitor reset: a new session may start from here
                 self.base = self.last = cur
                 return done
             if cur:
@@ -84,7 +85,7 @@ class Tracker:
                     self.last_move = now
                 self.last = cur
             if now - self.last_move >= self.idle_end_s:
-                done = self.finish()
+                done = self.finish("idle")
             return done
         if cur is None:
             self.base = self.last = None  # no real totals: the next ones are the baseline
@@ -109,10 +110,12 @@ class Tracker:
         self.records.append(r)
         self.last_t = now
 
-    def finish(self):
-        """End the running session (PiRowFlo stops). Returns it, or None if too short / none."""
+    def finish(self, reason="stop"):
+        """End the running session (PiRowFlo stops, End workout). Returns it, or None if too short
+        / none."""
         if not self.active:
             return None
+        self.end_reason = reason
         records = [r for r in self.records if r["t"] <= self.last_move]
         start = self.start_t
         self.records = None

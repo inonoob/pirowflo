@@ -6,19 +6,25 @@ kilometres are there when someone turns it on.
 
 Stored in maintenance.json at the top of the repository (not in git, kept by updates):
 
-    {"enabled": false, "note": true, "current": "sr-aabbccddeeff",
-     "rowers": {"sr-aabbccddeeff": {
-         "kind": "sr", "name": "SmartRow 4821", "type": "waterrower", "model": "original",
+    {"enabled": false, "note": true, "current": "rower-1",
+     "rowers": {"rower-1": {
+         "kind": "rower", "name": "My rower", "type": "waterrower", "model": "original",
          "start_m": 1850000, "counted_m": 2368000, "duration_s": 1123200, "strokes": 1060000,
          "sessions": 412, "since": 1709370000,
          "water_l": 17, "dyed": false, "water_changed": 1773100000, "tablets": 1,
          "checks": {"bolts": {"on": true, "km": 2000, "months": 12,
-                              "done_at": 1767400000, "done_m": 2158000}, ...}}}}
+                              "done_at": 1767400000, "done_m": 2158000}, ...}},
+                "s4": {"kind": "s4", "name": "S4 Monitor", "same_as": "rower-1", ...},
+                "sr-aabbccddeeff": {"kind": "sr", "name": "SmartRow", "same_as": "rower-1", ...}}}
 
-A rower is the input PiRowFlo used: "s4" for the S4 Monitor, "sr-<address>" / "ftms-<address>"
-for Bluetooth rowers, "ftms-name-<name>" for phones and tablets whose address changes (the same
-ids as devices.json). The training recorder calls
-count_session() after each saved session; it never touches the rowing data.
+Rowers ("rower-<n>", kind "rower") are what the user owns; "My rower" is always there and
+more can be added. Sensors are the inputs PiRowFlo reads: "s4" for the S4 Monitor,
+"sr-<address>" / "ftms-<address>" for Bluetooth rowers, "ftms-name-<name>" for phones and
+tablets whose address changes (the same ids as devices.json). Each sensor belongs to one
+rower (same_as); an S4, a SmartRow and a tablet's rebroadcast on the same WaterRower all
+belong to that one rower. New sensors and the Devices tab's favourites go to the current
+rower. The training recorder calls count_session() after each saved session; it never
+touches the rowing data.
 """
 
 import json
@@ -108,7 +114,7 @@ def _clean_check(c):
 def _clean_rower(r):
     r = r if isinstance(r, dict) else {}
     out = {
-        "kind": r.get("kind") if r.get("kind") in ("s4", "sr", "ftms") else "s4",
+        "kind": r.get("kind") if r.get("kind") in ("rower", "s4", "sr", "ftms") else "s4",
         "name": _text(r.get("name"), "Rower"),
         "type": r.get("type") if r.get("type") in TYPES else None,
         "model": r.get("model") if r.get("model") in MODELS else None,
@@ -124,7 +130,6 @@ def _clean_rower(r):
         "tablets": int(_num(r.get("tablets"), 0, 1000)),
         "checks": {},
         "same_as": r.get("same_as") if valid_id(r.get("same_as")) else None,
-        "separate": bool(r.get("separate")),    # the user made it a rower of its own
     }
     checks = r.get("checks") if isinstance(r.get("checks"), dict) else {}
     for cid in CHECKS:
@@ -149,7 +154,7 @@ def _clean(data):
 
 
 def valid_id(rid):
-    return isinstance(rid, str) and bool(re.fullmatch(r"(s4|sr|ftms)(-[a-z0-9._-]{1,50})?", rid))
+    return isinstance(rid, str) and bool(re.fullmatch(r"rower-[0-9]{1,2}|(s4|sr|ftms)(-[a-z0-9._-]{1,50})?", rid))
 
 
 def resolve(data, rid):
@@ -203,45 +208,98 @@ def saved_rowers(prefer_kind=None):
     return out
 
 
+def is_rower(r):
+    return r.get("kind") == "rower"
+
+
+def _rowers(data):
+    return [rid for rid, r in data["rowers"].items() if is_rower(r)]
+
+
 def _primary(data):
-    """The rower new inputs count on: the current one, else the first one that is a rower of
-    its own (not linked to another)."""
-    if data["current"] in data["rowers"]:
-        return resolve(data, data["current"])
-    return next((rid for rid in data["rowers"] if resolve(data, rid) == rid), None)
+    """The rower new sensors go to: the current rower, else the first one."""
+    cur = resolve(data, data["current"]) if data["current"] in data["rowers"] else None
+    if cur and is_rower(data["rowers"][cur]):
+        return cur
+    return next(iter(_rowers(data)), None)
+
+
+def _new_rower_id(data):
+    n = 1
+    while "rower-%d" % n in data["rowers"]:
+        n += 1
+    return "rower-%d" % n
+
+
+def _add_rower(data, name=None, from_entry=None, now=None):
+    """A new rower; from_entry: an old-style entry (a sensor that was its own rower) whose
+    settings and km it takes over."""
+    rid = _new_rower_id(data)
+    r = _clean_rower(dict(from_entry or {}, kind="rower", same_as=None,
+                          since=(from_entry or {}).get("since", now or time.time())))
+    r["name"] = _text(name, "My rower" if rid == "rower-1" else "Rower %s" % rid.split("-")[1])
+    data["rowers"][rid] = r
+    return rid
+
+
+def _join(data, rid, target):
+    """Old-style entry rid becomes a sensor of rower target; its km so far move there."""
+    r, t = data["rowers"][rid], data["rowers"][target]
+    for k in ("counted_m", "duration_s", "strokes", "sessions"):
+        t[k] += r[k]
+        r[k] = 0
+    t["since"] = min(t["since"], r["since"])
+    for o in data["rowers"].values():   # sensors that counted on rid follow it
+        if o.get("same_as") == rid:
+            o["same_as"] = target
+    if data["current"] == rid:
+        data["current"] = target
+    data["rowers"][rid] = dict(new_rower(r["kind"], r["name"], r["since"]), same_as=target)
 
 
 def _add_input(data, rid, kind, name, now=None):
-    """A new input (S4, a SmartRow, an FTMS rower or tablet). Most people have one rower, so
-    it counts on the rower that is already there; a user with two rowers separates it."""
-    primary = _primary(data)
+    """A new sensor (S4, a SmartRow, an FTMS rower or tablet): it belongs to the current
+    rower until the user assigns it to another one."""
+    if not _rowers(data):
+        data["current"] = _add_rower(data, now=now)
     r = data["rowers"][rid] = new_rower(kind, name, now)
-    if primary and primary != rid:
-        r["same_as"] = primary
+    r["same_as"] = _primary(data)
     return r
 
 
-def _unused(r):
-    return not r["same_as"] and not r["type"] and not r["sessions"] and not r["start_m"] and not r["checks"]
+def _migrate(data, now=None):
+    """Files from before rowers and sensors kept a rower per input. They become one rower,
+    "My rower": the set-up (or current) entry gives its settings, all of them their km. A
+    second rower is added on the page and its sensors assigned to it."""
+    old = [rid for rid, r in data["rowers"].items() if not is_rower(r) and resolve(data, rid) == rid]
+    if not old:
+        return
+    cur = resolve(data, data["current"]) if data["current"] in data["rowers"] else None
+    first = cur if cur in old and data["rowers"][cur]["type"] else \
+        next((x for x in old if data["rowers"][x]["type"]), cur if cur in old else old[0])
+    main = _add_rower(data, None, dict(data["rowers"][first], counted_m=0, duration_s=0, strokes=0, sessions=0), now)
+    for x in [first] + [x for x in old if x != first]:
+        _join(data, x, main)
+    data["current"] = main
 
 
 def _with_saved(data, now=None, prefer_kind=None):
-    """Add the Devices tab's saved rowers that have no entry yet, as inputs of the one rower,
-    and use their nicknames. Entries nobody set up or rowed with yet join that rower too."""
+    """Make sure there is a rower ("My rower") and every sensor belongs to one. Sensors that
+    are Devices tab favourites show their nicknames. (Favourites become sensors when the user
+    adds them to a rower, or when PiRowFlo rows with them.)"""
+    _migrate(data, now)
+    if not _rowers(data):
+        data["current"] = _add_rower(data, now=now)
     for rid, kind, nick in saved_rowers(prefer_kind):
         r = data["rowers"].get(rid)
-        if r is None:
-            if len(data["rowers"]) >= MAX_ROWERS:
-                continue
-            _add_input(data, rid, kind, nick, now)
-        elif nick:
+        if r is not None and nick and not is_rower(r):
             r["name"] = _text(nick, r["name"])
-        if data["current"] is None:
-            data["current"] = rid
-    primary = _primary(data)
+    main = _primary(data)
     for rid, r in data["rowers"].items():
-        if rid != primary and _unused(r) and not r.get("separate"):
-            r["same_as"] = primary
+        if not is_rower(r) and not is_rower(data["rowers"].get(r["same_as"]) or {}):
+            r["same_as"] = main
+    cur = data["current"]
+    data["current"] = resolve(data, cur) if cur in data["rowers"] else main
     return data
 
 
@@ -291,7 +349,7 @@ def suggest_type(kind, name=None):
 
 
 def _default_name(kind, name):
-    return _text(name, {"s4": "S4 Monitor", "sr": "SmartRow", "ftms": "FTMS rower"}[kind])
+    return _text(name, {"rower": "My rower", "s4": "S4 Monitor", "sr": "SmartRow", "ftms": "FTMS rower"}[kind])
 
 
 def new_rower(kind, name=None, now=None):
@@ -328,11 +386,14 @@ def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, str
                 return
             _add_input(data, rid, kind, name, now)
         target = resolve(data, rid)
+        if not is_rower(data["rowers"][target]):
+            return
         r = data["rowers"][target]
         r["counted_m"] += float(distance_m)
         r["duration_s"] += float(duration_s or 0)
         r["strokes"] += int(strokes or 0)
         r["sessions"] += 1
+        r["since"] = min(r["since"], now)
         data["current"] = target
         if r["type"] in WATER_TYPES and r["water_l"]:
             tags["water_l"] = r["water_l"]
@@ -389,36 +450,39 @@ def note_text(st):
 
 
 def view(path=None, now=None, prefer_kind=None):
-    """Everything the Maintenance tab shows: the rowers rowed with PiRowFlo and the ones saved on
-    the Devices tab, preferred first."""
+    """Everything the Maintenance tab shows: the rowers, and the sensors (inputs rowed with
+    PiRowFlo and the Devices tab's favourites, preferred first) with the rower each belongs to."""
     now = now or time.time()
     data = _with_saved(load(path), now, prefer_kind)
     order = [rid for rid, _k, _n in saved_rowers(prefer_kind)]
+    sensors = [{"id": x, "name": o["name"], "kind": o["kind"], "rower": resolve(data, x)}
+               for x, o in sorted(((x, o) for x, o in data["rowers"].items() if not is_rower(o)),
+                                  key=lambda e: order.index(e[0]) if e[0] in order else len(order))]
     rowers = []
-    for rid, r in sorted(data["rowers"].items(), key=lambda x: order.index(x[0]) if x[0] in order else len(order)):
-        if resolve(data, rid) != rid:
-            continue                  # linked to another rower: shown there under "inputs"
-        inputs = [{"id": x, "name": o["name"]} for x, o in data["rowers"].items() if x != rid and resolve(data, x) == rid]
+    for rid in _rowers(data):
+        r = data["rowers"][rid]
+        mine = [x for x in sensors if x["rower"] == rid]
         checks = [check_state(r, cid, now) for cid in CHECKS if cid in r["checks"] and r["type"] in CHECKS[cid][1]]
         model = MODELS.get(r["model"]) if r["type"] == "waterrower" else None
-        rowers.append(dict(r, id=rid, inputs=inputs, checks=checks, odometer_m=round(odometer_m(r)),
-                           suggested=next((t for t in [suggest_type(r["kind"], r["name"])] +
-                                           [suggest_type(data["rowers"][x["id"]]["kind"], x["name"]) for x in inputs] if t), None),
-                           has_s4=r["kind"] == "s4" or any(data["rowers"][x["id"]]["kind"] == "s4" for x in inputs),
+        rowers.append(dict(r, id=rid, sensors=[{"id": x["id"], "name": x["name"]} for x in mine],
+                           checks=checks, odometer_m=round(odometer_m(r)),
+                           suggested=next((t for t in (suggest_type(x["kind"], x["name"]) for x in mine) if t), None),
+                           has_s4=any(x["kind"] == "s4" for x in mine),
                            parts_url=model[1] if model else None,
                            days_in_tank=int((now - r["water_changed"]) // DAY) if r["water_changed"] else None))
-    current = resolve(data, data["current"]) if data["current"] else None
-    return {"enabled": data["enabled"], "note": data["note"], "current": current, "rowers": rowers,
-            "types": TYPES, "models": {k: v[0] for k, v in MODELS.items()}, "water_help": WATER_HELP,
-            "water_l": [WATER_L_MIN, WATER_L_MAX]}
+    return {"enabled": data["enabled"], "note": data["note"], "current": data["current"], "rowers": rowers,
+            "sensors": sensors, "types": TYPES, "models": {k: v[0] for k, v in MODELS.items()},
+            "water_help": WATER_HELP, "water_l": [WATER_L_MIN, WATER_L_MAX]}
 
 
 def due_note(path=None, now=None):
     """The Session page's note: what is due on the current rower, [] when nothing is (or off)."""
-    data = load(path)
+    data = _with_saved(load(path), now)
     if not data["enabled"] or not data["note"] or not data["current"]:
         return []
     r = data["rowers"][resolve(data, data["current"])]
+    if not is_rower(r):
+        return []
     out = []
     for cid in CHECKS:
         if cid in r["checks"] and r["checks"][cid]["on"] and r["type"] in CHECKS[cid][1]:
@@ -432,9 +496,10 @@ def due_note(path=None, now=None):
 # --- changes from the web page --------------------------------------------------------------
 
 def _rower(data, rid):
+    """The rower rid names, or the rower that sensor rid belongs to."""
     if rid not in data["rowers"]:
         raise ValueError("rower not found")
-    return data["rowers"][rid]
+    return data["rowers"][resolve(data, rid)]
 
 
 def _date(v, now):
@@ -459,7 +524,7 @@ def set_settings(enabled=None, note=None, path=None):
 def select(rid, path=None):
     def fn(data):
         _rower(data, rid)
-        data["current"] = rid
+        data["current"] = resolve(data, rid)
     return _change(fn, path)
 
 
@@ -557,39 +622,79 @@ def water_change(rid, at=None, water_l=None, dyed=None, path=None, now=None):
     return _change(fn, path)
 
 
-def link(rid, same_as, path=None):
-    """Count this input on another rower from now on (same_as None: on its own again).
-    Its km so far move to that rower; unlinking doesn't move them back."""
+def add_rower(name=None, path=None, now=None):
+    """A second (third...) rower; it becomes the current one. Sensors are assigned to it."""
     def fn(data):
-        r = _rower(data, rid)
-        if not same_as:
-            r["same_as"] = None
-            r["separate"] = True
-            data["current"] = rid
-            return
-        _rower(data, same_as)
-        target = resolve(data, same_as)
-        if target == rid:
-            raise ValueError("a rower can't be the same as itself")
-        t = data["rowers"][target]
-        for k in ("counted_m", "duration_s", "strokes", "sessions"):
-            t[k] += r[k]
-            r[k] = 0
-        t["since"] = min(t["since"], r["since"])
-        for x, o in data["rowers"].items():   # inputs already linked to rid follow it
-            if o.get("same_as") == rid:
-                o["same_as"] = target
-        r["same_as"] = target
-        r["separate"] = False
-        if data["current"] == rid:
-            data["current"] = target
+        if len(data["rowers"]) >= MAX_ROWERS:
+            raise ValueError("too many rowers")
+        data["current"] = _add_rower(data, name, now=now)
+    return _change(fn, path)
+
+
+def assign(sensor, rower, path=None):
+    """Sensor counts on rower from now on (the km so far stay where they were counted)."""
+    def fn(data):
+        s = data["rowers"].get(sensor)
+        r = data["rowers"].get(rower)
+        if not s or is_rower(s):
+            raise ValueError("sensor not found")
+        if not r or not is_rower(r):
+            raise ValueError("rower not found")
+        s["same_as"] = rower
+    return _change(fn, path)
+
+
+def available(prefer_kind=None, path=None, extra=()):
+    """What can be added to a rower as a sensor: the Devices tab's favourites that are on no
+    rower yet, then extra ({"id", "kind", "name", "source"}: the S4 on USB, Scan results)."""
+    data = load(path)
+    out, seen = [], set(data["rowers"])
+    for rid, kind, nick in saved_rowers(prefer_kind):
+        if rid not in seen:
+            seen.add(rid)
+            out.append({"id": rid, "kind": kind, "name": _default_name(kind, nick), "source": "favourite"})
+    for x in extra:
+        if x.get("id") and x["id"] not in seen:
+            seen.add(x["id"])
+            out.append(x)
+    return out
+
+
+def add_sensor(sensor, name=None, rower=None, path=None, now=None):
+    """Put an input on a rower (sensor: its id, as available() lists it), also before rowing
+    with it. rower None: the current rower."""
+    rid = sensor
+    if not valid_id(rid) or rid.startswith("rower-") or rid in ("sr", "ftms"):
+        raise ValueError("unknown sensor")
+    kind = rid.split("-")[0]
+
+    def fn(data):
+        target = rower or _primary(data)
+        if target not in data["rowers"] or not is_rower(data["rowers"][target]):
+            raise ValueError("rower not found")
+        if rid not in data["rowers"]:
+            if len(data["rowers"]) >= MAX_ROWERS:
+                raise ValueError("too many sensors")
+            nick = next((n for x, _k, n in saved_rowers() if x == rid), None)
+            data["rowers"][rid] = new_rower(kind, nick or name, now)
+        data["rowers"][rid]["same_as"] = target
     return _change(fn, path)
 
 
 def remove(rid, path=None):
+    """Remove a rower (its sensors go to the first other rower; the last rower stays) or a
+    sensor (back in the Add sensor list if it is a favourite; rowing with it adds it again)."""
     def fn(data):
-        _rower(data, rid)
+        if rid not in data["rowers"]:
+            raise ValueError("rower not found")
+        if is_rower(data["rowers"][rid]):
+            others = [x for x in _rowers(data) if x != rid]
+            if not others:
+                raise ValueError("the last rower can't be removed")
+            for o in data["rowers"].values():
+                if o.get("same_as") == rid:
+                    o["same_as"] = others[0]
+            if data["current"] == rid:
+                data["current"] = others[0]
         del data["rowers"][rid]
-        if data["current"] == rid:
-            data["current"] = next(iter(data["rowers"]), None)
     return _change(fn, path)

@@ -1,0 +1,165 @@
+"""End workout: one event, every trigger ends the session, every output hears it.
+
+Run: python3 -m pytest src/testing/test_workout.py
+"""
+
+import os
+import struct
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+sys.path.insert(0, HERE)
+
+from adapters import workout  # noqa: E402
+from adapters.livestatus import LatestDeque  # noqa: E402
+from adapters.trainings import recorder, store  # noqa: E402
+from adapters.ant import antfe  # noqa: E402
+from test_trainings import rows  # noqa: E402
+
+
+def setup(seconds=200):
+    d = tempfile.mkdtemp()
+    q = LatestDeque(maxlen=1)
+    state = workout.Workout(clock=lambda: 1000)
+    heard = []
+    state.subscribe(lambda new, reason: heard.append((new, reason)))
+    rec = recorder.Recorder([q], "s4", ["BLE", "ANT+"], path=d, live=lambda: True, state=state,
+                            maintenance_path=False)
+    data = rows(seconds=seconds)
+    return d, q, state, heard, rec, data
+
+
+def row(q, rec, data):
+    for t, v in data:
+        q.append(v)
+        rec.tick(now=t)
+
+
+def test_first_stroke_starts_the_workout():
+    d, q, state, heard, rec, data = setup()
+    assert state.state == workout.IDLE
+    row(q, rec, data)
+    assert state.state == workout.ACTIVE and heard == [(workout.ACTIVE, None)]
+
+
+def test_end_request_saves_now_and_tells_the_outputs():
+    d, q, state, heard, rec, data = setup()
+    row(q, rec, data)
+    state.request_end("end")
+    rec.tick(now=data[-1][0] + 1)
+    assert state.state == workout.ENDED and heard[-1] == (workout.ENDED, "end")
+    assert len(store.ids(d)) == 1 and store.load(store.ids(d)[0], d)["distance_m"] == 4 * 194
+    assert state.snapshot() == {"state": "ended", "reason": "end", "since": 1000}
+
+
+def test_rowing_again_starts_a_new_workout():
+    d, q, state, heard, rec, data = setup()
+    row(q, rec, data)
+    state.request_end("end")
+    rec.tick(now=data[-1][0] + 1)
+    last = data[-1][1]
+    more = [(data[-1][0] + 2 + i, dict(last, total_distance_m=last["total_distance_m"] + 4 * (i + 1),
+                                       total_strokes=last["total_strokes"] + i // 2 + 1))
+            for i in range(60)]
+    row(q, rec, more)
+    assert state.state == workout.ACTIVE
+    rec.stop()
+    assert len(store.ids(d)) == 2 and heard[-1] == (workout.ENDED, "stop")
+
+
+def test_end_with_nothing_running_does_nothing():
+    d, q, state, heard, rec, data = setup()
+    state.request_end("end")
+    rec.tick(now=1)
+    assert state.state == workout.IDLE and heard == [] and store.ids(d) == []
+    assert rec.stop() is False
+
+
+def test_stop_ends_the_workout_and_says_so():
+    d, q, state, heard, rec, data = setup()
+    row(q, rec, data)
+    assert rec.stop() is True
+    assert heard[-1] == (workout.ENDED, "stop") and len(store.ids(d)) == 1
+
+
+def test_short_workout_still_ends_everywhere():
+    # under 100 m no FIT file is kept, but the apps and the watch are still told
+    d, q, state, heard, rec, data = setup(seconds=20)
+    row(q, rec, data)
+    state.request_end("end")
+    rec.tick(now=data[-1][0] + 1)
+    assert state.state == workout.ENDED and store.ids(d) == []
+
+
+def test_idle_and_monitor_reset_end_the_workout():
+    d, q, state, heard, rec, data = setup()
+    rec.tracker.idle_end_s = 60
+    row(q, rec, data)
+    last = data[-1][1]
+    row(q, rec, [(data[-1][0] + 1 + i, last) for i in range(70)])
+    assert heard[-1] == (workout.ENDED, "idle")
+
+    d, q, state, heard, rec, data = setup()
+    row(q, rec, data + [(t + 300, v) for t, v in rows(seconds=150)])
+    assert (workout.ENDED, "reset") in heard and state.state == workout.ACTIVE
+
+
+def test_a_failing_listener_does_not_stop_the_others():
+    state = workout.Workout()
+    heard = []
+    state.subscribe(lambda new, reason: 1 / 0)
+    state.subscribe(lambda new, reason: heard.append(new))
+    state.started()
+    assert heard == [workout.ACTIVE]
+
+
+# --- ANT+ FE state -------------------------------------------------------------------------
+
+def test_ant_fe_state_is_finished_once_ended():
+    assert antfe.fe_state(workout.IDLE) == 3 and antfe.fe_state(workout.ACTIVE) == 3
+    assert antfe.fe_state(workout.ENDED) == 4
+
+
+def test_ant_pages_carry_the_fe_state():
+    import pytest
+    pytest.importorskip("usb")
+    from adapters.ant.antdongle import clsAntDongle
+    dongle = clsAntDongle.__new__(clsAntDongle)       # page builders only, no USB stick
+    p16 = dongle.msgPage16_GeneralFEdata(0, 10, 20, 3000, 0)
+    assert p16[-1] == 0x34                             # unchanged while in use
+    p16 = dongle.msgPage16_GeneralFEdata(0, 10, 20, 3000, 0, dongle.FE_STATE_FINISHED)
+    assert p16[-1] == 0x44 and (p16[-1] >> 4) & 0x07 == 4
+    p22 = dongle.msgPage22_RowingData(0, 5, 24, 150)
+    assert p22[-1] == 0x31
+    p22 = dongle.msgPage22_RowingData(0, 5, 24, 150, dongle.FE_STATE_FINISHED)
+    assert p22[-1] == 0x41
+    assert struct.unpack("<H", p22[6:8])[0] == 150
+
+
+# --- web page -------------------------------------------------------------------------------
+
+def test_web_end_workout_signals_the_running_program():
+    sys.path.insert(0, os.path.join(HERE, "..", "adapters", "web"))
+    import server
+
+    class Rpc:
+        def __init__(self, procs):
+            self.procs, self.signals = procs, []
+            self.supervisor = self
+
+        def getAllProcessInfo(self):
+            return self.procs
+
+        def signalProcess(self, name, sig):
+            self.signals.append((name, sig))
+
+    rpc = Rpc([{"name": "update_PiRowFlo", "statename": "RUNNING"},
+               {"name": "pirowflo_S4_Monitor_Bluetooth_AntPlus", "statename": "RUNNING"}])
+    assert server.end_workout(rpc) == "pirowflo_S4_Monitor_Bluetooth_AntPlus"
+    assert rpc.signals == [("pirowflo_S4_Monitor_Bluetooth_AntPlus", "USR1")]
+
+    import pytest
+    with pytest.raises(ValueError):
+        server.end_workout(Rpc([{"name": "pirowflo_S4_Monitor_Bluetooth_only", "statename": "STOPPED"}]))

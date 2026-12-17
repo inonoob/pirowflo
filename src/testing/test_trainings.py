@@ -286,7 +286,7 @@ def test_save_list_load_delete():
     assert store.valid_id(tid) and store.ids(d) == [tid]
     assert store.fit_path(tid, d).endswith(tid + ".fit")
     lst = store.listing(d)
-    assert lst["max"] == store.MAX_KEEP and lst["trainings"][0]["interface"] == "sr"
+    assert lst["max_bytes"] == store.MAX_BYTES and lst["used_bytes"] > 0 and lst["trainings"][0]["interface"] == "sr"
     full = store.load(tid, d)
     assert len(full["splits"]) == 11 and full["splits"][0]["pace_s"] == 125.0 and full["outputs"] == ["ble", "ant"]
     read_fit(open(store.fit_path(tid, d), "rb").read())
@@ -309,19 +309,37 @@ def test_bad_ids_are_refused():
 
 def test_only_the_newest_are_kept():
     d = tempfile.mkdtemp()
-    old, store.MAX_KEEP = store.MAX_KEEP, 3
+    made = []
+    for i in range(2):
+        tr = session.Tracker(wall=lambda i=i: T0 + i * 86400)
+        run(tr, rows(seconds=100))
+        made.append(store.save(tr.finish(), "s4", [], path=d))
+    one = store.used_bytes(d) / 2                         # all test sessions have the same size
+    old, store.MAX_BYTES = store.MAX_BYTES, int(one * 3.5)
     try:
-        made = []
-        for i in range(5):
+        for i in range(2, 5):
             tr = session.Tracker(wall=lambda i=i: T0 + i * 86400)
             run(tr, rows(seconds=100))
             made.append(store.save(tr.finish(), "s4", [], path=d))
-        assert store.ids(d) == sorted(made, reverse=True)[:3]
+        assert store.ids(d) == sorted(made, reverse=True)[:3]    # 3 fit in 3.5 sessions' size
+        assert store.used_bytes(d) <= store.MAX_BYTES
         assert len(os.listdir(d)) == 7                       # 3 x (.fit + .json) + totals.json
         t = store.totals(d)                                   # the odometer keeps all 5
         assert t["sessions"] == 5 and t["distance_m"] == 5 * 4 * 94
     finally:
-        store.MAX_KEEP = old
+        store.MAX_BYTES = old
+
+
+def test_the_newest_is_kept_even_if_too_big():
+    d = tempfile.mkdtemp()
+    old, store.MAX_BYTES = store.MAX_BYTES, 1
+    try:
+        tr = session.Tracker(wall=lambda: T0)
+        run(tr, rows(seconds=100))
+        tid = store.save(tr.finish(), "s4", [], path=d)
+        assert store.ids(d) == [tid]
+    finally:
+        store.MAX_BYTES = old
 
 
 def test_totals_odometer():

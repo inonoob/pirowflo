@@ -1,6 +1,7 @@
 """Saved trainings on the Pi: one .fit file and one small .json summary per session, in
-trainings/ at the top of the repository (not in git, kept by updates). Only the newest
-MAX_KEEP sessions are kept; older ones are deleted when a new one is saved.
+trainings/ at the top of the repository (not in git, kept by updates). They may use up to
+MAX_BYTES (about 1 200 one-hour sessions); when a new one is saved, the oldest are deleted
+until they fit again. The newest one is always kept.
 
 The rower program writes them (recorder.py), the web page lists, downloads and deletes them.
 
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 TRAININGS_DIR = os.environ.get("PIROWFLO_TRAININGS_DIR", os.path.join(REPO_DIR, "trainings"))
-MAX_KEEP = 100
+MAX_BYTES = 100 * 1000 * 1000   # 100 MB: a FIT file takes about 21 KB per 10 min of rowing
 ID_RE = re.compile(r"^\d{8}-\d{6}(-\d{1,2})?$")
 
 TOTAL_KEYS = ("sessions", "distance_m", "duration_s", "strokes", "kcal")
@@ -190,10 +191,32 @@ def ids(path=None):
     return sorted(out, reverse=True)
 
 
-def _prune(d, keep=None):
-    keep = MAX_KEEP if keep is None else keep
-    for tid in ids(d)[keep:]:
+def _size(d, tid):
+    total = 0
+    for ext in (".fit", ".json"):
+        try:
+            total += os.path.getsize(os.path.join(d, tid + ext))
+        except OSError:
+            pass
+    return total
+
+
+def used_bytes(path=None):
+    d = _dir(path)
+    return sum(_size(d, tid) for tid in ids(path))
+
+
+def _prune(d, max_bytes=None):
+    """Delete the oldest sessions until all fit in max_bytes (the newest one always stays)."""
+    max_bytes = MAX_BYTES if max_bytes is None else max_bytes
+    newest_first = ids(d)
+    sizes = [_size(d, tid) for tid in newest_first]
+    used = sum(sizes)
+    for tid, size in reversed(list(zip(newest_first[1:], sizes[1:]))):
+        if used <= max_bytes:
+            break
         _remove(d, tid)
+        used -= size
 
 
 def _remove(d, tid):
@@ -225,7 +248,7 @@ def listing(path=None):
         s = load(tid, path)
         if s:
             out.append({k: s.get(k) for k in LIST_KEYS})
-    return {"trainings": out, "max": MAX_KEEP, "totals": totals(path)}
+    return {"trainings": out, "max_bytes": MAX_BYTES, "used_bytes": used_bytes(path), "totals": totals(path)}
 
 
 def fit_path(tid, path=None):

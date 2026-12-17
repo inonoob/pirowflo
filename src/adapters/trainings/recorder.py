@@ -4,13 +4,16 @@ Runs as one more thread in the rower program, next to LiveStatus: it only reads 
 the adapters hand to the BLE / ANT+ threads (LatestDeque.latest), once a second. It never writes
 to the queues and catches its own errors, so the S4 / SmartRow / FTMS inputs and the BLE / ANT+
 outputs work the same with or without it.
+
+It also owns the workout state (adapters/workout.py): it tells the outputs when a session starts
+and ends, and ends the session when a trigger asks (End workout, KEY2, a button).
 """
 
 import logging
 import threading
 import time
 
-from adapters import athletes, connstatus
+from adapters import athletes, connstatus, workout
 from adapters.trainings import session, store
 
 logger = logging.getLogger(__name__)
@@ -21,7 +24,7 @@ INTERVAL_S = 1.0
 class Recorder(threading.Thread):
 
     def __init__(self, sources, interface, outputs, path=None, live=connstatus.input_live,
-                 maintenance_path=None, athletes_path=None):
+                 maintenance_path=None, state=None, athletes_path=None):
         super().__init__(name="TrainingRecorder", daemon=True)
         self.maintenance_path = maintenance_path   # None: maintenance.json, False: don't count
         self.sources = sources
@@ -31,6 +34,7 @@ class Recorder(threading.Thread):
         self.live = live          # False while no rower is connected: its values are placeholders
         self.athletes_path = athletes_path
         self.tracker = session.Tracker()
+        self.workout = workout.current if state is None else state
         self.stop_event = threading.Event()
         self.lock = threading.Lock()
         self.errors = 0
@@ -41,8 +45,19 @@ class Recorder(threading.Thread):
         return next((s.latest for s in self.sources if s.latest is not None), None)
 
     def tick(self, now=None):
+        reason = self.workout.take_request()
+        if reason:
+            self.end(reason)
+            return
         with self.lock:
+            was_active = self.tracker.active
             done = self.tracker.feed(self.latest(), time.monotonic() if now is None else now)
+            is_active = self.tracker.active
+        # the outputs first: writing a long session's FIT file takes a moment on a Pi Zero
+        if was_active and not is_active:
+            self.workout.ended(self.tracker.end_reason)
+        elif is_active and not was_active:
+            self.workout.started()
         if done:
             self.save(done)
 
@@ -53,6 +68,19 @@ class Recorder(threading.Thread):
         except Exception as e:
             logger.warning("Could not read the athletes: %s", e)
             return None
+
+    def end(self, reason):
+        """End the running session now: save it and tell the outputs. Nothing if none runs."""
+        with self.lock:
+            was_active = self.tracker.active
+            done = self.tracker.finish(reason)
+        if was_active:
+            self.workout.ended(reason)
+        else:
+            logger.info("End workout (%s): no session running", reason)
+        if done:
+            self.save(done)
+        return was_active
 
     def save(self, done):
         tags = self.count(done)
@@ -80,7 +108,11 @@ class Recorder(threading.Thread):
             return {}
 
     def run(self):
-        while not self.stop_event.wait(INTERVAL_S):
+        while not self.stop_event.is_set():
+            # wake early for an end request, so the outputs hear it at once
+            self.workout.end_requested.wait(INTERVAL_S)
+            if self.stop_event.is_set():
+                break
             try:
                 self.tick()
             except Exception as e:  # never stop the rower for the training log
@@ -89,12 +121,10 @@ class Recorder(threading.Thread):
                     logger.warning("Training recorder: %s", e)
 
     def stop(self):
-        """PiRowFlo stops: save the running session."""
-        self.stop_event.set()
+        """PiRowFlo stops: end the running session (saved, outputs told). True if one was running."""
+        self.stop_event.set()                # the loop ends within a second
         try:
-            with self.lock:
-                done = self.tracker.finish()
-            if done:
-                self.save(done)
+            return self.end("stop")
         except Exception as e:
             logger.warning("Could not save the training: %s", e)
+            return False

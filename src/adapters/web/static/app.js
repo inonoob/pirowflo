@@ -65,6 +65,14 @@
   function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
   function setText(id, text) { var el = $(id); if (el.textContent !== text) el.textContent = text; }
 
+  var END_REASONS = { end: "Save session", stop: "Stop connection", idle: "5 min without rowing", reset: "monitor reset" };
+  function workoutHint(wk) {
+    if (!wk || wk.state !== "ended") return "";
+    var at = wk.since ? new Date(wk.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    return " Session saved" + (at ? " at " + at : "") + " (" + (END_REASONS[wk.reason] || wk.reason) +
+      "), see Trainings. Pause and save your watch yourself. Row to start a new session.";
+  }
+
   // --- rendering ---
   function render() {
     var st = last;
@@ -99,12 +107,13 @@
     var run = $("run"), hint = "";
     var noOutput = choice.outputs.length === 0;
     if (running) {
-      setLabel(run, "square", "Stop");
+      setLabel(run, "square", "Stop connection");
       run.className = "btn-run stop";
       run.disabled = busy || prog.state === "STOPPING";
       var since = prog.since ? new Date(prog.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       hint = (prog.input ? LABELS[prog.input] + " → " + prog.outputs.map(function (o) { return LABELS[o]; }).join(" + ") : prog.name) +
-        (since ? " · since " + since : "") + ". Stop to change the rower or outputs.";
+        (since ? " · since " + since : "") + ". Stop connection to change the rower or outputs.";
+      hint += workoutHint(st && st.live && st.live.workout);
     } else {
       setLabel(run, "play", busy ? "Starting…" : "Start rowing");
       run.className = "btn-run";
@@ -112,6 +121,12 @@
       hint = noOutput ? "Pick at least one output." : "Starts PiRowFlo for this rower and these outputs.";
     }
     setText("run-hint", hint);
+
+    // Save session: ends the session on the Pi (FIT file) and tells FTMS apps; PiRowFlo keeps running
+    var wk = running && st && st.live && st.live.workout;
+    var end = $("end-workout");
+    end.hidden = !(wk && wk.state === "active");
+    end.disabled = busy || prog.state !== "RUNNING";
 
     if (!st) return;
 
@@ -449,6 +464,9 @@
     if (running) action("/api/stop", {});
     else action("/api/start", { input: choice.input, outputs: choice.outputs });
   });
+  $("end-workout").addEventListener("click", function () {
+    action("/api/end-workout", {}).then(function () { setTimeout(loadTrainings, 3000); });
+  });
   $("log-refresh").addEventListener("click", loadLog);
   // Copy the log to paste it into a bug report. navigator.clipboard only works on https or
   // localhost; the Pi's page is plain http, so fall back to a hidden text field + execCommand.
@@ -517,7 +535,7 @@
   var RNAME = { s4: "S4", sr: "SmartRow", ftms: "FTMS" };
   var OUTNAME = { ble: "Bluetooth", ant: "ANT+" };
   var PAGE = 20;
-  var trainings = [], tMax = 100, tShown = PAGE, tSel = null, tDetail = null, tLoading = false, tTotals = null;
+  var trainings = [], tUsed = 0, tMaxBytes = 0, tShown = PAGE, tSel = null, tDetail = null, tLoading = false, tTotals = null;
   // filter: all, or one calendar week (Monday to Sunday) / month, offset 0 = the current one
   var tUnit = "all", tOffset = 0;
   try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ }
@@ -605,12 +623,15 @@
   function tHour(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
   function tError(msg) { var el = $("t-error"); el.textContent = msg || ""; el.hidden = !msg; }
 
+  function mb(b) { return b >= 10e6 ? Math.round(b / 1e6) + " MB" : (b / 1e6).toFixed(1) + " MB"; }
+
   function loadTrainings() {
     if (tLoading) return;
     tLoading = true;
     api("GET", "/api/trainings").then(function (data) {
       trainings = data.trainings || [];
-      tMax = data.max || 100;
+      tUsed = data.used_bytes || 0;
+      tMaxBytes = data.max_bytes || 0;
       tTotals = data.totals || null;
       tError("");
       if (tSel && !trainings.some(function (t) { return t.id === tSel; })) { tSel = null; tDetail = null; }
@@ -651,7 +672,8 @@
     if (!rows.length && trainings.length) rows.push('<li class="empty">No training' + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + ".</li>");
     if (!rows.length) rows.push('<li class="empty">No trainings yet. Start a session and row: when you stop PiRowFlo (or rest for 5 minutes, or reset the monitor) the session is saved here as a FIT file.</li>');
     setHtml("t-list", rows.join(""));
-    setText("t-count", trainings.length ? trainings.length + " of " + tMax + " kept · oldest removed automatically" : "");
+    setText("t-count", trainings.length ? trainings.length + " saved · " + mb(tUsed) + " of " + mb(tMaxBytes) +
+      " used · oldest removed automatically" : "");
     $("t-foot").hidden = list.length <= PAGE;
     setText("t-shown", "Showing " + Math.min(tShown, list.length) + " of " + list.length);
     $("t-more").hidden = tShown >= list.length;
@@ -864,6 +886,7 @@
       return;
     }
     $("m-edit-checks").hidden = !r.type; $("m-edit-rower").hidden = !r.type || mEdit.rower;
+    setText("m-rower-title", r.name);
     $("m-checks-hint").hidden = !r.type;
     renderChecks(r); renderRower(r); renderOdo(r); renderWater(r); renderParts(r);
   }
@@ -875,7 +898,8 @@
       $("m-counts").innerHTML = "";
       return;
     }
-    var rows = r.checks.filter(function (c) { return c.on || mEdit.checks; }).map(function (c) {
+    var inWater = r.type === "waterrower" || r.type === "water";  // chlorine is shown in the Water card, only its interval is set here
+    var rows = r.checks.filter(function (c) { return mEdit.checks || (c.on && !(inWater && c.id === "chlorine")); }).map(function (c) {
       var icon = ic(CHECK_IC[c.id] || "wrench");
       if (mEdit.checks) {
         return '<div class="mcheck editing" data-check="' + c.id + '">' + icon + '<div class="body"><b>' + esc(c.label) + '</b>' +
@@ -910,19 +934,41 @@
     }).join("") + "</div>";
   }
 
-  function linkRow(r) {  // "same rower as": two inputs on one rower (e.g. S4 and SmartRow on the same WaterRower)
-    var others = maint.rowers.filter(function (x) { return x.id !== r.id; });
-    if (!others.length) return "";
-    return '<div class="mform mlinkrow"><label>Same rower as<select class="mselect" id="mr-link"><option value="">Choose…</option>' +
-      others.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + "</option>"; }).join("") +
-      '</select></label><div class="mbtns"><button type="button" class="btn-sm" id="mr-linkbtn">' + ic("link") + "Link</button></div></div>" +
-      '<p class="muted small">If ' + esc(r.name) + " is on that rower after all: its km move there and later sessions count there.</p>";
+  var SOURCE_TEXT = { favourite: "Favourites (Devices tab)", usb: "Plugged in", scan: "Found by Scan" };
+  function addSensorRow() {
+    var av = maint.available || [];
+    if (!av.length) {
+      return '<p class="muted small">To add a sensor: save it as a favourite on the <a href="#devices">Devices</a> tab, plug in the S4, ' +
+        "or press Scan there to find Bluetooth rowers. Rowing with an input also adds it.</p>";
+    }
+    var groups = Object.keys(SOURCE_TEXT).map(function (src) {
+      var xs = av.filter(function (x) { return x.source === src; });
+      return xs.length ? '<optgroup label="' + SOURCE_TEXT[src] + '">' + xs.map(function (x) {
+        return '<option value="' + esc(x.id) + '" data-name="' + esc(x.name) + '">' + esc(x.name) + "</option>";
+      }).join("") + "</optgroup>" : "";
+    }).join("");
+    return '<div class="maddsensor"><select class="mselect" id="ms-add" aria-label="Sensor to add"><option value="">Add sensor…</option>' + groups +
+      '</select><button type="button" class="btn-sm" id="ms-addbtn">' + ic("plus") + "Add</button></div>";
   }
-  function inputsText(r) {
-    return ['<span class="minp">' + esc(r.name) + "</span>"].concat((r.inputs || []).map(function (x) {
-      return '<span class="minp">' + esc(x.name) + ' <button type="button" class="link" data-unlink="' + esc(x.id) + '" data-name="' + esc(x.name) +
-        '" title="On a second rower? Count it there.">other rower?</button></span>';
-    })).join("");
+  function sensorsBlock(r) {  // the inputs PiRowFlo reads, each on one rower (S4 + SmartRow + tablet on one WaterRower)
+    var many = maint.rowers.length > 1;
+    var list = (maint.sensors || []).filter(function (x) { return many || x.rower === r.id; });
+    var del = function (x) {
+      return '<button type="button" class="icon-x" data-unsensor="' + esc(x.id) + '" data-name="' + esc(x.name) + '" title="Remove ' + esc(x.name) + '" aria-label="Remove ' + esc(x.name) + '">×</button>';
+    };
+    var rows = list.map(function (x) {
+      if (!many) return '<span class="minp">' + esc(x.name) + " " + del(x) + "</span>";
+      return '<div class="msensor"><span>' + esc(x.name) + " " + del(x) + '</span><select class="mselect" data-assign="' + esc(x.id) + '" aria-label="Rower of ' + esc(x.name) + '">' +
+        maint.rowers.map(function (o) {
+          return '<option value="' + esc(o.id) + '"' + (o.id === x.rower ? " selected" : "") + ">" + esc(o.name) + "</option>";
+        }).join("") + "</select></div>";
+    }).join("");
+    return '<div class="msensors"><dt>Sensors' + (many ? " (which rower each one is on)" : " (all on this rower)") + "</dt>" +
+      '<dd class="' + (many ? "msensorlist" : "minps") + '">' + (rows || '<span class="muted small">None yet.</span>') + "</dd>" +
+      addSensorRow() +
+      '<div class="row-between"><span class="muted small">An S4, a SmartRow and the SmartRow app\'s rebroadcast on one rower are sensors of that one rower.</span>' +
+      '<span class="flexrow small-gap">' + (many ? '<button type="button" class="link" id="mr-remove">Remove this rower</button>' : "") +
+      '<button type="button" class="link" id="mr-add">Add rower</button></span></div></div>';
   }
 
   function renderRower(r) {
@@ -930,7 +976,7 @@
     if (!r.type) {
       var why = r.has_s4 ? "PiRowFlo reads an <b>S4 Monitor</b>, so this is most likely a WaterRower. Please confirm."
         : "Which rower do you row on? The checks depend on it.";
-      html = '<p class="minfo">' + ic("info") + "<span>" + why + "</span></p>" + typeList(r) + linkRow(r);
+      html = '<p class="minfo">' + ic("info") + "<span>" + why + "</span></p>" + typeList(r) + sensorsBlock(r);
     } else if (mEdit.rower) {
       var models = '<option value="">Not set</option>' + Object.keys(maint.models).map(function (m) {
         return '<option value="' + m + '"' + (r.model === m ? " selected" : "") + ">" + esc(maint.models[m]) + "</option>";
@@ -945,13 +991,14 @@
         (r.type === "waterrower" ? '<label>Model<select class="mselect" id="mr-model">' + models + "</select></label>" : "") +
         (water ? '<label>Water level (L)<input class="minput" id="mr-water" type="number" min="' + maint.water_l[0] + '" max="' + maint.water_l[1] + '" step="0.5" value="' + (r.water_l || 17) + '"></label>' : "") +
         '</div><div class="mbtns"><button type="button" class="btn-sm save" id="mr-save">Save</button><button type="button" class="btn-sm" id="mr-cancel">Cancel</button></div>' +
-        (water ? '<p class="muted small">WaterRower: 17 L is standard, never above 19 L (see the tank sticker).</p>' : "") + linkRow(r);
+        (water ? '<p class="muted small">WaterRower: 17 L is standard, never above 19 L (see the tank sticker).</p>' : "") +
+""
     } else {
       var w = r.type === "waterrower" || r.type === "water";
       html = '<dl class="mkv"><div><dt>Type</dt><dd>' + esc(maint.types[r.type]) + "</dd></div>" +
         (r.type === "waterrower" ? "<div><dt>Model</dt><dd>" + (r.model ? esc(maint.models[r.model].replace(/ \(.*/, "")) : "Not set") + "</dd></div>" : "") +
         (w ? "<div><dt>Water level</dt><dd>" + (r.water_l ? r.water_l + " L" : "–") + "</dd></div>" : "") +
-        '<div class="mwide"><dt>' + ((r.inputs || []).length ? "Inputs (all count on this rower)" : "Input") + '</dt><dd class="minps">' + inputsText(r) + "</dd></div></dl>" +
+        "</dl>" + sensorsBlock(r) +
         (w ? '<p class="minfo">' + ic("info") + "<span>The water level is saved with every training, so you can compare sessions rowed at the same level.</span></p>" : "");
     }
     setHtml("m-rower", html);
@@ -979,7 +1026,7 @@
     $("m-water-card").hidden = !w;
     if (!w) return;
     var help = '<a href="' + esc(maint.water_help) + '" target="_blank" rel="noopener">WaterRower FAQ: water treatment ' + ic("external-link") + "</a>";
-    var html;
+    var html, chl = r.checks.filter(function (c) { return c.id === "chlorine" && c.on; })[0];
     if (mEdit.water) {
       html = '<div class="mform"><label>Date<input class="minput" id="mw-date" type="date" max="' + dateValue() + '" value="' + dateValue() + '"></label>' +
         '<label>Water level (L)<input class="minput" id="mw-level" type="number" min="' + maint.water_l[0] + '" max="' + maint.water_l[1] + '" step="0.5" value="' + (r.water_l || 17) + '"></label>' +
@@ -990,13 +1037,18 @@
       html = (r.dyed ? '<p class="minfo warn">' + ic("ban") + "<span><b>Water dyed blue: don't add chlorine.</b> The chlorine reminder is paused. See the " + help + "</span></p>" : "") +
         '<dl class="mkv"><div><dt>Last water change</dt><dd>' + (r.water_changed ? dayText(r.water_changed) : "Not logged") + "</dd>" +
         (r.days_in_tank != null ? '<dd class="sub2">' + r.days_in_tank + (r.days_in_tank === 1 ? " day" : " days") + " in the tank</dd>" : "") + "</div>" +
-        "<div><dt>Chlorine tablets since</dt><dd>" + r.tablets + "</dd></div>" +
+        "<div><dt>Chlorine tablets since</dt><dd>" + r.tablets + "</dd>" + chlorineState(chl, r.dyed) + "</div>" +
         '<div><dt>Water dyed blue</dt><dd><button type="button" class="switch" role="switch" aria-checked="' + r.dyed + '" id="mw-dyedsw" aria-label="Water dyed blue"><i></i></button></dd></div></dl>' +
         '<div class="mbtns"><button type="button" class="btn-sm accent" id="mw-log">' + ic("droplet") + "Log water change</button>" +
-        (r.dyed || !r.checks.some(function (c) { return c.id === "chlorine"; }) ? "" : '<button type="button" class="btn-sm" data-done="chlorine">' + ic("pill") + "Add chlorine tablet</button>") + "</div>" +
+        (r.dyed || !chl ? "" : '<button type="button" class="btn-sm" data-done="chlorine">' + ic("pill") + "Add chlorine tablet</button>") + "</div>" +
         '<p class="muted small">How much and how often: ' + help + "</p>";
     }
     setHtml("m-water", html);
+  }
+
+  function chlorineState(c, dyed) {  // the chlorine reminder lives here, not in Checks
+    if (!c || dyed) return "";
+    return '<dd class="sub2"><span class="chip ' + c.state + '">' + STATE_TEXT[c.state] + '</span></dd><dd class="sub2">' + esc(c.progress) + "</dd>";
   }
 
   function renderParts(r) {
@@ -1039,6 +1091,10 @@
   });
   $("m-edit-checks").addEventListener("click", function () { mEdit.checks = !mEdit.checks; renderMaint(); });
   $("m-edit-rower").addEventListener("click", function () { mEdit.rower = true; renderMaint(); });
+  $("view-maintenance").addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.dataset && t.dataset.assign) mAction("assign", { sensor: t.dataset.assign, rower: t.value });
+  });
   $("view-maintenance").addEventListener("click", function (e) {
     var t = e.target.closest("button");
     if (!t) return;
@@ -1058,19 +1114,22 @@
     if (row && t.hasAttribute("data-save-check")) {
       mAction("check", { check: row.dataset.check, km: row.querySelector('[data-f="km"]').value, months: row.querySelector('[data-f="months"]').value }); return;
     }
-    if (t.dataset.unlink) {
-      if (confirm("Is " + t.dataset.name + " on a second rower? From now on its sessions count there. The km so far stay here.")) {
-        mAction("link", { rower: t.dataset.unlink, same_as: "" }).then(function (ok) { if (ok) { mSel = t.dataset.unlink; renderMaint(); } });
-      }
+    if (t.dataset.unsensor) {
+      if (confirm("Remove " + t.dataset.name + " from the sensors? Its km stay on the rower.")) mAction("remove", { rower: t.dataset.unsensor });
       return;
     }
     switch (t.id) {
-      case "mr-linkbtn":
-        var to = $("mr-link").value;
-        if (!to) return;
-        if (confirm(r.name + " and " + $("mr-link").selectedOptions[0].textContent + " are the same rower? Its km move there.")) {
+      case "ms-addbtn":
+        var sel = $("ms-add");
+        if (sel.value) mAction("add_sensor", { sensor: sel.value, name: sel.selectedOptions[0].dataset.name, rower: r.id });
+        break;
+      case "mr-add":
+        mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit.rower = true; renderMaint(); } });
+        break;
+      case "mr-remove":
+        if (confirm("Remove " + r.name + "? Its km and checks are deleted; its sensors go to your other rower.")) {
           mEdit.rower = false;
-          mAction("link", { rower: r.id, same_as: to }).then(function (ok) { if (ok) { mSel = to; renderMaint(); } });
+          mAction("remove", { rower: r.id }).then(function (ok) { if (ok) { mSel = maint.current; renderMaint(); } });
         }
         break;
       case "mr-save":
