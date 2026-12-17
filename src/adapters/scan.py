@@ -9,7 +9,8 @@ the devices BlueZ saw with a signal (RSSI) are read. FTMS rowers are recognised 
 service (0x1826, machine type rower), SmartRow pulleys by their name ("SmartRow...") or, when
 BlueZ has no name for them yet, by their service 0x1234 or manufacturer id 0x1234 in the
 advertisement. Every device heard is logged, so a scan that finds nothing can be checked in the
-web page's log card or with `journalctl -u pirowflo-web`.
+web page's log card or with `journalctl -u pirowflo-web`. A rower with a changing (private)
+address, like a tablet rebroadcasting FTMS, is listed once per name (see devices.py).
 
 ANT+: the stick's continuous scan mode with the channel id in each message (extended
 messages), so every heart rate strap in range shows up with its device number, not just the
@@ -19,6 +20,8 @@ first one as on a normal channel.
 import logging
 import struct
 import time
+
+from adapters import devices
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +136,26 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
                     " services " + ",".join(u[4:8] for u in uuids) if uuids else "",
                     " -> " + kind if kind else "")
         if kind and address not in local:
-            found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"])})
+            address_type = str(dev.get("AddressType", "")) or None
+            found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"]),
+                          "changing": devices.changing_address(address, address_type)
+                          and name != address})
+    found = one_per_name(found)
     logger.info("Scan: %d devices heard (%d more known but silent), %d rowers", heard, cached, len(found))
-    return sorted(found, key=lambda d: -d["rssi"])  # (a released rower is heard again by now)
+    return found  # (a released rower is heard again by now)
+
+
+def one_per_name(found):
+    """Strongest first, and a rower whose address changes (a tablet rebroadcasting, often under
+    two addresses at once) only once per name: it is saved and found by its name anyway."""
+    out, names = [], set()
+    for d in sorted(found, key=lambda d: -d["rssi"]):
+        if d.get("changing"):
+            if (d["kind"], d["name"]) in names:
+                continue
+            names.add((d["kind"], d["name"]))
+        out.append(d)
+    return out
 
 
 # --- ANT+ -----------------------------------------------------------------------------------
