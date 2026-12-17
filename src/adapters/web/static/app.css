@@ -76,12 +76,40 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .choice[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
 .choice:disabled { opacity: 0.4; }
 .choice:disabled[aria-pressed="true"] { opacity: 1; }  /* while running: the chosen ones stay clear */
-.toggle { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 18px; }
+/* Outputs look like the rower cards; the tick box sits in the top right corner */
+.toggle { position: relative; }
 .box { flex: none; width: 20px; height: 20px; border-radius: 6px; background: var(--line2); position: relative; }
+.toggle .box { position: absolute; top: 10px; right: 12px; }
 .toggle[aria-pressed="true"] .box { background: var(--accent); }
 .toggle[aria-pressed="true"] .box::after { content: ""; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid var(--on-accent); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+/* Start a session: numbered steps with a line, cards of one size, centred when a row is not full */
+.a-session fieldset { display: flex; flex-direction: column; gap: 12px; }
+.a-session legend { float: left; width: 100%; margin: 0; }
+.step { display: flex; align-items: center; gap: 14px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.step::before, .step::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: var(--line2); }
+.step > span { display: inline-flex; align-items: center; gap: 8px; }
+.step .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--line2); color: var(--text); font-size: 11px; letter-spacing: 0; }
+.step.go .n { background: var(--accent); color: var(--on-accent); }
+.step-note { margin: -4px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
+.step-note:empty { display: none; }
+.step-note .ic { margin-right: 4px; }
+.a-session .choice { min-height: 78px; padding: 10px 14px; }
+.a-session .choice .ic.big { width: 20px; height: 20px; margin-bottom: 4px; }
+.cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.cards > .choice { flex: 0 0 calc((100% - 24px) / 3); min-width: 0; }
+.ath { display: flex; align-items: center; gap: 12px; height: 90px; }
+.ath .av { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--line); display: grid; place-items: center; color: var(--accent); font-weight: 700; }
+.ath[aria-pressed="true"] .av { background: var(--accent); color: var(--on-accent); }
+.ath .av .ic { width: 18px; height: 18px; }
+.ath .who { min-width: 0; }
+.ath .facts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; font-size: 13px; color: var(--muted); }
+.ath .facts .ic { color: var(--accent); margin-right: 3px; }
 
-.run { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
+.run { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.run-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.run .btn-run { min-height: 64px; min-width: 320px; padding: 0 40px; border-radius: 14px; font-size: 21px; }
+.run .btn-run .ic { width: 22px; height: 22px; vertical-align: -0.22em; }
+.run #run-hint { font-size: 14px; }
 .btn-run { min-height: 52px; padding: 0 32px; border-radius: 12px; border: 0; font-size: 17px; font-weight: 600; background: var(--accent); color: var(--on-accent); }
 .btn-run.stop { background: var(--bad-bg); color: var(--bad); }
 .btn-run.end { order: -1; }
@@ -256,7 +284,10 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
   .dbm { width: auto; }
   .wrap { padding: 16px; gap: 16px; }
   .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #inputs .grid3, #outputs .grid3 { grid-template-columns: 1fr; }
+  #inputs .grid3 { grid-template-columns: 1fr; }
+  .cards > .choice { flex-basis: 100%; }
+  .run .btn-run { min-width: 0; }
+  .run-btns { align-self: stretch; }
   .a-live .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric .value { font-size: 26px; }
   .btn-run { width: 100%; }
@@ -361,10 +392,6 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .minp .link { padding: 0; font-size: 12px; font-weight: 400; }
 /* Athletes */
 .a-athletes { grid-area: athletes; gap: 12px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.achip { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 2px solid var(--line); background: var(--bg); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-.achip[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
-#athlete-pick .sub:empty { display: none; }
 .athform { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--bg); }
 .athform h3 { margin: 0; font-size: 15px; }
 .athform .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }

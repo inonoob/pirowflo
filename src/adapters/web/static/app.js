@@ -1176,7 +1176,8 @@
   }
   function strapName(store, number) {
     var d = store && savedById(store, "hr-" + number);
-    return d ? d.nick + " (#" + number + ")" : "strap #" + number;
+    if (!d) return "strap #" + number;
+    return d.nick.indexOf("#" + number) >= 0 ? d.nick : d.nick + " (#" + number + ")";  // no "#N (#N)"
   }
   function athleteDetail(a, devs) {
     var p = [];
@@ -1184,6 +1185,18 @@
     if (a.ftp) p.push("FTP " + a.ftp + " W");
     if (a.hr_strap) p.push(strapName(devs, a.hr_strap));
     return p.length ? p.join(" · ") : "No zones: basic FIT file";
+  }
+
+  function athleteFacts(a, devs) {  // the small lines inside an athlete card on the Session tab
+    var p = [];
+    if (a.max_hr) p.push("<span>" + ic("heart") + "Max " + esc(a.max_hr) + "</span>");
+    if (a.ftp) p.push("<span>" + ic("zap") + "FTP " + esc(a.ftp) + " W</span>");
+    if (a.hr_strap) {
+      var d = savedById(devs, "hr-" + a.hr_strap);
+      var s = d && d.nick.indexOf("#" + a.hr_strap) < 0 ? d.nick : "Strap #" + a.hr_strap;
+      p.push("<span>" + ic("link") + esc(s) + "</span>");
+    }
+    return p.length ? '<span class="facts">' + p.join("") + "</span>" : "<small>No zones: basic FIT file</small>";
   }
 
   function athleteSelect() {  // the athlete filter of the trainings list
@@ -1202,16 +1215,15 @@
   function renderAthletes(st) {
     athleteSelect();
     var store = athleteStore(), devs = st.devices;
-    var chips = [{ id: "guest", name: "Guest" }].concat(store.athletes).map(function (a) {
-      return '<button type="button" class="achip" data-ath="' + esc(a.id) + '" aria-pressed="' + (store.current === a.id) + '">' +
-        ic("user") + esc(a.name) + "</button>";
+    var cards = [{ id: "guest", name: "Guest" }].concat(store.athletes).map(function (a) {
+      var facts = a.id === "guest" ? "<small>Basic FIT file, no zones</small>" : athleteFacts(a, devs);
+      var av = a.id === "guest" ? ic("user") : esc((a.name || "?").charAt(0).toUpperCase());
+      return '<button type="button" class="choice ath" data-ath="' + esc(a.id) + '" aria-pressed="' + (store.current === a.id) + '"><span class="av" aria-hidden="true">' + av + '</span><span class="who"><b>' + esc(a.name) + "</b>" + facts + "</span></button>";
     });
-    setHtml("athlete-chips", chips.join(""));
-    var cur = store.athletes.filter(function (a) { return a.id === store.current; })[0];
+    setHtml("athlete-chips", cards.join(""));
     var linked = store.athletes.filter(function (a) { return a.hr_strap; });
-    setText("athlete-hint", !store.athletes.length ? "Add athletes on the Trainings tab to get heart rate and power zones in the FIT file." :
-      (cur ? athleteDetail(cur, devs) + ". " : "Guest: basic FIT file. ") +
-      (linked.length ? "A linked heart rate strap picks its athlete by itself." : ""));
+    setHtml("athlete-hint", !store.athletes.length ? "Add athletes on the Trainings tab to get heart rate and power zones in the FIT file." :
+      linked.length ? ic("link") + "A linked heart rate strap picks its athlete by itself" : "");
 
     var rows = store.athletes.map(function (a) {
       return devRow({ name: a.name, hi: store.current === a.id, tag: store.current === a.id ? "inuse" : "",
