@@ -868,18 +868,19 @@
     }).join("") + "</div>";
   }
 
-  function linkRow(r) {  // "same rower as": two inputs on one rower (e.g. S4 and SmartRow on the same WaterRower)
+  function linkRow(r) {  // a separated input or rower that is the same hardware after all: join it back
     var others = maint.rowers.filter(function (x) { return x.id !== r.id; });
     if (!others.length) return "";
-    return '<div class="mform mlinkrow"><label>Same rower as<select class="mselect" id="mr-link"><option value="">Choose…</option>' +
-      others.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + "</option>"; }).join("") +
-      '</select></label><div class="mbtns"><button type="button" class="btn-sm" id="mr-linkbtn">' + ic("link") + "Link</button></div></div>" +
-      '<p class="muted small">If ' + esc(r.name) + " is on that rower after all: its km move there and later sessions count there.</p>";
+    return '<div class="mjoin"><span class="muted small">Same rower as ' + (others.length === 1 ? esc(others[0].name) : "another one") +
+      "? Join it: its km move there and its inputs count there.</span><div class=\"mbtns\">" +
+      others.map(function (x) {
+        return '<button type="button" class="btn-sm" data-join="' + esc(x.id) + '" data-name="' + esc(x.name) + '">' + ic("link") + "Join " + esc(x.name) + "</button>";
+      }).join("") + "</div></div>";
   }
   function inputsText(r) {
     return ['<span class="minp">' + esc(r.name) + "</span>"].concat((r.inputs || []).map(function (x) {
       return '<span class="minp">' + esc(x.name) + ' <button type="button" class="link" data-unlink="' + esc(x.id) + '" data-name="' + esc(x.name) +
-        '" title="On a second rower? Count it there.">other rower?</button></span>';
+        '" title="Only if you own a second rower: count this input there.">move to 2nd rower</button></span>';
     })).join("");
   }
 
@@ -910,7 +911,8 @@
         (r.type === "waterrower" ? "<div><dt>Model</dt><dd>" + (r.model ? esc(maint.models[r.model].replace(/ \(.*/, "")) : "Not set") + "</dd></div>" : "") +
         (w ? "<div><dt>Water level</dt><dd>" + (r.water_l ? r.water_l + " L" : "–") + "</dd></div>" : "") +
         '<div class="mwide"><dt>' + ((r.inputs || []).length ? "Inputs (all count on this rower)" : "Input") + '</dt><dd class="minps">' + inputsText(r) + "</dd></div></dl>" +
-        (w ? '<p class="minfo">' + ic("info") + "<span>The water level is saved with every training, so you can compare sessions rowed at the same level.</span></p>" : "");
+        (w ? '<p class="minfo">' + ic("info") + "<span>The water level is saved with every training, so you can compare sessions rowed at the same level.</span></p>" : "") +
+        linkRow(r);
     }
     setHtml("m-rower", html);
   }
@@ -1022,20 +1024,19 @@
       mAction("check", { check: row.dataset.check, km: row.querySelector('[data-f="km"]').value, months: row.querySelector('[data-f="months"]').value }); return;
     }
     if (t.dataset.unlink) {
-      if (confirm("Is " + t.dataset.name + " on a second rower? From now on its sessions count there. The km so far stay here.")) {
+      if (confirm("Only if you own a SECOND, different rower: move " + t.dataset.name + " there? Its sessions then count on that rower. " +
+          "Inputs on the same rower (S4, SmartRow, tablet) belong together, leave them here. You can join it back.")) {
         mAction("link", { rower: t.dataset.unlink, same_as: "" }).then(function (ok) { if (ok) { mSel = t.dataset.unlink; renderMaint(); } });
       }
       return;
     }
+    if (t.dataset.join) {
+      var to = t.dataset.join;
+      mEdit.rower = false;
+      mAction("link", { rower: r.id, same_as: to }).then(function (ok) { if (ok) { mSel = to; renderMaint(); } });
+      return;
+    }
     switch (t.id) {
-      case "mr-linkbtn":
-        var to = $("mr-link").value;
-        if (!to) return;
-        if (confirm(r.name + " and " + $("mr-link").selectedOptions[0].textContent + " are the same rower? Its km move there.")) {
-          mEdit.rower = false;
-          mAction("link", { rower: r.id, same_as: to }).then(function (ok) { if (ok) { mSel = to; renderMaint(); } });
-        }
-        break;
       case "mr-save":
         var body = { name: $("mr-name").value, type: $("mr-type").value };
         if ($("mr-model")) body.model = $("mr-model").value;
