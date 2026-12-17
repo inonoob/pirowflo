@@ -761,7 +761,8 @@
       // Garmin's zone colours: heart rate grey, blue, green, orange, red; power adds yellow and purple
       var cls = ' class="' + (label === "Z" ? "hz" : "pz") + n + '"';
       rows.push('<div class="zbar"><span class="zn">' + (n === 0 ? "< Z1" : "Z" + n) + '</span><div class="bar"><i' + cls + ' style="width:' +
-        (100 * sec / total).toFixed(0) + '%"></i></div><span class="zt">' + clock(sec) + "</span></div>");
+        (100 * sec / total).toFixed(0) + '%"></i></div><span class="zt">' + clock(sec) + '</span><span class="zp">' +
+        Math.round(100 * sec / total) + " %</span></div>");
     });
     return '<div class="zbars">' + rows.reverse().join("") + "</div>";  // highest zone first, as in Garmin Connect
   }
