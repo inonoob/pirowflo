@@ -143,13 +143,17 @@ class SmartRowManager(gatt.DeviceManager):
         name = str(device.alias() or "")
         if self.discovered or not name.startswith("SmartRow"):
             return
-        rssi = None
+        rssi = address_type = None
         try:
             rssi = device._properties.Get("org.bluez.Device1", "RSSI")
         except Exception:  # no RSSI (cached device)
             pass
-        connstatus.seen("sr", name, device.mac_address, rssi)
-        if not self.chooser.offer(device.mac_address):
+        try:
+            address_type = str(device._properties.Get("org.bluez.Device1", "AddressType"))
+        except Exception:
+            pass
+        connstatus.seen("sr", name, device.mac_address, rssi, address_type)
+        if not self.chooser.offer(device.mac_address, name):
             if self.chooser.fallback == device.mac_address.upper():
                 self.fallback_name = name
             if device.mac_address not in self.skipped:

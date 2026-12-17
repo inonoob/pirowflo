@@ -235,7 +235,7 @@
     else if (input.kind === "s4") using = "S4 Monitor over USB" + (input.port ? " (" + input.port + ")" : "") + ": no choice needed.";
     else {
       var rm = c.rower_mode || {}, mode = MODE[rm.mode] || MODE[store.modes.rower];
-      var who = input.address ? (nickFor(store, input.address) || input.name || input.address) : null;
+      var who = input.address ? (nickFor(store, input.address, input.name) || input.name || input.address) : null;
       if (input.state === "connected" || input.state === "connecting") using = mode + " · using <b>" + esc(who) + "</b>";
       else if (rm.wanted && rm.wanted.length) using = mode + " · looking for <b>" + esc(rm.wanted.join(", ")) + "</b>…";
       else using = mode + " · searching…";
@@ -248,14 +248,16 @@
     var anyScan = scan.bt.state === "running" || scan.ant.state === "running";
     var rows = [];
     function rowerRow(d) {
-      var saved = savedById(store, d.kind + "-" + d.address.replace(/:/g, "").toLowerCase());
-      var inuse = input.address && input.address.toUpperCase() === d.address && input.state === "connected";
+      var saved = savedRower(store, d.kind, d.address, d.name);
+      var inuse = input.state === "connected" && input.kind === d.kind &&
+        ((input.address && input.address.toUpperCase() === d.address) || (d.changing && input.name === d.name));
       return devRow({
         name: saved ? saved.nick : d.name, hi: inuse,
         tag: inuse ? "inuse" : (saved ? "saved" : "new"),
-        detail: KIND[d.kind] + " · " + (saved && saved.nick !== d.name ? d.name + " · " : "") + d.address,
+        detail: KIND[d.kind] + " · " + (saved && saved.nick !== d.name ? d.name + " · " : "") +
+          (d.changing ? "address changes, saved by name" : d.address),
         rssi: d.rssi, dbm: d.rssi != null ? d.rssi + " dBm" : "",
-        button: saved ? "" : saveButton(d.kind, { address: d.address, name: d.name })
+        button: saved ? "" : saveButton(d.kind, { address: d.address, name: d.name, changing: d.changing ? "true" : "false" })
       });
     }
     var bs = $("scan-bt");
@@ -331,7 +333,8 @@
     // saved devices
     var defaults = 0, saved = store.saved.map(function (d) {
       if (d.default) defaults++;
-      var detail = KIND[d.kind] + " · " + (d.kind === "hr" ? "#" + d.ant_number : d.address) + (d.nick !== d.name ? " · " + d.name : "");
+      var detail = KIND[d.kind] + " · " + (d.kind === "hr" ? "#" + d.ant_number : d.match === "name" ? "found by name" : d.address) +
+        (d.nick !== d.name ? " · " + d.name : "");
       return '<li><div class="grow"><div class="name">' + esc(d.nick) + (d.default ? ' <span class="star" title="Default">★</span>' : "") +
         '</div><div class="detail">' + esc(detail) + '</div></div><div class="actions">' +
         '<button type="button" class="btn-sm" data-act="rename" data-id="' + esc(d.id) + '">' + ic("pencil") + 'Rename</button>' +
@@ -342,12 +345,19 @@
     $("forget-all").hidden = !store.saved.length;
     var de = $("dev-error"); de.textContent = devError; de.hidden = !devError;
   }
-  function nickFor(store, address) {
+  // a saved rower: same address, or same name when it is saved by name (its address changes)
+  function savedRower(store, kind, address, name) {
     for (var i = 0; i < store.saved.length; i++) {
       var d = store.saved[i];
-      if (d.address && d.address.toUpperCase() === String(address).toUpperCase()) return d.nick;
+      if (kind && d.kind !== kind) continue;
+      if (d.address && address && d.address.toUpperCase() === String(address).toUpperCase()) return d;
+      if (d.match === "name" && name && d.name === name) return d;
     }
     return null;
+  }
+  function nickFor(store, address, name) {
+    var d = savedRower(store, null, address, name);
+    return d ? d.nick : null;
   }
   function nickForHr(store, number) {
     var d = savedById(store, "hr-" + number);
@@ -470,7 +480,7 @@
     if (!b) return;
     var act = b.dataset.act, store = last && last.devices, d = store && savedById(store, b.dataset.id);
     if (act === "save") {
-      devAction("save", { kind: b.dataset.kind, address: b.dataset.address, ant_number: b.dataset.ant_number ? Number(b.dataset.ant_number) : undefined, name: b.dataset.name });
+      devAction("save", { kind: b.dataset.kind, address: b.dataset.address, ant_number: b.dataset.ant_number ? Number(b.dataset.ant_number) : undefined, name: b.dataset.name, changing: b.dataset.changing });
     } else if (act === "rename" && d) {
       var nick = prompt("Name for " + d.name, d.nick);
       if (nick !== null) devAction("rename", { id: d.id, nick: nick });
