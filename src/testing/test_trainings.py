@@ -189,6 +189,35 @@ def test_short_pulls_are_not_kept():
     assert session.Tracker().finish() is None
 
 
+def test_totals_arriving_late_are_not_rowing():
+    # The app was connected while its session already showed 172 m: zeros first, then 172 m
+    # at once. That jump is not rowing; the session counts from there.
+    tr = session.Tracker(wall=lambda: T0)
+    zero = rows(seconds=1)[0][1]
+    data = [(990 + i, zero) for i in range(5)]
+    data += [(t, dict(v, total_distance_m=v["total_distance_m"] + 172, total_strokes=v["total_strokes"] + 20))
+             for t, v in rows(seconds=300)]
+    run(tr, data)
+    s = tr.finish()["summary"]
+    assert s["distance_m"] == 4 * 294 and s["strokes"] == int(294 / 2.5)
+
+
+def test_a_jump_alone_is_not_a_session():
+    tr = session.Tracker(wall=lambda: T0)
+    zero = rows(seconds=1)[0][1]
+    run(tr, [(1000, zero), (1001, dict(zero, total_distance_m=172, total_strokes=20)),
+             (1002, dict(zero, total_distance_m=172, total_strokes=20))])
+    assert not tr.active and tr.finish() is None
+
+
+def test_a_jump_during_the_session_is_left_out():
+    tr = session.Tracker(wall=lambda: T0)
+    data = rows(seconds=300)
+    data = data[:150] + [(t, dict(v, total_distance_m=v["total_distance_m"] + 500)) for t, v in data[150:]]
+    run(tr, data)
+    assert tr.finish()["summary"]["distance_m"] == 4 * 294 - 4      # that one second is lost
+
+
 def test_splits_and_smartrow_extras():
     s = a_session(extras=True)
     laps = s["laps"]
