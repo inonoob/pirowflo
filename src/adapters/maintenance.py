@@ -108,7 +108,7 @@ def _clean_check(c):
             "km": int(_num(c.get("km"), 0, 100000)),
             "months": int(_num(c.get("months"), 0, 120)),
             "done_at": _num(c.get("done_at"), 0, 4e9, None),
-            "done_m": _num(c.get("done_m"), 0, 1e10, None)}
+            "done_m": _num(c.get("done_m"), -1e10, 1e10, None)}  # below 0 after Reset lifetime
 
 
 def _clean_rower(r):
@@ -431,7 +431,7 @@ def check_state(r, cid, now=None):
 
 
 def _thousands(x):
-    return "{:,}".format(int(round(x))).replace(",", " ")
+    return "{:,}".format(int(round(x))).replace(",", ".")    # 1.145.969, like the web page
 
 
 def _ago(s):
@@ -564,6 +564,21 @@ def set_rower(rid, body, path=None, now=None):
                     c["done_m"] = max(0.0, c["done_m"] + delta)
         if r["type"]:
             _init_checks(r, now)
+    return _change(fn, path)
+
+
+def reset_odometer(rid, path=None, now=None):
+    """Reset lifetime: distance, time, strokes and sessions back to zero, counting starts again
+    today. The checks keep the distance rowed since they were last done."""
+    now = now or time.time()
+
+    def fn(data):
+        r = _rower(data, rid)
+        old = odometer_m(r)
+        for c in r["checks"].values():
+            if c["done_m"] is not None:
+                c["done_m"] -= old
+        r.update(start_m=0.0, counted_m=0.0, duration_s=0.0, strokes=0, sessions=0, since=now)
     return _change(fn, path)
 
 

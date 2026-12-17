@@ -49,7 +49,7 @@
       </div>
 
       <fieldset id="inputs">
-        <legend>Rower (input)</legend>
+        <legend class="step"><span><b class="n">1</b>Rower (input)</span></legend>
         <div class="grid3">
           <button type="button" class="choice" data-input="s4" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-usb"/></svg><b>S4 Monitor</b><small>WaterRower over USB</small></button>
           <button type="button" class="choice" data-input="sr" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-disc-3"/></svg><b>SmartRow</b><small>Bluetooth sensor</small></button>
@@ -58,22 +58,25 @@
       </fieldset>
 
       <fieldset id="outputs">
-        <legend>Send data to (outputs)</legend>
-        <div class="grid3">
-          <button type="button" class="choice toggle" data-output="ble" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b><svg class="ic" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg> Bluetooth</b><small>Watches, apps (FTMS)</small></span></button>
-          <button type="button" class="choice toggle" data-output="ant" aria-pressed="false"><span class="box" aria-hidden="true"></span><span><b><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radio-tower"/></svg> ANT+</b><small>Garmin watches, Zwift</small></span></button>
+        <legend class="step"><span><b class="n">2</b>Send data to (outputs)</span></legend>
+        <div class="cards">
+          <button type="button" class="choice toggle" data-output="ble" aria-pressed="false"><span class="box" aria-hidden="true"></span><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg><b>Bluetooth</b><small>Watches, apps (FTMS)</small></button>
+          <button type="button" class="choice toggle" data-output="ant" aria-pressed="false"><span class="box" aria-hidden="true"></span><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-radio-tower"/></svg><b>ANT+</b><small>Garmin watches, Zwift</small></button>
         </div>
       </fieldset>
 
       <fieldset id="athlete-pick">
-        <legend>Athlete</legend>
-        <div class="chips" id="athlete-chips"></div>
-        <p class="muted small sub" id="athlete-hint"></p>
+        <legend class="step"><span><b class="n">3</b>Athlete</span></legend>
+        <p class="step-note" id="athlete-hint"></p>
+        <div class="cards" id="athlete-chips"></div>
       </fieldset>
 
+      <div class="step go" aria-hidden="true"><span><b class="n">4</b>All set? Go</span></div>
       <div class="run">
+        <div class="run-btns">
         <button type="button" id="run" class="btn-run"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start rowing</button>
         <button type="button" id="end-workout" class="btn-run end" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-flag"/></svg>Save session</button>
+        </div>
         <span id="run-hint" class="muted"></span>
       </div>
       <p id="error" class="error" role="alert" hidden></p>
@@ -211,7 +214,13 @@
         <span class="muted small" id="t-count"></span>
       </div>
       <div class="tfilter">
-        <select id="t-athlete" aria-label="Athlete"></select>
+        <div class="tselects">
+          <select id="t-athlete" aria-label="Athlete"></select>
+          <select id="t-sort" aria-label="Sort by">
+            <option value="date">Newest first</option><option value="distance">Longest distance</option>
+            <option value="pace">Fastest pace</option><option value="tss">Highest TSS</option>
+          </select>
+        </div>
         <div class="seg" role="group" aria-label="Show trainings by" id="t-unit">
           <button type="button" data-u="week">Week</button><button type="button" data-u="month">Month</button><button type="button" data-u="all">All</button>
         </div>
@@ -223,7 +232,7 @@
       </div>
       <p class="muted small tsum" id="t-sum"></p>
       <div class="tlist">
-        <div class="trow thead" aria-hidden="true"><div>Date</div><div>Rower</div><div>Time</div><div>Distance</div><div>Pace</div><div>Power</div><div></div></div>
+        <div class="trow thead" id="t-head"><div>Date</div><div>Rower</div><div>Time</div><div><button type="button" class="sortby" data-sort="distance">Distance</button></div><div><button type="button" class="sortby" data-sort="pace">Pace</button></div><div><button type="button" class="sortby" data-sort="tss">W · TSS</button></div><div></div></div>
         <ul id="t-list"></ul>
       </div>
       <div class="row-between tfoot" id="t-foot" hidden>
@@ -376,6 +385,7 @@
     </div>
 </main>
 
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
 </html>

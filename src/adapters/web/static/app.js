@@ -62,15 +62,28 @@
     var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
     return "Up " + (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min";
   }
-  function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+  function thousands(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }  // 1.145.969 m: dots read easier
   function setText(id, text) { var el = $(id); if (el.textContent !== text) el.textContent = text; }
+  // a short pop-up at the bottom of the page that goes away by itself (confirmations)
+  var toastTimer = null;
+  function toast(text, ms) {
+    var el = $("toast");
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("show"); }, ms || 4000);
+  }
 
   var END_REASONS = { end: "Save session", stop: "Stop connection", idle: "5 min without rowing", reset: "monitor reset" };
-  function workoutHint(wk) {
-    if (!wk || wk.state !== "ended") return "";
-    var at = wk.since ? new Date(wk.since * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-    return " Session saved" + (at ? " at " + at : "") + " (" + (END_REASONS[wk.reason] || wk.reason) +
-      "), see Trainings. Pause and save your watch yourself. Row to start a new session.";
+  function workoutHint(wk) {  // "Session saved" itself comes as a pop-up (see savedToast)
+    return wk && wk.state === "ended" ? " Row to start a new session." : "";
+  }
+  // Pop-up once per saved session: when the workout ends while PiRowFlo runs, or a new training
+  // turns up after PiRowFlo stopped (Stop connection saves it too)
+  var lastEnd = null, expectSave = 0, toastedId = null, markSaved = false;
+  function savedToast(reason, t) {
+    toast("Session saved" + (t ? ": " + thousands(t.distance_m) + " m" : "") + (reason ? " (" + (END_REASONS[reason] || reason) + ")" : "") +
+      ". See Trainings. Pause and save your watch yourself.", 7000);
   }
 
   // --- rendering ---
@@ -413,6 +426,10 @@
         try { localStorage.setItem("pirowflo-choice", JSON.stringify(choice)); } catch (e) { /* ignore */ }
       }
       var state = data.program.state;
+      var wk = data.live && data.live.workout;
+      var endKey = wk && wk.state === "ended" ? wk.since + wk.reason : null;
+      if (endKey && lastEnd !== null && endKey !== lastEnd) { lastEnd = endKey; savedToast(wk.reason); markSaved = true; setTimeout(loadTrainings, 3000); }
+      if (lastEnd === null || endKey) lastEnd = endKey || "";
       // refresh the log when the program changes state, and every 10 s while it runs
       var now = Date.now();
       // and when a scan ends: its lines show up in the log while PiRowFlo is stopped
@@ -420,6 +437,7 @@
       if (state !== lastState || scanState !== lastScanState ||
           (ACTIVE.indexOf(state) >= 0 && now - lastLogAt > 10000)) loadLog();
       // a session is saved when PiRowFlo stops: refresh the trainings list a moment later
+      if (lastState && ACTIVE.indexOf(lastState) >= 0 && ACTIVE.indexOf(state) < 0) expectSave = Date.now();
       if (lastState && ACTIVE.indexOf(lastState) >= 0 && ACTIVE.indexOf(state) < 0) setTimeout(function () { loadTrainings(); if (location.hash === "#maintenance") loadMaint(); }, 3000);
       lastState = state;
       lastScanState = scanState;
@@ -540,7 +558,7 @@
   var PAGE = 20;
   var trainings = [], tUsed = 0, tMaxBytes = 0, tShown = PAGE, tSel = null, tDetail = null, tLoading = false, tTotals = null;
   // filter: all, or one calendar week (Monday to Sunday) / month, offset 0 = the current one
-  var tUnit = "all", tOffset = 0;
+  var tUnit = "all", tOffset = 0, tSort = "date";
   try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ }
 
   function km(m) { return thousands(Math.round(m)) + " m"; }   // distances always in metres
@@ -583,6 +601,21 @@
     if (tUnit === "all") return list;
     var r = periodRange(tUnit, tOffset);
     return list.filter(function (t) { return t.start >= r[0] && t.start < r[1]; });
+  }
+  // sort: newest first (as saved), longest, fastest (lowest pace) or hardest (TSS); trainings
+  // without that value go last, newest first among them
+  var SORTS = {
+    distance: function (t) { return t.distance_m > 0 ? -t.distance_m : null; },
+    pace: function (t) { return t.pace_s > 0 ? t.pace_s : null; },
+    tss: function (t) { return t.tss != null ? -t.tss : null; }
+  };
+  function sorted(list) {
+    var key = SORTS[tSort];
+    if (!key) return list;
+    return list.map(function (t, i) { return [key(t), i, t]; }).sort(function (a, b) {
+      if (a[0] === null || b[0] === null) return a[0] === b[0] ? a[1] - b[1] : (a[0] === null ? 1 : -1);
+      return a[0] - b[0] || a[1] - b[1];
+    }).map(function (x) { return x[2]; });
   }
 
   function renderStats() {
@@ -633,6 +666,12 @@
     tLoading = true;
     api("GET", "/api/trainings").then(function (data) {
       trainings = data.trainings || [];
+      var t0 = trainings[0];
+      if (t0 && markSaved) toastedId = t0.id;        // its pop-up came when the session ended
+      else if (t0 && expectSave && t0.id !== toastedId && (t0.start + t0.duration_s) * 1000 > expectSave - 120000) {
+        toastedId = t0.id; savedToast("stop", t0);     // saved by Stop connection
+      }
+      markSaved = false; expectSave = 0;
       tUsed = data.used_bytes || 0;
       tMaxBytes = data.max_bytes || 0;
       tTotals = data.totals || null;
@@ -663,15 +702,19 @@
       (sum.m > 0 ? " · " + tenths(sum.s * 500 / sum.m) + " /500 m" : "") : "");
     // All athletes: show who rowed each session (only once athletes exist)
     var showWho = !tAthlete && athleteStore().athletes.length > 0;
-    var rows = list.slice(0, tShown).map(function (t) {
+    if ($("t-sort").value !== tSort) $("t-sort").value = tSort;
+    document.querySelectorAll("#t-head .sortby").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.sort === tSort)); });
+    var rows = sorted(list).slice(0, tShown).map(function (t) {
       var who = showWho ? (t.athlete ? t.athlete.name : "Guest") : "";
-      var sum = (who ? who + " · " : "") + thousands(t.distance_m) + " m · " + clock(t.duration_s) + " · " + tenths(t.pace_s) + (t.avg_watts ? " · " + t.avg_watts + " W" : "");
+      var sum = (who ? who + " · " : "") + thousands(t.distance_m) + " m · " + clock(t.duration_s) + " · " + tenths(t.pace_s) + (t.avg_watts ? " · " + t.avg_watts + " W" : "") +
+        (t.tss != null ? " · TSS " + Math.round(t.tss) : "");
       return '<li class="trow' + (t.id === tSel ? " sel" : "") + '" data-id="' + esc(t.id) + '">' +
         '<div class="c-date"><div class="day">' + esc(tDate(t.start)) + '</div><div class="hour">' + esc(tHour(t.start)) + "</div></div>" +
         '<div class="c-rower"><div class="rower">' + ic(RIC[t.interface] || "waves") + "<span>" + esc(RNAME[t.interface] || "Rower") + "</span></div>" +
         (who ? '<div class="who">' + ic("user") + "<span>" + esc(who) + "</span></div>" : "") + "</div>" +
         '<div class="c-time">' + clock(t.duration_s) + '</div><div class="c-dist">' + thousands(t.distance_m) + " m</div>" +
-        '<div class="c-pace">' + tenths(t.pace_s) + '</div><div class="c-power">' + (t.avg_watts ? t.avg_watts + " W" : "–") + "</div>" +
+        '<div class="c-pace">' + tenths(t.pace_s) + '</div><div class="c-power">' + (t.avg_watts ? t.avg_watts + " W" : "–") +
+          (t.tss != null ? '<small>TSS ' + Math.round(t.tss) + "</small>" : "") + "</div>" +
         '<div class="c-sum">' + esc(sum) + "</div>" +
         '<div class="acts"><a class="icon-btn" title="Download FIT" aria-label="Download FIT" href="/api/trainings/' + esc(t.id) + '.fit" download>' + ic("download") + "</a>" +
         '<button type="button" class="icon-btn danger" title="Delete" aria-label="Delete" data-del="' + esc(t.id) + '">' + ic("trash-2") + "</button></div></li>";
@@ -788,6 +831,7 @@
     if (!confirm("Delete the training of " + what + "? Its FIT file is removed from the Pi.")) return;
     api("POST", "/api/trainings/delete", { id: id }).then(function () {
       if (tSel === id) { tSel = null; tDetail = null; }
+      toast("Training deleted");
       loadTrainings();
     }).catch(function (e) { tError("Could not delete: " + e.message); });
   }
@@ -810,13 +854,19 @@
       renderTrainings();
     });
   });
+  function setSort(v) { tSort = SORTS[v] ? v : "date"; tShown = PAGE; renderTrainings(); }
+  $("t-sort").addEventListener("change", function () { setSort(this.value); });
+  $("t-head").addEventListener("click", function (e) {  // click a column title: sort by it, again: newest first
+    var b = e.target.closest("[data-sort]");
+    if (b) setSort(tSort === b.dataset.sort ? "date" : b.dataset.sort);
+  });
   $("t-athlete").addEventListener("change", function () { tAthlete = this.value; tShown = PAGE; renderTrainings(); });
   $("t-prev").addEventListener("click", function () { tOffset--; tShown = PAGE; renderTrainings(); });
   $("t-next").addEventListener("click", function () { if (tOffset < 0) tOffset++; tShown = PAGE; renderTrainings(); });
   $("odo-reset").addEventListener("click", function () {
     if (!confirm("Reset the rowing totals to zero? The saved trainings and their FIT files stay.")) return;
     api("POST", "/api/trainings/reset-totals", {}).then(function (data) {
-      tTotals = data.totals; renderStats();
+      tTotals = data.totals; renderStats(); toast("Totals reset");
     }).catch(function (e) { setText("odo-since", "Could not reset: " + e.message); });
   });
 
@@ -866,7 +916,7 @@
       if (last && last.maintenance) last.maintenance.enabled = maint.enabled;
       renderMaint(); render();
       return true;
-    }).catch(function (e) { mError(e.message); return false; });
+    }).catch(function (e) { mError(e.message); toast("Could not save: " + e.message, 7000); return false; });
   }
 
   function curRower() {
@@ -1028,7 +1078,8 @@
     } else {
       html += '<div class="row-between"><span class="muted small">Counted by PiRowFlo since ' +
         new Date(r.since * 1000).toLocaleDateString([], { month: "short", year: "numeric" }) + " · " + r.sessions + (r.sessions === 1 ? " session" : " sessions") +
-        (r.start_m ? " · start " + kmText(r.start_m) : "") + '</span><button type="button" class="link" id="mo-edit">Set start value</button></div>';
+        (r.start_m ? " · start " + kmText(r.start_m) : "") + '</span><span class="mlinks"><button type="button" class="link" id="mo-edit">Set start value</button>' +
+        '<button type="button" class="link danger" id="mo-reset">Reset lifetime</button></span></div>';
     }
     setHtml("m-odo", html);
   }
@@ -1116,7 +1167,7 @@
     if (t.dataset.done) {
       var c = r.checks.filter(function (x) { return x.id === t.dataset.done; })[0];
       var q = t.dataset.done === "chlorine" ? "Log a chlorine tablet added today?" : "Mark \"" + (c ? c.label : t.dataset.done) + "\" as done today?";
-      if (confirm(q)) mAction("done", { check: t.dataset.done });
+      if (confirm(q)) mAction("done", { check: t.dataset.done }).then(function (ok) { if (ok) toast("Marked as done"); });
       return;
     }
     var row = t.closest("[data-check]");
@@ -1154,13 +1205,18 @@
       case "mo-edit": mEdit.start = true; renderMaint(); break;
       case "mo-cancel": mEdit.start = false; renderMaint(); break;
       case "mo-save":
-        mAction("rower", { start_km: Number($("mo-start").value) / 1000 }).then(function (ok) { if (ok) { mEdit.start = false; renderMaint(); } });
+        mAction("rower", { start_km: Number($("mo-start").value) / 1000 }).then(function (ok) { if (ok) { mEdit.start = false; renderMaint(); toast("Start value saved"); } });
+        break;
+      case "mo-reset":
+        if (confirm("Reset the lifetime distance, time and strokes of " + curRower().name + " to zero? Counting starts again today. " +
+            "The checks keep their distance since last done, and your saved trainings stay."))
+          mAction("reset_odometer", {}).then(function (ok) { if (ok) toast("Lifetime reset"); });
         break;
       case "mw-log": mEdit.water = true; renderMaint(); break;
       case "mw-cancel": mEdit.water = false; renderMaint(); break;
       case "mw-save":
         mAction("water", { at: fromDate($("mw-date").value), water_l: $("mw-level").value, dyed: $("mw-dyed").checked })
-          .then(function (ok) { if (ok) { mEdit.water = false; renderMaint(); } });
+          .then(function (ok) { if (ok) { mEdit.water = false; renderMaint(); toast("Water change saved"); } });
         break;
       case "mw-dyedsw": mAction("rower", { dyed: t.getAttribute("aria-checked") !== "true" }); break;
     }
@@ -1176,7 +1232,8 @@
   }
   function strapName(store, number) {
     var d = store && savedById(store, "hr-" + number);
-    return d ? d.nick + " (#" + number + ")" : "strap #" + number;
+    if (!d) return "strap #" + number;
+    return d.nick.indexOf("#" + number) >= 0 ? d.nick : d.nick + " (#" + number + ")";  // no "#N (#N)"
   }
   function athleteDetail(a, devs) {
     var p = [];
@@ -1184,6 +1241,18 @@
     if (a.ftp) p.push("FTP " + a.ftp + " W");
     if (a.hr_strap) p.push(strapName(devs, a.hr_strap));
     return p.length ? p.join(" · ") : "No zones: basic FIT file";
+  }
+
+  function athleteFacts(a, devs) {  // the small lines inside an athlete card on the Session tab
+    var p = [];
+    if (a.max_hr) p.push("<span>" + ic("heart") + "Max " + esc(a.max_hr) + "</span>");
+    if (a.ftp) p.push("<span>" + ic("zap") + "FTP " + esc(a.ftp) + " W</span>");
+    if (a.hr_strap) {
+      var d = savedById(devs, "hr-" + a.hr_strap);
+      var s = d && d.nick.indexOf("#" + a.hr_strap) < 0 ? d.nick : "Strap #" + a.hr_strap;
+      p.push("<span>" + ic("link") + esc(s) + "</span>");
+    }
+    return p.length ? '<span class="facts">' + p.join("") + "</span>" : "<small>No zones: basic FIT file</small>";
   }
 
   function athleteSelect() {  // the athlete filter of the trainings list
@@ -1202,16 +1271,15 @@
   function renderAthletes(st) {
     athleteSelect();
     var store = athleteStore(), devs = st.devices;
-    var chips = [{ id: "guest", name: "Guest" }].concat(store.athletes).map(function (a) {
-      return '<button type="button" class="achip" data-ath="' + esc(a.id) + '" aria-pressed="' + (store.current === a.id) + '">' +
-        ic("user") + esc(a.name) + "</button>";
+    var cards = [{ id: "guest", name: "Guest" }].concat(store.athletes).map(function (a) {
+      var facts = a.id === "guest" ? "<small>Basic FIT file, no zones</small>" : athleteFacts(a, devs);
+      var av = a.id === "guest" ? ic("user") : esc((a.name || "?").charAt(0).toUpperCase());
+      return '<button type="button" class="choice ath" data-ath="' + esc(a.id) + '" aria-pressed="' + (store.current === a.id) + '"><span class="av" aria-hidden="true">' + av + '</span><span class="who"><b>' + esc(a.name) + "</b>" + facts + "</span></button>";
     });
-    setHtml("athlete-chips", chips.join(""));
-    var cur = store.athletes.filter(function (a) { return a.id === store.current; })[0];
+    setHtml("athlete-chips", cards.join(""));
     var linked = store.athletes.filter(function (a) { return a.hr_strap; });
-    setText("athlete-hint", !store.athletes.length ? "Add athletes on the Trainings tab to get heart rate and power zones in the FIT file." :
-      (cur ? athleteDetail(cur, devs) + ". " : "Guest: basic FIT file. ") +
-      (linked.length ? "A linked heart rate strap picks its athlete by itself." : ""));
+    setHtml("athlete-hint", !store.athletes.length ? "Add athletes on the Trainings tab to get heart rate and power zones in the FIT file." :
+      linked.length ? ic("link") + "A linked heart rate strap picks its athlete by itself" : "");
 
     var rows = store.athletes.map(function (a) {
       return devRow({ name: a.name, hi: store.current === a.id, tag: store.current === a.id ? "inuse" : "",
@@ -1288,14 +1356,14 @@
                  hr_strap: f.elements.hr_strap.value || null, hr_zones: any ? zones.map(Number) : null };
     if (athEditing) body.id = athEditing;
     athAction(athEditing ? "update" : "add", body).then(function () {
-      f.hidden = true; athEditing = null;
+      f.hidden = true; athEditing = null; toast(body.name + " saved");
     }).catch(function (err) { athError(err.message); });
   });
   $("ath-reset").addEventListener("click", function () {
     var id = athEditing;
     if (!id || !confirm("Reset the totals of " + athleteName(id) + " to zero? The saved trainings stay.")) return;
     api("POST", "/api/trainings/reset-totals", { athlete: id }).then(function (data) {
-      tTotals = data.totals; renderStats();
+      tTotals = data.totals; renderStats(); toast("Totals of " + athleteName(id) + " reset");
     }).catch(function (err) { athError(err.message); });
   });
   $("view-trainings").addEventListener("click", function (e) {

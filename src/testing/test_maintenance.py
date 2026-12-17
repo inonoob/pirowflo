@@ -122,20 +122,36 @@ def test_type_gives_checks(path):
     assert v["parts_url"] is None
 
 
+def test_reset_odometer(path):
+    setup_waterrower(path)
+    m.set_rower("s4", {"start_km": 1000}, path=path, now=T0)
+    m.count_session("s4", None, None, 500, 120, 50, path=path, now=T0 + DAY)
+    before = rower_of(path, "s4")
+    assert m.odometer_m(before) == 1003500 and before["checks"]["bolts"]["done_m"] == 1003000
+    m.reset_odometer("s4", path=path, now=T0 + 2 * DAY)
+    r = rower_of(path, "s4")
+    assert m.odometer_m(r) == 0 and r["duration_s"] == 0 and r["strokes"] == 0 and r["sessions"] == 0
+    assert r["since"] == T0 + 2 * DAY and r["type"] == "waterrower"
+    assert r["checks"]["bolts"]["done_m"] == -500   # the 500 m since last done are kept
+    assert m.check_state(r, "bolts", now=T0 + 2 * DAY)["since_m"] == 500
+    m.count_session("s4", None, None, 700, 0, 0, path=path, now=T0 + 3 * DAY)
+    assert m.odometer_m(rower_of(path, "s4")) == 700
+
+
 def test_states_by_km_and_months(path):
     setup_waterrower(path)
     assert m.due_note(path, now=T0 + DAY) == []
     # 1 900 km later: strap (1 500 km) overdue, listed first, bolts (2 000 km) due soon
     m.count_session("s4", None, None, 1900000, 0, 0, path=path, now=T0 + 2 * DAY)
     note = m.due_note(path, now=T0 + 2 * DAY)
-    assert note == [{"id": "strap", "state": "overdue", "text": "Strap and bungee: 1 900 000 m since last time"},
-                    {"id": "bolts", "state": "soon", "text": "Tighten frame bolts: 1 900 000 m since last time"}]
+    assert note == [{"id": "strap", "state": "overdue", "text": "Strap and bungee: 1.900.000 m since last time"},
+                    {"id": "bolts", "state": "soon", "text": "Tighten frame bolts: 1.900.000 m since last time"}]
     # 6 months later: chlorine overdue, listed first
     later = T0 + 190 * DAY
     m.count_session("s4", None, None, 200000, 0, 0, path=path, now=later)
     note = m.due_note(path, now=later)
     assert note[0] == {"id": "chlorine", "state": "overdue", "text": "Chlorine tablet due"}
-    assert {"id": "bolts", "state": "overdue", "text": "Tighten frame bolts: 2 100 000 m since last time"} in note
+    assert {"id": "bolts", "state": "overdue", "text": "Tighten frame bolts: 2.100.000 m since last time"} in note
     # Done resets it
     m.done("s4", "bolts", path=path, now=later)
     assert "bolts" not in [n["id"] for n in m.due_note(path, now=later)]
