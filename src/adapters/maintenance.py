@@ -397,6 +397,8 @@ def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, str
         data["current"] = target
         if r["type"] in WATER_TYPES and r["water_l"]:
             tags["water_l"] = r["water_l"]
+        if r["type"]:
+            tags["rower_type"] = r["type"]   # for the FIT file's manufacturer
     _change(fn, path)
     return tags
 

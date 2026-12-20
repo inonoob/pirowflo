@@ -83,7 +83,11 @@ class Recorder(threading.Thread):
         return was_active
 
     def save(self, done):
-        tags = self.count(done)
+        tags = dict(self.count(done))
+        try:
+            tags["input_name"] = connstatus.input_info().get("name")   # e.g. "PM5 ..." for a Concept2
+        except Exception:
+            pass
         try:
             store.save(done, self.interface, self.outputs, path=self.path, tags=tags,
                        athlete=self.athlete())

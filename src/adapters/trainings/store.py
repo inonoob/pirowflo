@@ -60,7 +60,8 @@ def _load_summary(ld):
 
 def save(session, interface=None, outputs=None, path=None, tags=None, athlete=None):
     """Write the FIT file and the summary; returns the training id. tags: extra summary
-    fields (water_l: the rower's water level, so sessions can be compared)."""
+    fields (water_l: the rower's water level, so sessions can be compared); rower_type and
+    input_name only pick the FIT file's manufacturer and are not kept."""
     d = _dir(path)
     s = session["summary"]
     try:
@@ -75,7 +76,7 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
         while os.path.exists(os.path.join(d, tid + ".json")):
             n += 1
             tid = "%s-%d" % (base, n)
-        maker = fitfile.MANUFACTURER_DEVELOPMENT if interface == "ftms" else fitfile.MANUFACTURER_WATERROWER
+        maker = fitfile.manufacturer_for(interface, (tags or {}).get("rower_type"), (tags or {}).get("input_name"))
         fit = fitfile.activity(s, session["records"], session["laps"], manufacturer=maker, load=ld)
         summary = {k: v for k, v in s.items()}
         summary.update({k: v for k, v in (tags or {}).items() if k in ("water_l",)})

@@ -13,6 +13,7 @@ sport = fitness_equipment (4), sub_sport = indoor_rowing (14): what Garmin watch
 indoor rowing and what Coxswain2Fit uses, so Garmin Connect shows the strokes.
 """
 
+import re
 import struct
 import time
 
@@ -23,7 +24,26 @@ PROTOCOL_VERSION = 0x20        # 2.0
 SPORT_FITNESS_EQUIPMENT = 4
 SUB_SPORT_INDOOR_ROWING = 14
 MANUFACTURER_WATERROWER = 118
+MANUFACTURER_CONCEPT2 = 40
 MANUFACTURER_DEVELOPMENT = 255
+
+_CONCEPT2_NAME = re.compile(r"\bpm5\b|concept ?2", re.I)
+
+
+def manufacturer_for(interface, rower_type=None, name=None):
+    """The rower's maker for file_id, as far as PiRowFlo knows it; Development (255) otherwise.
+
+    rower_type: the type picked on the Maintenance tab (it wins when set). name: the Bluetooth
+    name of the input (a Concept2 PM5 calls itself "PM5 ...")."""
+    if rower_type == "waterrower":
+        return MANUFACTURER_WATERROWER
+    if name and _CONCEPT2_NAME.search(name):
+        return MANUFACTURER_CONCEPT2
+    if rower_type:                       # another water, air, magnetic or other rower
+        return MANUFACTURER_DEVELOPMENT
+    if interface in ("s4", "sr"):        # the S4 monitor and the SmartRow pulley sit on a WaterRower
+        return MANUFACTURER_WATERROWER
+    return MANUFACTURER_DEVELOPMENT
 
 # base types: (number, size, struct code, invalid value)
 TYPES = {

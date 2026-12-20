@@ -450,3 +450,21 @@ def test_web_api():
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+def test_manufacturer_is_the_real_rower_when_known():
+    m = fitfile.manufacturer_for
+    assert m("s4") == m("sr") == fitfile.MANUFACTURER_WATERROWER
+    assert m("ftms") == m("ftms", name="Some rower") == fitfile.MANUFACTURER_DEVELOPMENT
+    assert m("ftms", name="PM5 430000000 Row") == fitfile.MANUFACTURER_CONCEPT2
+    assert m("ftms", rower_type="waterrower") == fitfile.MANUFACTURER_WATERROWER      # ComModule, app rebroadcast
+    assert m("sr", rower_type="air") == fitfile.MANUFACTURER_DEVELOPMENT             # Maintenance type wins
+    assert m("ftms", rower_type="air", name="PM5 Row") == fitfile.MANUFACTURER_CONCEPT2
+
+
+def test_store_uses_the_tags_for_the_manufacturer():
+    d = tempfile.mkdtemp()
+    tid = store.save(a_session(), "ftms", [], path=d, tags={"input_name": "PM5 Row", "rower_type": "air"})
+    fit = read_fit(open(store.fit_path(tid, d), "rb").read())
+    assert fit[0][1][1] == fitfile.MANUFACTURER_CONCEPT2
+    assert "input_name" not in store.load(tid, d) and "rower_type" not in store.load(tid, d)
