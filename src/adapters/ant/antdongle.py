@@ -776,6 +776,7 @@ class clsAntDongle():
     # ------------------------------------------------------------------------------
     # FE state (bits 4-6 of the last byte of pages 16 and 22; FE profile: 1 ASLEEP, 2 READY,
     # 3 IN_USE, 4 FINISHED). FINISHED tells the watch the workout is over (adapters/workout.py).
+    FE_STATE_READY = 2
     FE_STATE_IN_USE = 3
     FE_STATE_FINISHED = 4
 

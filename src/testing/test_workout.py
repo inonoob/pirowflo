@@ -117,8 +117,9 @@ def test_a_failing_listener_does_not_stop_the_others():
 
 # --- ANT+ FE state -------------------------------------------------------------------------
 
-def test_ant_fe_state_is_finished_once_ended():
-    assert antfe.fe_state(workout.IDLE) == 3 and antfe.fe_state(workout.ACTIVE) == 3
+def test_ant_fe_state_follows_the_workout():
+    # FE profile 6.1: READY before the session, IN_USE while rowing, FINISHED at the end
+    assert antfe.fe_state(workout.IDLE) == 2 and antfe.fe_state(workout.ACTIVE) == 3
     assert antfe.fe_state(workout.ENDED) == 4
 
 
