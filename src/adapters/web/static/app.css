@@ -143,9 +143,12 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 /* Devices view */
 .devices { grid-template-areas: "note note" "rower hr" "saved help"; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .a-note { grid-area: note; } .a-rower { grid-area: rower; } .a-hr { grid-area: hr; }
-.a-saved { grid-area: saved; } .a-help { grid-area: help; }
+.a-saved { grid-area: saved; } .a-help { grid-area: help; } .a-ledc { grid-area: ledc; }
+.devices.withleds { grid-template-areas: "note note" "rower hr" "ledc saved" "help saved"; }
+.devices.withleds .a-saved { align-self: start; }
 @media (max-width: 860px) {
   .devices { grid-template-columns: minmax(0, 1fr); grid-template-areas: "note" "rower" "hr" "saved" "help"; }
+  .devices.withleds { grid-template-areas: "note" "rower" "hr" "ledc" "saved" "help"; }
 }
 .note { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--note-bg); color: var(--warn); font-size: 14px; }
 .sub { margin: 4px 0 0; }

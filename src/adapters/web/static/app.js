@@ -217,7 +217,7 @@
   }
 
   // --- Devices view ---
-  var KIND = { ftms: "FTMS rower", sr: "SmartRow", hr: "ANT+ heart rate", s4: "WaterRower S4 (USB)" };
+  var KIND = { ftms: "FTMS rower", sr: "SmartRow", hr: "ANT+ heart rate", s4: "WaterRower S4 (USB)", led: "LED controller" };
   var MODE = { auto: "Auto", fav: "Favourites", manual: "Manual", pinned: "Fixed in the settings" };
   var devError = "";
 
@@ -252,7 +252,7 @@
   }
 
   function renderDevices(st, running) {
-    var store = st.devices || { modes: { rower: "fav", hr: "fav" }, saved: [] };
+    var store = st.devices || { modes: { rower: "fav", hr: "fav", leds: "fav" }, saved: [] };
     var c = running && st.live ? st.live.connections : null;
     $("dev-note").hidden = !running;
     document.querySelectorAll("[data-mode]").forEach(function (g) {
@@ -279,7 +279,8 @@
     setHtml("rower-using", using);
 
     var scan = st.scan || { bt: { state: "idle" }, ant: { state: "idle" } };
-    var anyScan = scan.bt.state === "running" || scan.ant.state === "running";
+    scan.led = scan.led || { state: "idle" };
+    var anyScan = scan.bt.state === "running" || scan.ant.state === "running" || scan.led.state === "running";
     var rows = [];
     function rowerRow(d) {
       var saved = savedRower(store, d.kind, d.address, d.name);
@@ -364,6 +365,8 @@
     }
     setHtml("hr-list", hrRows.join(""));
 
+    renderLedDevice(st, store, scan, running, anyScan);
+
     // saved devices
     var defaults = 0, saved = store.saved.map(function (d) {
       if (d.default) defaults++;
@@ -379,6 +382,52 @@
     $("forget-all").hidden = !store.saved.length;
     var de = $("dev-error"); de.textContent = devError; de.hidden = !devError;
   }
+  // LED controller (LED add-on): like the rower, only shown with the add-on on
+  function renderLedDevice(st, store, scan, running, anyScan) {
+    var on = !!(st.addons && st.addons.leds && st.addons.leds.enabled);
+    $("led-card").hidden = !on;
+    $("view-devices").classList.toggle("withleds", on);
+    if (!on) return;
+    var l = running && st.live && st.live.leds ? st.live.leds : null;
+    var mode = MODE[l && l.mode] || MODE[store.modes.leds || "fav"], using;
+    if (!running) using = "Not running. " + MODE[store.modes.leds || "fav"] + " is used at the next start.";
+    else if (!l || l.state === "off") using = "The LED add-on starts with the next session.";
+    else if (l.state === "connected" || l.state === "connecting") {
+      using = mode + " · using <b>" + esc(nickFor(store, l.address, l.name) || l.name || l.address) + "</b>";
+    } else if (l.wanted && l.wanted.length) using = mode + " · looking for <b>" + esc(l.wanted.join(", ")) + "</b>…";
+    else using = mode + " · searching…";
+    if (l && l.mode && l.mode !== "pinned" && MODE[l.mode] && l.mode !== store.modes.leds)
+      using += " · " + MODE[store.modes.leds] + " from the next start";
+    setHtml("led-using", using);
+
+    function ledRow(d, inuse) {
+      var saved = savedRower(store, "led", d.address, null);
+      return devRow({
+        name: saved ? saved.nick : d.name, hi: inuse, tag: inuse ? "inuse" : (saved ? "saved" : "new"),
+        detail: "LED controller · " + (saved && saved.nick !== d.name ? d.name + " · " : "") + d.address,
+        rssi: d.rssi, dbm: d.rssi != null ? d.rssi + " dBm" : undefined,
+        button: saved ? "" : saveButton("led", { address: d.address, name: d.name, changing: "false" })
+      });
+    }
+    var b = $("scan-led"), rows = [];
+    b.disabled = running || anyScan;
+    setLabel(b, "radar", scan.led.state === "running" ? "Scanning…" : (scan.led.state === "idle" ? "Scan" : "Scan again"));
+    if (running) {
+      setText("led-listtitle", "This session");
+      if (l && l.address) rows.push(ledRow({ name: l.name || "LED controller", address: l.address }, l.state === "connected"));
+      else rows.push('<li class="empty">' + (l && l.state !== "off" ? "Searching… the controller shows up here once it is found." : "The LED add-on is not running in this session.") + "</li>");
+    } else {
+      setText("led-listtitle", scan.led.time ? "Nearby · scanned " + new Date(scan.led.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Nearby");
+      rows = (scan.led.found || []).map(function (d) { return ledRow(d, false); });
+      var msg = { idle: "Press Scan to look for LED controllers nearby. Power the controller first.",
+                  running: "Scanning for 10 s…",
+                  error: "Scan failed: " + esc(scan.led.error),
+                  done: "No LED controller heard. Is it powered and not connected to a phone or another program?" }[scan.led.state];
+      if (!rows.length || scan.led.state === "error") rows.unshift('<li class="empty">' + msg + "</li>");
+    }
+    setHtml("led-list", rows.join(""));
+  }
+
   // a saved rower: same address, or same name when it is saved by name (its address changes)
   function savedRower(store, kind, address, name) {
     for (var i = 0; i < store.saved.length; i++) {

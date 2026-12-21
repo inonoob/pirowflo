@@ -151,6 +151,29 @@ def test_serve_sends_connected_the_look_and_release(monkeypatch):
     assert sent[-1] == protocol.event(protocol.EV_RELEASE)
 
 
+def test_finder_follows_the_saved_controller():
+    import types
+    from adapters import devices
+    fake = types.SimpleNamespace(DeviceManager=type("DM", (), {"__init__": lambda self, **kw: None,
+                                                                "stop": lambda self: None}))
+    Finder = controller._make_manager_class(fake)
+    data = devices.empty()
+    data["modes"]["leds"] = "manual"
+    data["saved"].append(dict(devices.make_device("led", "AA:BB:CC:00:00:01"), default=True))
+    finder = Finder(adapter_name="hci0", chooser=devices.RowerChooser("led", devices._clean(data)))
+
+    class Props:
+        def Get(self, iface, name):
+            return [protocol.SERVICE_UUID]
+
+    def dev(address):
+        return types.SimpleNamespace(_properties=Props(), alias=lambda: "LED", mac_address=address)
+    finder.device_discovered(dev("AA:BB:CC:00:00:02"))
+    assert finder.found is None
+    finder.device_discovered(dev("AA:BB:CC:00:00:01"))
+    assert finder.found == ("AA:BB:CC:00:00:01", "LED")
+
+
 def test_add_on_off_starts_nothing():
     assert controller.start([], "s4", {"enabled": False}) is None
 

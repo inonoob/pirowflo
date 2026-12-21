@@ -12,6 +12,9 @@ advertisement. Every device heard is logged, so a scan that finds nothing can be
 web page's log card or with `journalctl -u pirowflo-web`. A rower with a changing (private)
 address, like a tablet rebroadcasting FTMS, is listed once per name (see devices.py).
 
+LED controllers (LED add-on) are recognised by their own service in the advertisement; they are
+scanned with the radio the LED add-on uses (btadapters.leds_adapter()).
+
 ANT+: the stick's continuous scan mode with the channel id in each message (extended
 messages), so every heart rate strap in range shows up with its device number, not just the
 first one as on a normal channel.
@@ -26,6 +29,8 @@ from adapters import devices
 logger = logging.getLogger(__name__)
 
 SCAN_S = 30
+LED_SCAN_S = 10
+LED_SERVICE_UUID = "5fc36514-a2a1-4fd5-a240-43b399e31348"   # adapters/leds/protocol.py
 FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
 SMARTROW_SERVICE_UUID = "00001234-0000-1000-8000-00805f9b34fb"
 SMARTROW_COMPANY_ID = 0x1234
@@ -43,8 +48,10 @@ EXT_RSSI = 0x40
 # --- Bluetooth ------------------------------------------------------------------------------
 
 def classify(name, uuids, service_data, manufacturer_data=None):
-    """"sr", "ftms" or None for a Bluetooth device."""
+    """"sr", "ftms", "led" or None for a Bluetooth device."""
     from adapters.ftms.rowerdata import is_rower
+    if LED_SERVICE_UUID in uuids:
+        return "led"
     if name.startswith("SmartRow") or SMARTROW_SERVICE_UUID in uuids \
             or SMARTROW_COMPANY_ID in [int(k) for k in (manufacturer_data or {})]:
         return "sr"
@@ -82,7 +89,7 @@ def release_rowers(bus=None):
     return released
 
 
-def scan_bluetooth(seconds=SCAN_S, adapter=None):
+def scan_bluetooth(seconds=SCAN_S, adapter=None, kinds=("sr", "ftms")):
     import dbus
     from adapters import btadapters
     adapter = adapter or btadapters.ftms_adapter()
@@ -131,14 +138,21 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
         logger.info("Scan: heard %s [%s] %s dBm%s%s", name, address, int(dev["RSSI"]),
                     " services " + ",".join(u[4:8] for u in uuids) if uuids else "",
                     " -> " + kind if kind else "")
-        if kind and address not in local:
+        if kind in kinds and address not in local:
             address_type = str(dev.get("AddressType", "")) or None
             found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"]),
                           "changing": devices.changing_address(address, address_type)
                           and name != address})
     found = one_per_name(found)
-    logger.info("Scan: %d devices heard (%d more known but silent), %d rowers", heard, cached, len(found))
+    logger.info("Scan: %d devices heard (%d more known but silent), %d %s", heard, cached, len(found),
+                "LED controllers" if kinds == ("led",) else "rowers")
     return found  # (a released rower is heard again by now)
+
+
+def scan_leds(seconds=LED_SCAN_S):
+    """LED controllers (LED add-on) nearby, on the radio the add-on uses."""
+    from adapters import btadapters
+    return scan_bluetooth(seconds, btadapters.leds_adapter(), kinds=("led",))
 
 
 def one_per_name(found):

@@ -16,9 +16,11 @@ import threading
 import time
 
 _lock = threading.Lock()
-_status = {"state": "off", "name": None, "address": None, "adapter": None, "since": None}
+_status = {"state": "off", "name": None, "address": None, "adapter": None, "since": None,
+           "mode": None, "wanted": []}
 
 # state: "off" (add-on not running), "searching", "connecting", "connected", "lost"
+# mode: how the controller is picked (auto / fav / manual / pinned), wanted: the saved ones looked for
 
 
 def set_status(state, **info):

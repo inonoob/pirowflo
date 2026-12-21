@@ -1,8 +1,9 @@
 """Connect to the LED controller and keep its light in step with the rowing (LED add-on).
 
 LedOutput is a thread of the rower program, started when the add-on is on (System tab). It
-  1. searches for a controller that advertises the LED service (PIROWFLO_LED_DEVICE = a MAC
-     address or name to use only that one),
+  1. searches for a controller that advertises the LED service. Which one follows the Devices
+     tab like the rower: Auto (first found), Favourites (saved first, any after 10 s), Manual
+     (only the default saved one). PIROWFLO_LED_DEVICE (MAC address or name) wins over that.
   2. connects, sends "connected" (short green glow),
   3. four times a second works out the look (effects.py) and sends it when it changed, and at
      least once a second so the controller knows PiRowFlo is still there,
@@ -23,7 +24,7 @@ import queue
 import threading
 import time
 
-from adapters import athletes, btadapters, connstatus, workout
+from adapters import athletes, btadapters, connstatus, devices, workout
 from . import effects, protocol, set_status
 
 logger = logging.getLogger(__name__)
@@ -142,11 +143,14 @@ def _make_manager_class(gatt):
     class LedFinder(gatt.DeviceManager):
         """Discovers devices that advertise the LED service and takes the first one."""
 
-        def __init__(self, *args, pin="", **kwargs):
+        def __init__(self, *args, pin="", chooser=None, **kwargs):
             super().__init__(*args, **kwargs)
             self.lock = threading.Lock()
             self.found = None
             self.pin = pin.lower()
+            self.chooser = chooser
+            self.fallback_name = None
+            self.skipped = set()
 
         def device_discovered(self, device):
             if self.found:
@@ -158,29 +162,53 @@ def _make_manager_class(gatt):
             if protocol.SERVICE_UUID not in uuids:
                 return
             name = str(device.alias())
-            if self.pin and self.pin not in (device.mac_address.lower(), name.lower()):
+            if self.pin:
+                if self.pin not in (device.mac_address.lower(), name.lower()):
+                    return
+            elif self.chooser and not self.chooser.offer(device.mac_address, name):
+                if self.chooser.fallback == device.mac_address.upper():
+                    self.fallback_name = name
+                if device.mac_address not in self.skipped:
+                    self.skipped.add(device.mac_address)
+                    logger.info("Skipping LED controller %s [%s]: not a saved one (%s mode)",
+                                name, device.mac_address, self.chooser.mode)
                 return
+            self.take(device.mac_address, name)
+
+        def take(self, address, name):
             with self.lock:
                 if self.found:
                     return
-                self.found = (device.mac_address, name)
-            logger.info("Found LED controller %s [%s]", name, device.mac_address)
+                self.found = (address, name)
+            logger.info("Found LED controller %s [%s]", name, address)
             self.stop()
+
+        def check_fallback(self):
+            """Every second: Favourites takes an unsaved controller after waiting for a saved one."""
+            if not self.found and self.chooser and self.chooser.fallback_due():
+                logger.info("Devices: no saved LED controller found in %d s, taking the first one found",
+                            self.chooser.wait_s)
+                self.take(self.chooser.fallback, self.fallback_name or self.chooser.fallback)
+            return not self.found
 
     return LedFinder
 
 
 def find_controller(adapter, pin="", timeout=SEARCH_S):
-    """Search for timeout seconds; (address, name) of the first controller found, or None."""
+    """Search for timeout seconds; (address, name) of the controller to use, or None."""
     gatt = _gatt()
-    manager = _make_manager_class(gatt)(adapter_name=adapter, pin=pin)
+    chooser = None if pin else devices.RowerChooser("led")
+    manager = _make_manager_class(gatt)(adapter_name=adapter, pin=pin, chooser=chooser)
     btadapters.power_on(adapter)
     manager.start_discovery(service_uuids=[protocol.SERVICE_UUID])
     timer = threading.Timer(timeout, manager.stop)
     timer.daemon = True
     timer.start()
+    ticker = devices.Ticker(manager.check_fallback)
+    ticker.start()
     manager.run()
     timer.cancel()
+    ticker.stop_event.set()
     try:
         manager.stop_discovery()
     except Exception:
@@ -307,9 +335,14 @@ class LedOutput(threading.Thread):
             logger.error("LEDs: no Bluetooth adapter: %s", e)
             set_status("lost")
             return
-        set_status("searching", adapter=adapter, name=None, address=None)
-        logger.info("LED add-on on, looking for the LED controller on %s%s", adapter,
-                    " (PIROWFLO_LED_DEVICE=%s)" % self.pin if self.pin else "")
+        if self.pin:
+            mode, wanted = "pinned", [self.pin]
+        else:
+            chooser = devices.RowerChooser("led")
+            mode, wanted = chooser.configured, chooser.wanted
+        set_status("searching", adapter=adapter, name=None, address=None, mode=mode, wanted=wanted)
+        logger.info("LED add-on on, looking for the LED controller on %s (%s%s)", adapter, mode,
+                    ": " + ", ".join(wanted) if wanted else "")
         while not self.stop_event.is_set():
             if self._rower_busy(shared):
                 self._wait(1)

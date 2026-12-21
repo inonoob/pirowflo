@@ -543,7 +543,7 @@ def maintenance_summary():
 
 ACTIVE_STATES = ("RUNNING", "STARTING", "STOPPING", "BACKOFF")
 _scan_lock = threading.Lock()
-_scan = {"bt": {"state": "idle"}, "ant": {"state": "idle"}}
+_scan = {"bt": {"state": "idle"}, "ant": {"state": "idle"}, "led": {"state": "idle"}}
 
 
 def scan_running():
@@ -568,7 +568,7 @@ class ScanLog(logging.Handler):
 
 
 def start_scan(what, scanners=None):
-    """Start a Bluetooth ("bt") or ANT+ ("ant") scan in the background."""
+    """Start a Bluetooth ("bt"), ANT+ ("ant") or LED controller ("led") scan in the background."""
     if what not in _scan:
         raise ValueError("unknown scan: %r" % (what,))
     try:
@@ -579,11 +579,11 @@ def start_scan(what, scanners=None):
         raise ValueError("Stop PiRowFlo first: it uses the Bluetooth radio and the ANT+ stick.")
     if scanners is None:
         from adapters import scan
-        scanners = {"bt": scan.scan_bluetooth, "ant": scan.scan_ant}
+        scanners = {"bt": scan.scan_bluetooth, "ant": scan.scan_ant, "led": scan.scan_leds}
     with _scan_lock:
         if scan_running():
             raise ValueError("A scan is already running.")
-        _scan[what] = {"state": "running", "started": time.time(), "seconds": 30}
+        _scan[what] = {"state": "running", "started": time.time(), "seconds": 10 if what == "led" else 30}
 
     def run():
         # keep the scan's log lines for the log card (they also go to journalctl -u pirowflo-web)

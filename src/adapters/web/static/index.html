@@ -145,6 +145,21 @@
       <p class="muted small" id="hr-hint">Scan while PiRowFlo is stopped to see every strap in range. During a session the ANT+ stick listens to one strap, the one it paired with.</p>
     </div>
 
+    <div class="card a-ledc" id="led-card" hidden>
+      <div>
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg> LED controller (add-on)</h2>
+        <p class="muted small sub">Which Bluetooth LED controller the LED add-on connects to</p>
+      </div>
+      <div class="seg" role="group" aria-label="How to pick the LED controller" data-mode="leds">
+        <button type="button" data-m="auto">Auto</button><button type="button" data-m="fav">Favourites</button><button type="button" data-m="manual">Manual</button>
+      </div>
+      <p class="using" id="led-using">–</p>
+      <div>
+        <div class="listhead row-between"><span id="led-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-led" data-scan="led"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Scan</button></div>
+        <ul class="devlist" id="led-list"></ul>
+      </div>
+    </div>
+
     <div class="card a-saved">
       <div class="row-between">
         <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-star"/></svg> Saved devices</h2>
@@ -159,7 +174,7 @@
       <h2>How the modes work</h2>
       <dl class="help">
         <dt>Auto</dt><dd>Takes the first device it finds.</dd>
-        <dt>Favourites</dt><dd>Takes a saved device first (★ is the default strap). If none shows up, takes any rower after 10 s, or any strap after 20 s without a beat.</dd>
+        <dt>Favourites</dt><dd>Takes a saved device first (★ is the default strap). If none shows up, takes any rower or LED controller after 10 s, or any strap after 20 s without a beat.</dd>
         <dt>Manual</dt><dd>Uses only the ★ default device and waits for it.</dd>
       </dl>
       <p class="muted small">Saved on the Pi in devices.json, so every browser sees the same list. The S4 Monitor uses USB and needs no choice. Phones and tablets (like the SmartRow app's rebroadcast) change their Bluetooth address every few minutes, so they are saved and found by their name.</p>
@@ -322,7 +337,7 @@
         <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg> LED controller</h2>
         <span class="status" id="l-status"><span class="dot"></span><span id="l-status-text">–</span></span>
       </div>
-      <p class="muted small">An LED strip with a small Bluetooth LED controller. PiRowFlo finds the controller by itself when you start rowing. Changes on this page apply at the next start.</p>
+      <p class="muted small">An LED strip with a small Bluetooth LED controller. PiRowFlo connects when you start rowing: to the controller saved on the <a href="#devices">Devices</a> tab, or the first one found (Auto). Changes on this page apply at the next start.</p>
     </div>
     <div class="card a-lrow">
       <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg> While rowing</h2>

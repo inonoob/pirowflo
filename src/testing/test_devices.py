@@ -353,3 +353,20 @@ def test_s4_can_be_saved():
         assert False, "path-like id accepted"
     except ValueError:
         pass
+
+
+def test_led_controller_is_a_device_with_its_own_mode():
+    path = tmpfile()
+    data = devices.add("led", "AA:BB:CC:00:00:01", name="LED controller", path=path)
+    d = data["saved"][0]
+    assert (d["id"], d["kind"], d["match"], d["default"]) == ("led-aabbcc000001", "led", "address", True)
+    # an LED controller is always found by its address, also with a random-looking one
+    d = devices.add("led", "5A:00:00:00:00:0F", name="Strip", path=path, address_type="random")["saved"][1]
+    assert d["match"] == "address"
+    data = devices.set_mode("leds", "manual", path)
+    assert data["modes"] == {"rower": "fav", "hr": "fav", "leds": "manual"}
+    ch = devices.RowerChooser("led", data)
+    assert ch.mode == "manual" and ch.addresses == ["AA:BB:CC:00:00:01"]
+    assert not ch.offer("5A:00:00:00:00:0F") and ch.offer("AA:BB:CC:00:00:01")
+    # the rower's mode does not change the LED controller's, and the other way round
+    assert devices.RowerChooser("ftms", data).mode == "fav"
