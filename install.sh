@@ -147,6 +147,10 @@ echo " (pirowflo should be run by this user) "
 echo "----------------------------------------------"
 
 sudo usermod -a -G bluetooth "$CURRENT_USER"
+# new Bluetooth dongles can come up rfkill soft-blocked; let the bluetooth group lift that
+# (PiRowFlo runs "rfkill unblock" before it uses a radio)
+echo 'KERNEL=="rfkill", GROUP="bluetooth", MODE="0664"' | sudo tee /etc/udev/rules.d/99-pirowflo-rfkill.rules > /dev/null
+sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=misc --sysname-match=rfkill || true
 sudo usermod -a -G dialout "$CURRENT_USER"
 
 echo " "

@@ -110,6 +110,22 @@ def test_unblock_lifts_a_soft_block(tmp_path):
     assert calls[0][1:] == ["unblock", "3"]
 
 
+def test_unblock_falls_back_to_sudo(tmp_path):
+    """The rower programs run as the user; plain rfkill is refused there without access to
+    /dev/rfkill, so it tries sudo without a password next."""
+    fake_sysfs(tmp_path, soft="1")
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[0] != "sudo":
+            raise btadapters.subprocess.CalledProcessError(1, cmd)
+    btadapters.subprocess.run = run
+    btadapters.time.sleep = lambda s: None
+    btadapters.unblock("hci1")
+    assert calls[1][:2] == ["sudo", "-n"] and calls[1][-2:] == ["unblock", "3"]
+
+
 def test_unblock_says_how_when_it_cannot(tmp_path):
     fake_sysfs(tmp_path, soft="1")
     fake_run([], fail=True)
