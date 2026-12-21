@@ -215,6 +215,8 @@ def test_stroke_rhythm_sends_the_target_rate_and_no_pulse():
     from adapters.leds import effects
     values = {"heart_rate": 0, "watts": 0, "total_strokes": 7}
     p = effects.Look({"colour": "own", "stroke": "rhythm", "rhythm_spm": 26}).packet(values, None, workout.ACTIVE, 0)
-    assert p[6] == 0 and struct.unpack("<H", p[10:12])[0] == 260
+    assert p[6] == 0 and struct.unpack("<HH", p[10:14]) == (260, 20)   # 1:2 by default
+    p = effects.Look({"colour": "own", "stroke": "rhythm", "rhythm_ratio": 30}).packet(values, None, workout.ACTIVE, 0)
+    assert struct.unpack("<H", p[12:14])[0] == 30
     p = effects.Look({"colour": "own", "stroke": "pulse", "rhythm_spm": 26}).packet(values, None, workout.ACTIVE, 0)
     assert struct.unpack("<H", p[10:12])[0] == 0

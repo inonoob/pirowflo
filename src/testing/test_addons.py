@@ -67,7 +67,8 @@ def test_stroke_choice_and_rhythm(tmp_path):
     assert addons.leds(path)["stroke"] == "pulse" and addons.leds(path)["rhythm_spm"] == 24
     leds = addons.set_leds({"stroke": "rhythm", "rhythm_spm": 28}, path=path)["leds"]
     assert (leds["stroke"], leds["rhythm_spm"]) == ("rhythm", 28)
-    for bad in ({"rhythm_spm": 50}, {"rhythm_spm": "24"}, {"stroke": "metronome"}):
+    assert addons.set_leds({"rhythm_ratio": 30}, path=path)["leds"]["rhythm_ratio"] == 30
+    for bad in ({"rhythm_spm": 50}, {"rhythm_spm": "24"}, {"stroke": "metronome"}, {"rhythm_ratio": 22}):
         try:
             addons.set_leds(bad, path=path)
         except ValueError:

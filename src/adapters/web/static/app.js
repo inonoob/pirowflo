@@ -1274,9 +1274,10 @@
       off: "The light keeps its colour.",
       pulse: "The light brightens a little at each of your strokes.",
       strong: "The light flashes towards white at each of your strokes.",
-      rhythm: "The light beats at the stroke rate below: pull as it brightens to keep the rhythm."
+      rhythm: "The light beats at the stroke rate below: it rises during the drive and fades during the recovery. Pull as it brightens. (Needs LED controller firmware 0.5 for the drive : recovery shape.)"
     }[stroke]);
-    $("l-rhythm-row").hidden = stroke !== "rhythm";
+    $("l-rhythm-row").hidden = $("l-ratio-row").hidden = stroke !== "rhythm";
+    setSeg("l-ratio", String(leds.rhythm_ratio || 20));
     setText("l-spm", String(leds.rhythm_spm || 24));
     setSeg("l-bright", leds.brightness || "medium");
     setSeg("l-waiting", leds.waiting || "breath");
@@ -1316,6 +1317,9 @@
   ledSeg("l-colour", "colour");
   ledSeg("l-bright", "brightness");
   ledSeg("l-stroke", "stroke");
+  document.querySelectorAll("#l-ratio button").forEach(function (b) {
+    b.addEventListener("click", function () { ledsSave({ rhythm_ratio: Number(b.dataset.v) }); });
+  });
   ledSeg("l-waiting", "waiting");
   // pure colours one tap away: the browser's colour picker often offers only mixed shades
   var LED_PRESETS = [["Red", "#ff0000"], ["Orange", "#ff8000"], ["Yellow", "#ffff00"], ["Green", "#00ff00"],

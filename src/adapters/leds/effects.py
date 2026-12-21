@@ -67,6 +67,7 @@ class Look:
         self.pulse = self.stroke in ("pulse", "strong")
         self.pulse_rgb = STRONG_PULSE if self.stroke == "strong" else (0, 0, 0)
         self.rhythm_spm = settings.get("rhythm_spm", 24) if self.stroke == "rhythm" else 0
+        self.rhythm_ratio = settings.get("rhythm_ratio", 20) if self.stroke == "rhythm" else 0
         self.mode = settings.get("colour", "hr")
         self.own = rgb(settings.get("own_colour"), STEADY)
         self.waiting = settings.get("waiting", "breath")
@@ -110,4 +111,5 @@ class Look:
         # Stroke rhythm: the controller beats at the target rate by itself (bright at the start
         # of each stroke, fading over the stroke), so a late packet never shifts the beat.
         return protocol.state(protocol.SOLID, rgb, self.brightness, stroke=stroke,
-                              pulse_rgb=self.pulse_rgb, spm=self.rhythm_spm)
+                              pulse_rgb=self.pulse_rgb, spm=self.rhythm_spm,
+                              period_ms=self.rhythm_ratio)   # solid base: param = recovery:drive x10

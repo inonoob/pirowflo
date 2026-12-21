@@ -38,8 +38,9 @@ WAITING = ("breath", "steady", "off")
 # rhythm = a beat at the target stroke rate (rhythm_spm) to row along with.
 STROKE = ("off", "pulse", "strong", "rhythm")
 RHYTHM_SPM = (14, 40)     # target stroke rate range, strokes per minute
+RHYTHM_RATIOS = (15, 20, 25, 30)   # recovery:drive x10, 20 = 1:2 (drive a third of the stroke)
 DEFAULT_LEDS = {"enabled": False, "brightness": "medium", "colour": "hr", "stroke": "pulse",
-                "rhythm_spm": 24, "own_colour": "#0078ff", "waiting": "breath",
+                "rhythm_spm": 24, "rhythm_ratio": 20, "own_colour": "#0078ff", "waiting": "breath",
                 "waiting_colour": "#8c00ff", "session_end": True}
 BOOLS = ("enabled", "session_end")
 CHOICES = {"brightness": BRIGHTNESS, "colour": COLOUR, "waiting": WAITING, "stroke": STROKE}
@@ -75,6 +76,8 @@ def _clean(data):
                 out["leds"][key] = leds[key].lower()
         if _spm(leds.get("rhythm_spm")):
             out["leds"]["rhythm_spm"] = leds["rhythm_spm"]
+        if leds.get("rhythm_ratio") in RHYTHM_RATIOS:
+            out["leds"]["rhythm_ratio"] = leds["rhythm_ratio"]
         if "stroke" not in leds and "pulse" in leds:   # settings from before the stroke choice
             out["leds"]["stroke"] = ("strong" if leds.get("pulse_strength") == "strong" else "pulse") \
                 if leds["pulse"] else "off"
@@ -124,6 +127,10 @@ def set_leds(body, path=None):
             if not _spm(body["rhythm_spm"]):
                 raise ValueError("rhythm_spm must be %d to %d strokes per minute" % RHYTHM_SPM)
             leds["rhythm_spm"] = body["rhythm_spm"]
+        if "rhythm_ratio" in body:
+            if body["rhythm_ratio"] not in RHYTHM_RATIOS or isinstance(body["rhythm_ratio"], bool):
+                raise ValueError("rhythm_ratio must be one of %s" % ", ".join(map(str, RHYTHM_RATIOS)))
+            leds["rhythm_ratio"] = body["rhythm_ratio"]
         for key in COLOURS:
             if key in body:
                 if not _hex(body[key]):
