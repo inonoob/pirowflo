@@ -24,7 +24,7 @@ import queue
 import threading
 import time
 
-from adapters import athletes, btadapters, connstatus, devices, workout
+from adapters import addons, athletes, btadapters, connstatus, devices, workout
 from . import effects, protocol, set_status
 
 logger = logging.getLogger(__name__)
@@ -35,6 +35,7 @@ SEARCH_S = 30           # one search; then a pause and the next one
 RETRY_S = 10            # pause after a failed search or a lost connection
 CONNECT_TIMEOUT_S = 30
 ATHLETE_RELOAD_S = 10   # the athlete (zones) can change on the web page or by the paired strap
+SETTINGS_CHECK_S = 1    # LEDs tab changes apply at once: addons.json is checked this often
 ROWER_BUSY = ("searching", "connecting", "lost")
 
 
@@ -225,6 +226,8 @@ class LedOutput(threading.Thread):
         self.look = effects.Look(settings)
         self.session_end = settings.get("session_end", True)
         self.clock = clock
+        self.settings_checked = 0
+        self.settings_mtime = self._settings_mtime()
         self.pin = os.environ.get("PIROWFLO_LED_DEVICE", "").strip()
         self.stop_event = threading.Event()
         self.events = queue.Queue()
@@ -253,7 +256,29 @@ class LedOutput(threading.Thread):
             self.athlete_time = now
         return self.athlete
 
+    @staticmethod
+    def _settings_mtime():
+        try:
+            return os.path.getmtime(addons.ADDONS_FILE)
+        except OSError:
+            return None
+
+    def reload_settings(self, now):
+        """Take changes from the LEDs tab without a restart."""
+        if now - self.settings_checked < SETTINGS_CHECK_S:
+            return
+        self.settings_checked = now
+        mtime = self._settings_mtime()
+        if mtime == self.settings_mtime:
+            return
+        self.settings_mtime = mtime
+        settings = addons.leds()
+        self.look = effects.Look(settings)
+        self.session_end = settings.get("session_end", True)
+        logger.info("LEDs: settings changed on the LEDs tab, using them now")
+
     def packet(self, now):
+        self.reload_settings(now)
         values = self.values() if connstatus.input_live() else None
         return self.look.packet(values, self.current_athlete(now), workout.current.state, now)
 

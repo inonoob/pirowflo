@@ -181,3 +181,20 @@ def test_add_on_off_starts_nothing():
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+def test_leds_tab_changes_apply_without_a_restart(tmp_path, monkeypatch):
+    from adapters import addons, workout
+    from adapters.leds import controller, protocol
+    path = str(tmp_path / "addons.json")
+    monkeypatch.setattr(addons, "ADDONS_FILE", path)
+    addons.set_leds({"enabled": True, "waiting_colour": "#8c00ff"}, path=path)
+    out = controller.LedOutput([], "s4", addons.leds(path))
+    monkeypatch.setattr(out, "current_athlete", lambda now: None)
+    assert workout.current.state != workout.ACTIVE
+    assert out.packet(100)[2:5] == bytes([0x8c, 0, 0xff])
+    addons.set_leds({"waiting_colour": "#00c83c"}, path=path)
+    import os
+    os.utime(path, (1, 1))   # a new mtime, also on file systems with coarse timestamps
+    assert out.packet(102)[2:5] == bytes([0, 0xc8, 0x3c])
+    assert protocol.BREATH == out.packet(104)[1]
