@@ -8,11 +8,13 @@ from adapters import workout
 
 
 def fe_state(state=None):
-    """ANT+ FE state for the workout state: FINISHED once the workout ended (adapters/workout.py),
-    IN_USE otherwise. Before the first stroke it stays IN_USE, as PiRowFlo always sent: watches
-    know that, and READY could change when they start recording."""
+    """ANT+ FE state for the workout state (adapters/workout.py), as the FE profile (Rev 5.0,
+    6.1 and 6.3) describes it: READY until the first stroke, IN_USE while rowing, FINISHED once
+    the session was saved. A display "should" start its timer on IN_USE and stop it on FINISHED;
+    it can only see those changes if the rower starts in READY (PiRowFlo used to send IN_USE
+    from the start)."""
     state = workout.current.state if state is None else state
-    return 4 if state == workout.ENDED else 3
+    return {workout.IDLE: 2, workout.ACTIVE: 3, workout.ENDED: 4}.get(state, 3)
 
 
 class antFE(object):

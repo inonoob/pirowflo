@@ -185,8 +185,20 @@ The page has five tabs (Maintenance only when turned on):
     the next one: the FIT file is saved right away, Bluetooth apps get the FTMS "stopped by the user" and
     "post-workout" status, and the ANT+ rower switches to "finished". **Stop connection** (or **KEY2** on the
     screen) does the same before PiRowFlo shuts down. Your next stroke starts a new session.
-    - It does not stop your watch: Garmin watches ignore the ANT+ "finished" state (tested December 2026), so
-      pause and save the activity on the watch yourself. How apps react to the FTMS status depends on the app.
+    - ANT+ follows the FE state machine of the ANT+ Fitness Equipment profile (Rev 5.0, section 6.1). The
+      state is sent in every General FE Data and Rower Data page:
+
+      | FE state | When PiRowFlo sends it |
+      |---|---|
+      | READY (2) | PiRowFlo runs, no stroke yet |
+      | IN_USE (3) | from the first stroke; again on the next stroke after a saved session |
+      | FINISHED (4) | after Save session, 5 min without rowing, a monitor reset, or Stop connection (2 s before the signal goes) |
+
+      The profile (section 6.3) says a watch *should* start its timer on IN_USE and stop it on FINISHED. It
+      is a recommendation, and nothing in it saves an activity.
+    - Tested December 2026 with a Garmin Forerunner 970 (Row Indoor activity): the watch ignores these FE
+      states. It neither starts nor pauses its timer; start, stop and save the activity on the watch
+      yourself. How apps react to the FTMS status depends on the app.
     - For your own button (GPIO, Bluetooth remote): `supervisorctl signal USR1 <program>` on the Pi, or a
       POST with a JSON body to `/api/end-workout` on the web page, saves the session the same way
       (see `src/adapters/workout.py`).
