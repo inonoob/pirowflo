@@ -90,36 +90,49 @@ def release_rowers(bus=None):
 
 
 def scan_bluetooth(seconds=SCAN_S, adapter=None, kinds=("sr", "ftms")):
+    """adapter: one adapter name or a list of them, scanned at the same time."""
     import dbus
     from adapters import btadapters
-    adapter = adapter or btadapters.ftms_adapter()
+    adapters = [adapter] if isinstance(adapter, str) else list(adapter or [btadapters.ftms_adapter()])
     bus = dbus.SystemBus()
     if release_rowers(bus):
         time.sleep(1)  # give the pulley a moment to advertise again
-    path = "/org/bluez/" + adapter
-    ad = dbus.Interface(bus.get_object("org.bluez", path), "org.bluez.Adapter1")
     manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
     local = {str(p["org.bluez.Adapter1"]["Address"]).upper()
              for p in manager.GetManagedObjects().values() if "org.bluez.Adapter1" in p}
-    btadapters.power_on(adapter)
-    try:
-        ad.SetDiscoveryFilter({"Transport": "le", "DuplicateData": dbus.Boolean(False)})
-    except dbus.exceptions.DBusException as e:
-        logger.info("Scan: no discovery filter: %s", e)
-    logger.info("Scan: Bluetooth on %s for %d s", adapter, seconds)
-    ad.StartDiscovery()
+    started = []
+    for name in adapters:
+        try:
+            ad = dbus.Interface(bus.get_object("org.bluez", "/org/bluez/" + name), "org.bluez.Adapter1")
+            btadapters.power_on(name)
+            try:
+                ad.SetDiscoveryFilter({"Transport": "le", "DuplicateData": dbus.Boolean(False)})
+            except dbus.exceptions.DBusException as e:
+                logger.info("Scan: no discovery filter on %s: %s", name, e)
+            ad.StartDiscovery()
+            started.append((name, ad))
+        except (dbus.exceptions.DBusException, btadapters.AdapterError) as e:
+            if len(adapters) == 1:
+                raise
+            logger.warning("Scan: %s not used: %s", name, e)
+    if not started:
+        raise RuntimeError("no Bluetooth adapter could scan")
+    logger.info("Scan: Bluetooth on %s for %d s", " + ".join(n for n, _ in started), seconds)
     try:
         time.sleep(seconds)
         objects = manager.GetManagedObjects()
     finally:
-        try:
-            ad.StopDiscovery()
-        except dbus.exceptions.DBusException:
-            pass
+        for _name, ad in started:
+            try:
+                ad.StopDiscovery()
+            except dbus.exceptions.DBusException:
+                pass
+    paths = {"/org/bluez/" + n + "/": n for n, _ in started}
     found, heard, cached = [], 0, 0
     for obj_path, interfaces in objects.items():
         dev = interfaces.get("org.bluez.Device1")
-        if not dev or not str(obj_path).startswith(path + "/"):
+        radio = next((n for prefix, n in paths.items() if str(obj_path).startswith(prefix)), None)
+        if not dev or not radio:
             continue
         address = str(dev.get("Address", "")).upper()
         name = str(dev.get("Name") or dev.get("Alias") or address)
@@ -135,24 +148,40 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None, kinds=("sr", "ftms")):
                             "not connected to an app?", kind, name, address)
             continue
         heard += 1
-        logger.info("Scan: heard %s [%s] %s dBm%s%s", name, address, int(dev["RSSI"]),
+        logger.info("Scan: %sheard %s [%s] %s dBm%s%s", radio + " " if len(started) > 1 else "",
+                    name, address, int(dev["RSSI"]),
                     " services " + ",".join(u[4:8] for u in uuids) if uuids else "",
                     " -> " + kind if kind else "")
         if kind in kinds and address not in local:
             address_type = str(dev.get("AddressType", "")) or None
             found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"]),
+                          "radio": radio,
                           "changing": devices.changing_address(address, address_type)
                           and name != address})
-    found = one_per_name(found)
+    found = one_per_name(merge_radios(found))
     logger.info("Scan: %d devices heard (%d more known but silent), %d %s", heard, cached, len(found),
                 "LED controllers" if kinds == ("led",) else "rowers")
     return found  # (a released rower is heard again by now)
 
 
+def merge_radios(found):
+    """One entry per device when several radios heard it: the strongest signal, and in
+    "radios" the signal each radio got, e.g. {"hci0": -82, "hci2": -61}."""
+    out = {}
+    for d in sorted(found, key=lambda d: -d["rssi"]):
+        key = (d["kind"], d["address"])
+        if key in out:
+            out[key]["radios"][d["radio"]] = d["rssi"]
+        else:
+            out[key] = dict(d, radios={d["radio"]: d["rssi"]})
+    return list(out.values())
+
+
 def scan_leds(seconds=LED_SCAN_S):
-    """LED controllers (LED add-on) nearby, on the radio the add-on uses."""
+    """LED controllers (LED add-on) nearby, on every radio at once: shows which radio hears the
+    controller best (the web page doesn't see the rower program's PIROWFLO_LED_ADAPTER)."""
     from adapters import btadapters
-    return scan_bluetooth(seconds, btadapters.leds_adapter(), kinds=("led",))
+    return scan_bluetooth(seconds, btadapters._adapters() or ["hci0"], kinds=("led",))
 
 
 def one_per_name(found):

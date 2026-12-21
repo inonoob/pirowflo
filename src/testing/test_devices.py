@@ -291,6 +291,17 @@ def test_scan_lists_a_tablet_once():
 
 # --- scans ---------------------------------------------------------------------------------
 
+def test_scan_merges_what_several_radios_heard():
+    from adapters import scan
+    found = [{"kind": "led", "address": A, "rssi": -82, "radio": "hci0"},
+             {"kind": "led", "address": A, "rssi": -61, "radio": "hci2"},
+             {"kind": "led", "address": B, "rssi": -70, "radio": "hci0"}]
+    out = scan.merge_radios(found)
+    assert len(out) == 2
+    a = next(d for d in out if d["address"] == A)
+    assert a["rssi"] == -61 and a["radio"] == "hci2" and a["radios"] == {"hci2": -61, "hci0": -82}
+
+
 def test_parse_ant_scan_message():
     from adapters import scan
     # channel 0, HR page 2 (manufacturer 123 = Polar), 70 bpm, flag channel id + rssi,

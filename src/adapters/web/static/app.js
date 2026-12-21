@@ -404,7 +404,9 @@
       var saved = savedRower(store, "led", d.address, null);
       return devRow({
         name: saved ? saved.nick : d.name, hi: inuse, tag: inuse ? "inuse" : (saved ? "saved" : "new"),
-        detail: "LED controller · " + (saved && saved.nick !== d.name ? d.name + " · " : "") + d.address,
+        detail: "LED controller · " + (saved && saved.nick !== d.name ? d.name + " · " : "") + d.address +
+          (d.radios ? " · " + Object.keys(d.radios).sort(function (x, y) { return d.radios[y] - d.radios[x]; })
+            .map(function (r) { return r + " " + d.radios[r] + " dBm"; }).join(", ") : ""),
         rssi: d.rssi, dbm: d.rssi != null ? d.rssi + " dBm" : undefined,
         button: saved ? "" : saveButton("led", { address: d.address, name: d.name, changing: "false" })
       });
