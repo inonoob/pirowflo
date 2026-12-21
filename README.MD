@@ -42,6 +42,8 @@
 > - 📈 **Trainings**: every session saved as a **FIT file** on the Pi, ready for Garmin Connect or Strava, with
 >   a history, week/month filter and a rowing odometer on the web page. **Save session** ends one and starts
 >   the next without stopping PiRowFlo
+> - 👥 **Athletes** (optional): a profile per person with heart rate and power zones, so the FIT file gets time
+>   in zones, normalized power and TSS
 > - 🔧 **Maintenance** (optional): reminders for bolts, rollers, strap and chlorine, a water log and a
 >   lifetime km counter per rower
 > - 🖥️ a redesigned **OLED screen** with live workout data and connection status
@@ -60,6 +62,7 @@
 - 🖥️ **Control:** a web page for PC, tablet and phone, or the optional OLED screen with buttons
 - ⌚ **Record natively** on your watch while using your favourite rowing app
 - 📈 **Trainings:** every session saved as a FIT file (indoor rowing with strokes, 500 m laps), with history and totals on the web page
+- 👥 **Athletes (optional):** several rowers on one machine, each with own heart rate and power zones in the FIT file
 - 🔧 **Maintenance (optional):** rower care reminders by km or months, water log, lifetime km per rower
 
 Read the [LICENSE](LICENSE) first. By using this software you agree to it.
@@ -176,7 +179,7 @@ The page has five tabs (Maintenance only when turned on):
 
 - **Session**, for rowing:
   - **Start a session:** pick the rower (S4 Monitor, SmartRow or FTMS rower) and the outputs (Bluetooth,
-    ANT+), then press **Start rowing**. While it runs, the button turns into **Stop connection**: it saves the
+    ANT+) and, if you set up athletes, who rows, then press **Start rowing**. While it runs, the button turns into **Stop connection**: it saves the
     session and stops PiRowFlo (rower, Bluetooth and ANT+). Stop first to change the rower or outputs.
   - **Connections:** which rower is connected, which app or device is connected over Bluetooth, whether
     ANT+ is broadcasting (and a watch was heard) and the heart rate.
@@ -211,13 +214,17 @@ The page has five tabs (Maintenance only when turned on):
     so every browser sees the same list; changes apply at the next start.
 - **Trainings:** every session is saved on the Pi as a FIT file (an indoor rowing activity with 1 s
   records and a lap every 500 m: time, distance, pace, stroke rate, power, heart rate, strokes, calories).
+  The file names the rower's maker when PiRowFlo knows it (WaterRower, Concept2), otherwise "Development".
   - A session is saved when you press **Save session**, stop PiRowFlo, reset the monitor, or rest for
     5 minutes. Sessions under 100 m are skipped. They are kept in `trainings/`, up to 100 MB (a FIT file
     takes about 80 KB per hour, so over 1 000 hours of rowing); the oldest are deleted automatically.
   - On top: distance, sessions and time of the last 7 days, the last 30 days and in total.
   - Filter the list by **Week** or **Month** (arrows step back in time) or show **All**; the line under the
     filter sums up the period shown.
-  - Click a session to see its totals and 500 m splits, **FIT** downloads it, **Delete** removes it.
+  - Sort the list by newest, longest distance, fastest pace or highest TSS (the drop-down, or click the
+    column title).
+  - Click a session to see its totals and 500 m splits (fastest in green, slowest in red), and with an
+    athlete profile the time in each heart rate and power zone. **FIT** downloads it, **Delete** removes it.
   - **Athletes** (optional, for a shared rower): add a profile per person with their max heart rate
     (and own zone limits if you like), FTP and heart rate strap. Pick who rows on the Session tab, or link
     a saved ANT+ strap so its owner is picked by itself. The FIT file then also gets time in heart rate and
@@ -244,10 +251,11 @@ The page has five tabs (Maintenance only when turned on):
   - **Water:** last water change, days in the tank, chlorine tablets since the change, and "water dyed blue"
     (then the page warns not to add chlorine). The advice links to WaterRower's own FAQ.
   - **Lifetime:** km, hours and strokes of every session PiRowFlo saved with this rower (also for a SmartRow),
-    plus a starting value for what was rowed before.
+    plus a starting value for what was rowed before. **Reset lifetime** sets it back to zero (the checks
+    keep their distance since last done).
   - When something is due, a short note on the Session page says what. Nothing shows while it is off.
-- **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
-  stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
+- **System:** the Pi's address, board, OS and kernel, Wi-Fi signal, CPU temperature and uptime, the
+  Bluetooth radios and ANT+ USB stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
   and the **Log** of the current run, useful when something does not connect.
   - **Add-ons** (off by default): **LEDs** for an addressable LED strip with a small Bluetooth LED
     controller. Turning it on adds the **LEDs** tab. While you row, the light takes the colour of your heart
