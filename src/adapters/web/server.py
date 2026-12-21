@@ -522,7 +522,7 @@ def status():
         },
         "devices": devices.load(),
         "athletes": athletes.load(),
-        "addons": addons.load(),
+        "addons": addons.for_page(addons.load()),
         "scan": scan_status(),
         "choice": read_choice(),
         "maintenance": maintenance_summary(),
@@ -853,7 +853,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except OSError as e:
                     self.send_json({"error": "could not save the add-ons: %s" % e}, 500)
                     return
-                self.send_json({"ok": True, "addons": data})
+                self.send_json({"ok": True, "addons": addons.for_page(data)})
             elif self.path.startswith("/api/athletes/"):
                 action = self.path[len("/api/athletes/"):]
                 if action not in ATHLETE_ACTIONS:

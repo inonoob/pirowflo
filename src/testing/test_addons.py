@@ -58,3 +58,29 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_effects_that_drive_the_same_part_clash(tmp_path, monkeypatch):
+    from adapters import addons
+    path = str(tmp_path / "addons.json")
+    beat = {"id": "beat", "label": "Beat", "help": "", "uses": ("flash",)}
+    monkeypatch.setattr(addons, "EFFECTS", addons.EFFECTS + [beat])
+    monkeypatch.setattr(addons, "BOOLS", addons.BOOLS + ("beat",))
+    addons.set_leds({"pulse": True}, path=path)
+    info = {e["id"]: e for e in addons.effects_info(addons.leds(path))}
+    assert info["beat"]["blocked_by"] == ["Pulse on every stroke"] and info["pulse"]["on"]
+    try:
+        addons.set_leds({"beat": True}, path=path)
+    except ValueError as e:
+        assert "Pulse on every stroke" in str(e)
+    else:
+        raise AssertionError("clash not refused")
+    addons.set_leds({"pulse": False}, path=path)
+    assert addons.set_leds({"beat": True}, path=path)["leds"]["beat"] is True
+
+
+def test_page_gets_the_effects(tmp_path):
+    from adapters import addons
+    page = addons.for_page(addons.load(str(tmp_path / "none.json")))
+    assert [e["id"] for e in page["led_effects"]] == ["pulse"]
+    assert page["led_effects"][0]["on"] is True and page["led_effects"][0]["blocked_by"] == []

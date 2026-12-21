@@ -1268,12 +1268,20 @@
     if (document.activeElement !== $("l-own")) $("l-own").value = leds.own_colour || "#0078ff";
     if (document.activeElement !== $("l-wait")) $("l-wait").value = leds.waiting_colour || "#8c00ff";
     if (typeof markPresets === "function") markPresets();
-    $("l-pulse").setAttribute("aria-checked", String(leds.pulse !== false));
+    var effects = (st.addons && st.addons.led_effects) || [];
+    setHtml("l-effects", effects.map(function (e) {
+      var blocked = !e.on && e.blocked_by.length;
+      var note = blocked ? "Can't be on with " + e.blocked_by.join(" and ") + "." : e.help;
+      return '<div class="setting' + (blocked ? " blocked" : "") + '"><div><p class="small">' + esc(e.label) + "</p>" +
+        '<p class="muted small">' + esc(note) + "</p></div>" +
+        '<button type="button" class="switch" role="switch" data-effect="' + esc(e.id) + '" aria-checked="' + e.on + '"' +
+        (blocked ? ' data-blocked="1"' : "") + ' aria-label="' + esc(e.label) + '"><i></i></button></div>';
+    }).join(""));
     setSeg("l-bright", leds.brightness || "medium");
     setSeg("l-waiting", leds.waiting || "breath");
     $("l-wait-row").hidden = leds.waiting === "off";
     $("l-end").setAttribute("aria-checked", String(leds.session_end !== false));
-    document.querySelectorAll("#view-leds button, #view-leds input").forEach(function (el) { el.disabled = !on; });
+    document.querySelectorAll("#view-leds button, #view-leds input").forEach(function (el) { el.disabled = !on || !!el.dataset.blocked; });
   }
 
   function ledsSave(body) {
@@ -1281,7 +1289,7 @@
       if (last) last.addons = data.addons;
       $("addons-error").hidden = true; $("l-error").hidden = true;
       render();
-      if (last && ACTIVE.indexOf(last.program.state) >= 0) toast("Saved. Applies at the next start.");
+      if (last && ACTIVE.indexOf(last.program.state) >= 0) toast("enabled" in body ? "Saved. Applies at the next start." : "Saved. The LEDs use it now.");
     }).catch(function (e) {
       ["addons-error", "l-error"].forEach(function (id) { var el = $(id); el.textContent = "Could not save: " + e.message; el.hidden = false; });
     });
@@ -1297,7 +1305,11 @@
     });
   }
   ledSwitch("sw-leds", "enabled");
-  ledSwitch("l-pulse", "pulse");
+  $("l-effects").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-effect]");
+    if (!b || b.disabled) return;
+    var body = {}; body[b.dataset.effect] = b.getAttribute("aria-checked") !== "true"; ledsSave(body);
+  });
   ledSwitch("l-end", "session_end");
   ledSeg("l-colour", "colour");
   ledSeg("l-bright", "brightness");

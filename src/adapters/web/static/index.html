@@ -348,8 +348,8 @@
     <div class="card a-lrow">
       <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg> While rowing</h2>
       <div class="setting">
-        <p class="muted small">Colour</p>
-        <div class="seg" role="group" aria-label="Colour while rowing" id="l-colour">
+        <p class="muted small">Base colour (pick one)</p>
+        <div class="seg" role="group" aria-label="Base colour while rowing" id="l-colour">
           <button type="button" data-v="hr">HR zone</button><button type="button" data-v="power">Power zone</button><button type="button" data-v="own">One colour</button>
         </div>
       </div>
@@ -359,10 +359,9 @@
         <p class="muted small" id="l-own-label">Own colour</p>
         <span class="lpick"><span class="lpresets" data-for="l-own"></span><input type="color" class="lcolour" id="l-own" value="#0078ff" aria-label="Own colour"></span>
       </div>
-      <div class="setting">
-        <p class="muted small">Pulse on every stroke</p>
-        <button type="button" class="switch" role="switch" aria-checked="true" id="l-pulse" aria-label="Pulse on every stroke"><i></i></button>
-      </div>
+      <h3 class="lhead">Effects on top</h3>
+      <p class="muted small" style="margin-top:4px">Effects that drive the same part of the light can't be on together: switch one off to use the other.</p>
+      <div id="l-effects"></div>
       <div class="setting">
         <p class="muted small">Brightness</p>
         <div class="seg" role="group" aria-label="LED brightness" id="l-bright">
