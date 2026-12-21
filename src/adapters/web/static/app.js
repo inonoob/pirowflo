@@ -1215,8 +1215,8 @@
   });
   // --- Add-ons (System tab) and the LEDs tab ---
   // LED colours as the rower program sends them (adapters/leds/effects.py)
-  var LED_HR = ["#969696", "#0078ff", "#00c83c", "#ff8c00", "#ff0000"];
-  var LED_POWER = ["#969696", "#0078ff", "#00c83c", "#ffdc00", "#ff8c00", "#ff0000", "#aa00ff"];
+  var LED_HR = ["#969696", "#0078ff", "#00ff00", "#ff8c00", "#ff0000"];
+  var LED_POWER = ["#969696", "#0078ff", "#00ff00", "#ffdc00", "#ff8c00", "#ff0000", "#aa00ff"];
   var LED_STATE = { searching: ["warn", "Searching…"], connecting: ["warn", "Connecting…"], lost: ["bad", "Lost, reconnecting…"] };
 
   function ledStatus(st, running) {  // [class, text]
@@ -1267,6 +1267,7 @@
     setText("l-own-label", mode === "own" ? "Colour" : "Own colour (without zones)");
     if (document.activeElement !== $("l-own")) $("l-own").value = leds.own_colour || "#0078ff";
     if (document.activeElement !== $("l-wait")) $("l-wait").value = leds.waiting_colour || "#8c00ff";
+    if (typeof markPresets === "function") markPresets();
     $("l-pulse").setAttribute("aria-checked", String(leds.pulse !== false));
     setSeg("l-bright", leds.brightness || "medium");
     setSeg("l-waiting", leds.waiting || "breath");
@@ -1301,6 +1302,29 @@
   ledSeg("l-colour", "colour");
   ledSeg("l-bright", "brightness");
   ledSeg("l-waiting", "waiting");
+  // pure colours one tap away: the browser's colour picker often offers only mixed shades
+  var LED_PRESETS = [["Red", "#ff0000"], ["Orange", "#ff8000"], ["Yellow", "#ffff00"], ["Green", "#00ff00"],
+                     ["Cyan", "#00ffff"], ["Blue", "#0000ff"], ["Purple", "#8c00ff"], ["White", "#ffffff"]];
+  var LED_PRESET_KEY = { "l-own": "own_colour", "l-wait": "waiting_colour" };
+  document.querySelectorAll(".lpresets").forEach(function (box) {
+    var input = box.dataset.for;
+    box.innerHTML = LED_PRESETS.map(function (p) {
+      return '<button type="button" style="--sw:' + p[1] + '" data-c="' + p[1] + '" title="' + p[0] + '" aria-label="' + p[0] + '"></button>';
+    }).join("");
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("button");
+      if (!b) return;
+      $(input).value = b.dataset.c;
+      var body = {}; body[LED_PRESET_KEY[input]] = b.dataset.c;
+      ledsSave(body);
+    });
+  });
+  function markPresets() {
+    document.querySelectorAll(".lpresets").forEach(function (box) {
+      var v = $(box.dataset.for).value.toLowerCase();
+      box.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.c === v)); });
+    });
+  }
   $("l-own").addEventListener("change", function () { ledsSave({ own_colour: this.value }); });
   $("l-wait").addEventListener("change", function () { ledsSave({ waiting_colour: this.value }); });
 

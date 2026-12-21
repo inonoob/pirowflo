@@ -470,6 +470,10 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .leds .a-loff, .leds .a-lconn, .leds .lerr { grid-column: 1 / -1; }
 @media (max-width: 960px) { .leds { grid-template-columns: minmax(0, 1fr); } }
 .lcolour { width: 56px; height: 38px; padding: 2px; border: 1px solid var(--line2); border-radius: 10px; background: transparent; cursor: pointer; }
+.lpick { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.lpresets { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.lpresets button { width: 26px; height: 26px; padding: 0; border-radius: 8px; border: 1px solid var(--line2); background: var(--sw); box-shadow: 0 0 8px var(--sw); cursor: pointer; }
+.lpresets button[aria-pressed="true"] { outline: 2px solid var(--text, #fff); outline-offset: 2px; }
 .lswatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .lswatches span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--soft); }
 .lswatches i { width: 22px; height: 22px; border-radius: 6px; box-shadow: 0 0 10px var(--sw); background: var(--sw); }
