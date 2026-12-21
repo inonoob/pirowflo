@@ -131,6 +131,53 @@ def test_hard_block_is_reported(tmp_path):
         raise AssertionError("no AdapterError")
 
 
+def fake_radios(tmp_path, radios):
+    """radios: {"hci0": "serial0", "hci1": "usb1/1-1.4", ...} -> /sys/class/bluetooth links."""
+    sysfs = tmp_path / "class"
+    sysfs.mkdir()
+    for name, where in radios.items():
+        device = tmp_path / "devices" / where / "bluetooth" / name
+        device.mkdir(parents=True)
+        (sysfs / name).symlink_to(device)
+    btadapters.SYSFS_BLUETOOTH = str(sysfs)
+    for variable in ("PIROWFLO_BLE_ADAPTER", "PIROWFLO_FTMS_ADAPTER", "PIROWFLO_SMARTROW_ADAPTER"):
+        os.environ.pop(variable, None)
+
+
+def jobs():
+    return btadapters.server_adapter(), btadapters.ftms_adapter(), btadapters.smartrow_adapter()
+
+
+def test_one_radio_does_everything(tmp_path):
+    fake_radios(tmp_path, {"hci0": "serial0"})
+    assert jobs() == ("hci0", "hci0", "hci0")
+
+
+def test_built_in_serves_and_one_dongle_rows(tmp_path):
+    fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4"})
+    assert jobs() == ("hci0", "hci1", "hci1")
+
+
+def test_two_dongles_do_the_rowing_and_leave_the_built_in_free(tmp_path):
+    fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4", "hci2": "usb1/1-1.1"})
+    # ordered by USB port, not by hci number: port 1.1 serves, port 1.4 rows
+    assert jobs() == ("hci2", "hci1", "hci1")
+
+
+def test_two_dongles_without_built_in(tmp_path):
+    fake_radios(tmp_path, {"hci0": "usb1/1-1.2", "hci1": "usb1/1-1.3"})
+    assert jobs() == ("hci0", "hci1", "hci1")
+
+
+def test_environment_still_wins(tmp_path):
+    fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4", "hci2": "usb1/1-1.1"})
+    os.environ["PIROWFLO_BLE_ADAPTER"] = "hci0"
+    try:
+        assert jobs() == ("hci0", "hci2", "hci2")
+    finally:
+        del os.environ["PIROWFLO_BLE_ADAPTER"]
+
+
 def test_search_keeps_the_result_or_the_error():
     found = {}
     btadapters.search(found, lambda name: "AA:BB:CC:DD:EE:01", "hci1")

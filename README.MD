@@ -396,7 +396,7 @@ Every working setup you report will be added to the tables above. Thank you! ðŸ™
 | Raspberry Pi (Zero W, 3 or 4) | always | Pi 1 and 2 work too, but have no built-in Bluetooth |
 | Micro SD card + 5 V / 2 A power supply | always | |
 | USB cable S4 to Pi | S4 input | the Zero W needs a micro USB adapter |
-| USB Bluetooth dongle (not 5.0, e.g. LogiLink BT0015) | SmartRow or FTMS input | the built-in radio serves the apps, the dongle talks to the rower. A Pi without built-in Bluetooth needs two dongles of **different** brands |
+| USB Bluetooth dongle (not 5.0, e.g. LogiLink BT0015) | SmartRow or FTMS input | the built-in radio serves the apps, the dongle talks to the rower. With a second dongle, the two dongles do both jobs. A Pi without built-in Bluetooth needs two dongles of **different** brands |
 | ANT+ USB stick (avoid CYCPLUS) | ANT+ output | |
 | USB hub | Zero W with more than one USB device | a USB hub HAT keeps it compact |
 | OLED screen HAT (SH1106, 3 keys and a joystick) | optional | see [docs/Hardware](docs/Hardware) |
@@ -453,9 +453,9 @@ again from `services/supervisord.conf.orig`, so add your settings again after an
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PIROWFLO_BLE_ADAPTER` | built-in radio | Bluetooth adapter for the BLE output (`bluetoothctl list` shows the adapters) |
-| `PIROWFLO_SMARTROW_ADAPTER` | USB dongle | adapter for the SmartRow connection |
-| `PIROWFLO_FTMS_ADAPTER` | USB dongle | adapter for the FTMS connection |
+| `PIROWFLO_BLE_ADAPTER` | built-in radio (first USB dongle if there are two) | Bluetooth adapter for the BLE output (`bluetoothctl list` shows the adapters) |
+| `PIROWFLO_SMARTROW_ADAPTER` | USB dongle (the second one if there are two) | adapter for the SmartRow connection |
+| `PIROWFLO_FTMS_ADAPTER` | USB dongle (the second one if there are two) | adapter for the FTMS connection |
 | `PIROWFLO_FTMS_DEVICE` | first FTMS rower found | MAC address or name of the FTMS rower to use |
 | `PIROWFLO_FTMS_SERVICE` | the one that sends data | which FTMS service to use if the device has several |
 | `PIROWFLO_SMARTROW_REST_S` | `600` | seconds without rowing before PiRowFlo lets go of the SmartRow so it can switch off; `0` keeps it connected |
@@ -463,6 +463,9 @@ again from `services/supervisord.conf.orig`, so add your settings again after an
 | `PIROWFLO_ANT_HRM_DEVICE` | `0` (first strap found) | device number of the ANT+ heart rate strap to use |
 
 Without a USB dongle, the built-in radio does both the BLE output and the rower connection.
+With two USB dongles, they do the BLE output and the rower connection and the built-in radio is left free
+(it shares its antenna with the Wi-Fi). "First" and "second" go by USB port, so they stay the same when the
+hci numbers change after a reboot.
 
 Other settings:
 
