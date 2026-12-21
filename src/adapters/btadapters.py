@@ -7,10 +7,12 @@ Giving each job its own radio is what the README asks for on a Pi with
 built-in Bluetooth plus a USB dongle.
 
 Defaults:
-- BLE server: the first adapter that is not on USB (the Pi's built-in
-  radio); without one, the first adapter.
-- SmartRow or FTMS rower client: the first USB adapter that is not the BLE server; then
-  any other adapter; with only one radio, that radio (the old behaviour).
+- Two or more USB dongles: the first dongle hosts the BLE server, the second one
+  connects to the rower. The built-in radio is left free (shared with Wi-Fi, and only
+  Bluetooth 4.2 on a Pi Zero 2 W). "First" is by USB port, so it does not change
+  when the hci numbers swap after a reboot or a replug.
+- Otherwise the BLE server is on the built-in radio (without one, the first adapter),
+  and the rower connection on the USB dongle; with only one radio, that radio does both.
 
 Override with environment variables, e.g. in supervisord.conf:
     PIROWFLO_BLE_ADAPTER=hci0
@@ -42,13 +44,28 @@ def _is_usb(name):
     return "/usb" in os.path.realpath(os.path.join(SYSFS_BLUETOOTH, name))
 
 
+def _usb_adapters(names):
+    """The USB adapters among names, in the order of their USB ports (stable across reboots)."""
+    usb = [n for n in names if _is_usb(n)]
+    return sorted(usb, key=lambda n: os.path.realpath(os.path.join(SYSFS_BLUETOOTH, n)))
+
+
+def _default_server(names):
+    usb = _usb_adapters(names)
+    if len(usb) >= 2:
+        return usb[0]
+    built_in = [n for n in names if not _is_usb(n)]
+    return (built_in or names or ["hci0"])[0]
+
+
+def _default_client(names, server):
+    others = [n for n in names if n != server]
+    return (_usb_adapters(others) or others or [server])[0]
+
+
 def server_adapter():
     """Adapter name (e.g. 'hci0') for the BLE server."""
-    name = os.environ.get("PIROWFLO_BLE_ADAPTER")
-    if not name:
-        names = _adapters()
-        built_in = [n for n in names if not _is_usb(n)]
-        name = (built_in or names or ["hci0"])[0]
+    name = os.environ.get("PIROWFLO_BLE_ADAPTER") or _default_server(_adapters())
     logger.info("BLE server adapter: %s", name)
     return name
 
@@ -56,10 +73,7 @@ def server_adapter():
 def _client_adapter(variable, label):
     name = os.environ.get(variable)
     if not name:
-        server = server_adapter()
-        others = [n for n in _adapters() if n != server]
-        usb = [n for n in others if _is_usb(n)]
-        name = (usb or others or [server])[0]
+        name = _default_client(_adapters(), server_adapter())
     logger.info("%s client adapter: %s", label, name)
     return name
 
