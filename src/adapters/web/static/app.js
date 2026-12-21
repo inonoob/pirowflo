@@ -212,7 +212,11 @@
     var ant = { off: "Off", starting: "Starting…", error: "Error, see the log",
                 broadcasting: a.watch_heard ? "Broadcasting · watch heard" : "Broadcasting" }[a.enabled ? a.state : "off"];
     setText("c-antout", ant || dash);
-    if (!(live && live.heart_rate > 0)) setText("c-hr", a.enabled && a.hr_strap ? "Strap paired, no beat" : "No signal");
+    // where the heart rate comes from: the rower's own or the ANT+ strap (Devices tab choice)
+    var hr = c.hr || {}, srcName = { rower: "from the rower", ant: "ANT+ strap" }[hr.source];
+    if (live && live.heart_rate > 0) setText("c-hr", live.heart_rate + " bpm" + (srcName ? " · " + srcName : ""));
+    else if (hr.choice === "ant" && !a.enabled) setText("c-hr", "ANT+ strap chosen, but ANT+ is off");
+    else setText("c-hr", a.enabled && a.hr_strap ? "Strap paired, no beat" : "No signal");
   }
 
   // --- Devices view ---
@@ -356,12 +360,15 @@
       (scan.ant.found || []).forEach(function (d) { hrRows.push(hrRow(d.ant_number, d.maker, d.bpm, d.rssi, false)); });
       var hmsg = { idle: st.system && st.system.ant_dongle ? "Press Scan to list the heart rate straps in range. Wear the strap (or wet it) so it sends."
                          : "No ANT+ USB stick found.",
-                   running: "Listening for 10 s…",
+                   running: "Listening for 30 s…",
                    error: "Scan failed: " + esc(scan.ant.error),
                    done: "No strap heard. Put the strap on (wet the contacts) and scan again." }[scan.ant.state];
       if (!hrRows.length || scan.ant.state === "error") hrRows.unshift('<li class="empty">' + hmsg + "</li>");
     }
     setHtml("hr-list", hrRows.join(""));
+    document.querySelectorAll("#hr-source button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.v === (store.hr_source || "auto")));
+    });
 
     // saved devices
     var defaults = 0, saved = store.saved.map(function (d) {
@@ -515,6 +522,9 @@
     if (confirm("Shut down the Raspberry Pi? Wait for the green light to stop before unplugging it.")) {
       action("/api/shutdown", {});
     }
+  });
+  document.querySelectorAll("#hr-source button").forEach(function (b) {
+    b.addEventListener("click", function () { devAction("hr_source", { source: b.dataset.v }); });
   });
   document.querySelectorAll("[data-mode] button").forEach(function (b) {
     b.addEventListener("click", function () {

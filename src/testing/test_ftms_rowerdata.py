@@ -128,3 +128,20 @@ def test_averages_from_time_and_distance():
     values = {"elapsedtime": 10, "total_distance_m": 40, "pace_avg": 130, "watts_avg": 150}
     ble.update_averages(values)  # an input's own averages win
     assert values["avg_pace"] == 130 and values["avg_watts"] == 150
+
+
+def test_heart_rate_does_not_freeze():
+    import types
+    for name in ("gatt", "dbus"):  # only needed on the Pi, for the Bluetooth connection
+        sys.modules.setdefault(name, types.ModuleType(name))
+    sys.modules["gatt"].Device = sys.modules["gatt"].DeviceManager = object
+    from adapters.ftms import ftmstobleant
+    t = [100.0]
+    log = ftmstobleant.DataLogger(clock=lambda: t[0])
+    log.rower_hr, log.rower_hr_time = 139, 100.0        # one Rower Data message with 139 bpm
+    assert log.values()["heart_rate"] == 139
+    t[0] = 100 + ftmstobleant.ROWER_HR_TIMEOUT + 1              # no heart rate since: not frozen at 139
+    assert log.values()["heart_rate"] == 0
+    log.ble_hr, log.ble_hr_time = 151, t[0]                # the Heart Rate service comes first
+    log.rower_hr, log.rower_hr_time = 139, t[0]
+    assert log.values()["heart_rate"] == 151

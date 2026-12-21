@@ -9,12 +9,14 @@ import gatt
 
 from adapters import btadapters
 from adapters import connstatus
+from adapters import devices
 from . import ftmsreader
 from . import rowerdata
 
 logger = logging.getLogger(__name__)
 
 EXT_HR_TIMEOUT = 30    # s without a heart rate message before that heart rate counts as stale
+ROWER_HR_TIMEOUT = 5   # s without a heart rate in Rower Data before that one counts as stale
 STANDSTILL_S = 10      # s without a new stroke before the rower counts as standing still (as for the S4)
 CONNECT_TIMEOUT_S = 30
 RETRY_DELAY_S = 5
@@ -42,6 +44,10 @@ class DataLogger():
         self.ext_hr_time = None
         self.ble_hr = 0           # heart rate from the rower's Heart Rate service (0x2A37)
         self.ble_hr_time = None
+        self.rower_hr = 0         # heart rate field of Rower Data
+        self.rower_hr_time = None
+        self.hr_source = None     # which heart rate is used, logged when it changes
+        self.hr_choice = devices.hr_source()   # Devices tab: auto, rower or ant
         self.start_time = None    # own timer, for rowers that do not send the elapsed time
         self.elapsed = None       # last elapsed time handed out, corrected at a minute rollover
         self.last_stroke_count = None
@@ -69,7 +75,11 @@ class DataLogger():
             if not self._plausible(values):
                 self._bad("Implausible Rower Data skipped (%s)" % values, data)
                 return
-            self.fields.update(values)
+            # The heart rate is kept apart: a rower that stops sending it (the SmartRow app's
+            # rebroadcast sent one value and then none) must not leave it frozen.
+            if "heart_rate" in values:
+                self.rower_hr, self.rower_hr_time = values["heart_rate"], now
+            self.fields.update({k: v for k, v in values.items() if k != "heart_rate"})
             count = self.fields.get("stroke_count", 0)
             if count != self.last_stroke_count:
                 self.last_stroke_count = count
@@ -143,6 +153,20 @@ class DataLogger():
             f = dict(self.fields)
             ext_hr = self.ext_hr if self.ext_hr_time and now - self.ext_hr_time < EXT_HR_TIMEOUT else 0
             ble_hr = self.ble_hr if self.ble_hr_time and now - self.ble_hr_time < EXT_HR_TIMEOUT else 0
+            rower_hr = self.rower_hr if self.rower_hr_time and now - self.rower_hr_time < ROWER_HR_TIMEOUT else 0
+            # The Heart Rate service first (made for it, and live where Rower Data repeated an
+            # old value), then the heart rate in Rower Data, then an ANT+ strap.
+            candidates = [(ble_hr, "the rower's Heart Rate service"), (rower_hr, "Rower Data"), (ext_hr, "ANT+")]
+            if self.hr_choice == "rower":
+                candidates = candidates[:2]
+            elif self.hr_choice == "ant":
+                candidates = candidates[2:]
+            heart_rate, source = next(((v, s) for v, s in candidates if v), (0, None))
+            if source != self.hr_source:
+                self.hr_source = source
+                logger.info("Heart rate from %s", source or "nowhere (none received lately)")
+                connstatus.hr_source(None if not source else "ant" if source == "ANT+" else "rower",
+                                     self.hr_choice)
             start_time = self.start_time
             elapsed = self.elapsed
             # Standing still: no stroke yet, or no new stroke for STANDSTILL_S. The ComModule
@@ -165,9 +189,7 @@ class DataLogger():
             'total_kcal': f.get("total_energy", 0),
             'total_kcal_hour': f.get("energy_per_hour", 0),
             'total_kcal_min': f.get("energy_per_minute", 0),
-            # The rower's own heart rate (in Rower Data, else its Heart Rate service), else an
-            # ANT+ strap.
-            'heart_rate': f.get("heart_rate", 0) or ble_hr or ext_hr,
+            'heart_rate': heart_rate,
             'elapsedtime': elapsed,
             'work': 0,
             'stroke_length': 0,

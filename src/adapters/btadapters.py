@@ -123,13 +123,20 @@ def unblock(name):
     if not soft:
         return
     logger.warning("Bluetooth adapter %s is blocked by rfkill, unblocking it", name)
-    try:
-        rfkill = shutil.which("rfkill") or "/usr/sbin/rfkill"  # sbin is not in every PATH
-        subprocess.run([rfkill, "unblock", index], check=True, timeout=5,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    except (OSError, subprocess.SubprocessError) as e:
+    rfkill = shutil.which("rfkill") or "/usr/sbin/rfkill"  # sbin is not in every PATH
+    # As the user first (works where install.sh made /dev/rfkill writable for the bluetooth
+    # group), then with sudo without a password (the default user on Raspberry Pi OS).
+    error = None
+    for cmd in ([rfkill, "unblock", index], ["sudo", "-n", rfkill, "unblock", index]):
+        try:
+            subprocess.run(cmd, check=True, timeout=5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            break
+        except (OSError, subprocess.SubprocessError) as e:
+            error = error or e
+    else:
         raise AdapterError("Bluetooth adapter %s is blocked by rfkill and could not be "
-                           "unblocked (%s). Run 'sudo rfkill unblock bluetooth'" % (name, e))
+                           "unblocked (%s). Run 'sudo rfkill unblock bluetooth'" % (name, error))
     time.sleep(0.5)  # BlueZ sees the adapter again
 
 

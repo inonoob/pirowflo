@@ -140,6 +140,12 @@
         <div class="listhead row-between"><span id="hr-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-ant" data-scan="ant"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Scan</button></div>
         <ul class="devlist" id="hr-list"></ul>
       </div>
+      <div class="setting hrsrc">
+        <p class="muted small">Heart rate from, when the rower sends one too (S4, FTMS rower). Auto: the rower's, else the strap.</p>
+        <div class="seg" role="group" aria-label="Heart rate source" id="hr-source">
+          <button type="button" data-v="auto">Auto</button><button type="button" data-v="rower">Rower</button><button type="button" data-v="ant">ANT+ strap</button>
+        </div>
+      </div>
       <p class="muted small" id="hr-hint">Scan while PiRowFlo is stopped to see every strap in range. During a session the ANT+ stick listens to one strap, the one it paired with.</p>
     </div>
 
@@ -157,7 +163,7 @@
       <h2>How the modes work</h2>
       <dl class="help">
         <dt>Auto</dt><dd>Takes the first device it finds.</dd>
-        <dt>Favourites</dt><dd>Takes a saved device first (★ is the default strap). If none shows up, takes any rower after 10 s, or any strap after 20 s without a beat.</dd>
+        <dt>Favourites</dt><dd>Takes a saved device first (★ is the default strap). If none shows up, takes any rower after 30 s, or any strap after 30 s without a beat.</dd>
         <dt>Manual</dt><dd>Uses only the ★ default device and waits for it.</dd>
       </dl>
       <p class="muted small">Saved on the Pi in devices.json, so every browser sees the same list. The S4 Monitor uses USB and needs no choice. Phones and tablets (like the SmartRow app's rebroadcast) change their Bluetooth address every few minutes, so they are saved and found by their name.</p>

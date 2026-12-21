@@ -329,12 +329,14 @@ class Publisher():
             if parts and parts[0] == "hr":
                 self.data.WRValues.update({'heart_rate': int(parts[1])})
                 self.ext_hr_time = time.time()
+                connstatus.hr_source("ant")
             elif parts:
                 logger.info("Reset requested: %s", parts[0])
                 self.reset_requested = True
         if self.ext_hr_time is not None and time.time() - self.ext_hr_time > EXT_HR_TIMEOUT_S:
             self.data.WRValues.update({'heart_rate': 0})
             self.ext_hr_time = None
+            connstatus.hr_source(None)
         # Hand out copies: the BLE thread converts the values it gets in place (to int), which
         # changed this thread's own values while it was still updating them.
         self.ble_out_q.append(self.data.values())

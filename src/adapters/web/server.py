@@ -626,10 +626,12 @@ def devices_action(action, body):
         return devices.remove(body.get("id"))
     if action == "forget":
         return devices.forget_all()
+    if action == "hr_source":
+        return devices.set_hr_source(body.get("source"))
     raise ValueError("unknown action: %r" % (action,))
 
 
-DEVICE_ACTIONS = ("mode", "save", "rename", "default", "remove", "forget")
+DEVICE_ACTIONS = ("mode", "save", "rename", "default", "remove", "forget", "hr_source")
 
 
 def maintenance_action(action, body):
