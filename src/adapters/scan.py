@@ -172,41 +172,108 @@ def parse_scan_message(info):
     return number, dev_type & 0x7F, bytes(info[1:9]), rssi
 
 
+SCAN_MODE_TRY_S = 10   # no strap with a device id in this time: the stick may not do scan mode
+
+
+def _new_strap(straps, number):
+    return straps.setdefault(number, {"kind": "hr", "ant_number": number, "maker": None,
+                                      "rssi": None, "bpm": 0})
+
+
+def _scan_mode(dongle, seconds, straps):
+    """Continuous scan mode: every strap in range, with its signal strength.
+
+    Returns how many broadcasts came without a device id (clone sticks often ignore the
+    extended data setting, then nothing can be listed this way).
+    """
+    ch = 0
+    dongle.Write([
+        dongle.msg42_AssignChannel(ch, dongle.ChannelType_BidirectionalReceive, NetworkNumber=0x00),
+        dongle.msg51_ChannelID(ch, 0, 0, 0),   # any device, any type
+        dongle.msg45_ChannelRfFrequency(ch, dongle.RfFrequency_2457Mhz),
+        dongle.ComposeMessage(MSG_LIB_CONFIG, struct.pack("<BB", 0, EXT_CHANNEL_ID | EXT_RSSI)),
+        dongle.ComposeMessage(MSG_OPEN_RX_SCAN, struct.pack("<B", 0)),
+    ])
+    no_id = 0
+    end = time.time() + seconds
+    while time.time() < end:
+        for msg in dongle.Read(False):
+            _s, _l, msg_id, info, _c, _r, _ch, _page = dongle.DecomposeMessage(msg)
+            if msg_id != dongle.msgID_BroadcastData:
+                continue
+            parsed = parse_scan_message(info)
+            if not parsed:
+                no_id += 1
+                continue
+            if parsed[1] != HR_DEVICE_TYPE or not parsed[0]:
+                continue
+            number, _type, data, rssi = parsed
+            s = _new_strap(straps, number)
+            s["bpm"] = data[7]
+            if rssi is not None:
+                s["rssi"] = rssi
+            if data[0] & 0x7F == 2:
+                s["maker"] = HR_MAKERS.get(data[1], "maker %d" % data[1])
+        if not straps and time.time() > end - seconds + SCAN_MODE_TRY_S:
+            break   # nothing with a device id: let the normal channel try
+        time.sleep(0.05)
+    return no_id
+
+
+def _pair_mode(dongle, seconds, straps):
+    """A normal heart rate channel open for any strap (like a session does): finds the
+    strap the stick pairs with first, and asks the stick for its number."""
+    ch = dongle.channel_HRM_s
+    dongle.SlaveHRM_ChannelConfig(0)
+    number, asked = None, 0.0
+    bpm, maker = 0, None
+    heard = {}   # message id -> count, for the log: does the stick answer at all?
+    end = time.time() + seconds
+    while time.time() < end:
+        for msg in dongle.Read(False):
+            _s, _l, msg_id, info, _c, _r, channel, _page = dongle.DecomposeMessage(msg)
+            heard["0x%02X" % msg_id] = heard.get("0x%02X" % msg_id, 0) + 1
+            if channel != ch:
+                continue
+            if msg_id == dongle.msgID_ChannelID and len(info) >= 5:
+                n = struct.unpack("<H", bytes(info[1:3]))[0]
+                if n and number is None:
+                    number = n
+                    logger.info("Scan: ANT+ paired with heart rate strap #%d", n)
+            elif msg_id == dongle.msgID_BroadcastData and len(info) >= 9:
+                bpm = info[8]
+                if info[1] & 0x7F == 2:
+                    maker = HR_MAKERS.get(info[2], "maker %d" % info[2])
+                if number is None and time.time() - asked > 2:
+                    asked = time.time()
+                    dongle.Write([dongle.msg4D_RequestMessage(ch, dongle.msgID_ChannelID)], False, False)
+        if number:
+            s = _new_strap(straps, number)
+            s["bpm"], s["maker"] = bpm, maker or s["maker"]
+            if maker:
+                break   # number, beat and maker known: done
+        time.sleep(0.05)
+    logger.info("Scan: ANT+ stick messages on the heart rate channel: %s",
+                ", ".join("%s x%d" % kv for kv in sorted(heard.items())) or "none")
+
+
 def scan_ant(seconds=SCAN_S):
     from adapters.ant import antdongle as ant
     dongle = ant.clsAntDongle()
     if not dongle.OK:
         raise RuntimeError("ANT+ stick not ready: %s" % dongle.Message)
+    straps = {}
+    started = time.time()
     try:
         dongle.Calibrate()
-        ch = 0
-        dongle.Write([
-            dongle.msg42_AssignChannel(ch, dongle.ChannelType_BidirectionalReceive, NetworkNumber=0x00),
-            dongle.msg51_ChannelID(ch, 0, 0, 0),   # any device, any type
-            dongle.msg45_ChannelRfFrequency(ch, dongle.RfFrequency_2457Mhz),
-            dongle.ComposeMessage(MSG_LIB_CONFIG, struct.pack("<BB", 0, EXT_CHANNEL_ID | EXT_RSSI)),
-            dongle.ComposeMessage(MSG_OPEN_RX_SCAN, struct.pack("<B", 0)),
-        ])
         logger.info("Scan: ANT+ for %d s", seconds)
-        straps = {}
-        end = time.time() + seconds
-        while time.time() < end:
-            for msg in dongle.Read(False):
-                _s, _l, msg_id, info, _c, _r, _ch, _page = dongle.DecomposeMessage(msg)
-                if msg_id != dongle.msgID_BroadcastData:
-                    continue
-                parsed = parse_scan_message(info)
-                if not parsed or parsed[1] != HR_DEVICE_TYPE or not parsed[0]:
-                    continue
-                number, _type, data, rssi = parsed
-                s = straps.setdefault(number, {"kind": "hr", "ant_number": number, "maker": None,
-                                               "rssi": None, "bpm": 0})
-                s["bpm"] = data[7]
-                if rssi is not None:
-                    s["rssi"] = rssi
-                if data[0] & 0x7F == 2:
-                    s["maker"] = HR_MAKERS.get(data[1], "maker %d" % data[1])
-            time.sleep(0.05)
+        no_id = _scan_mode(dongle, seconds, straps)
+        if not straps:
+            logger.info("Scan: ANT+ scan mode found no strap (%d broadcasts without a device id), "
+                        "listening on a normal heart rate channel", no_id)
+            dongle.Calibrate()
+            _pair_mode(dongle, max(5, seconds - (time.time() - started)), straps)
+        logger.info("Scan: ANT+ found %d strap(s)", len(straps))
     finally:
         try:
             dongle.ResetDongle()

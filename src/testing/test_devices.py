@@ -4,6 +4,7 @@ Run with: python src/testing/test_devices.py (or pytest).
 """
 
 import os
+import struct
 import sys
 import tempfile
 import types
@@ -353,3 +354,87 @@ def test_s4_can_be_saved():
         assert False, "path-like id accepted"
     except ValueError:
         pass
+
+
+def test_heart_rate_source():
+    path = tmpfile()
+    assert devices.load(path)["hr_source"] == "auto"
+    assert devices.set_hr_source("ant", path)["hr_source"] == "ant"
+    assert devices.hr_source(path) == "ant"
+    try:
+        devices.set_hr_source("watch", path)
+        assert False, "bad source accepted"
+    except ValueError:
+        pass
+
+
+def test_ftms_heart_rate_follows_the_source(monkeypatch):
+    import types
+    for name in ("gatt", "dbus"):
+        sys.modules.setdefault(name, types.ModuleType(name))
+    sys.modules["gatt"].Device = sys.modules["gatt"].DeviceManager = object
+    from adapters.ftms import ftmstobleant
+    for choice, expected in (("auto", 120), ("rower", 120), ("ant", 95)):
+        monkeypatch.setattr(devices, "hr_source", lambda path=None, c=choice: c)
+        log = ftmstobleant.DataLogger(clock=lambda: 100.0)
+        log.rower_hr, log.rower_hr_time = 120, 100.0
+        log.ext_hr, log.ext_hr_time = 95, 100.0
+        assert log.values()["heart_rate"] == expected, choice
+
+
+def test_ant_scan_falls_back_to_a_normal_channel(monkeypatch):
+    """Clone sticks send scan mode broadcasts without a device id: the scan then pairs a
+    normal heart rate channel and asks the stick for the strap's number."""
+    import sys
+    import types
+    from adapters import scan
+
+    BROADCAST, CHANNEL_ID = 0x4E, 0x51
+
+    class FakeDongle:
+        OK, Message = True, "fake"
+        msgID_BroadcastData, msgID_ChannelID = BROADCAST, CHANNEL_ID
+        ChannelType_BidirectionalReceive, RfFrequency_2457Mhz = 0, 57
+        channel_HRM_s = 3
+        devAntDongle = None
+
+        def __init__(self):
+            self.paired = False
+            self.asked = False
+
+        def Calibrate(self): pass
+        def ResetDongle(self): pass
+        def msg42_AssignChannel(self, *a, **k): return b""
+        def msg51_ChannelID(self, *a): return b""
+        def msg45_ChannelRfFrequency(self, *a): return b""
+        def msg4D_RequestMessage(self, ch, msg_id): return b"ask"
+        def ComposeMessage(self, *a): return b""
+        def SlaveHRM_ChannelConfig(self, number): self.paired = True
+
+        def Write(self, messages, *a):
+            if b"ask" in messages:
+                self.asked = True
+
+        def Read(self, drop):
+            if not self.paired:   # scan mode: a broadcast without the extended data
+                return [(0, 9, BROADCAST, bytes([0, 0x04, 0, 0, 0, 0, 0, 0, 70]))]
+            out = [(0, 9, BROADCAST, bytes([3, 0x82, 123, 0, 0, 0, 0, 0, 72]), 3)]
+            if self.asked:
+                out.append((0, 5, CHANNEL_ID, bytes([3]) + struct.pack("<HBB", 4321, 120, 1), 3))
+            return out
+
+        def DecomposeMessage(self, m):
+            ch = m[4] if len(m) > 4 else m[3][0]
+            return 0, m[1], m[2], m[3], 0, b"", ch, m[3][1]
+
+    fake = types.ModuleType("adapters.ant.antdongle")
+    fake.clsAntDongle = FakeDongle
+    monkeypatch.setitem(sys.modules, "adapters.ant.antdongle", fake)
+    import adapters.ant
+    monkeypatch.setattr(adapters.ant, "antdongle", fake, raising=False)
+    clock = [1000.0]
+    monkeypatch.setattr(scan.time, "time", lambda: clock[0])
+    monkeypatch.setattr(scan.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + 0.5))
+    found = scan.scan_ant(seconds=30)
+    assert [(s["ant_number"], s["bpm"], s["maker"]) for s in found] == [(4321, 72, "Polar")]
+    assert found[0]["name"] == "Polar HR strap #4321"
