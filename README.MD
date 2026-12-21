@@ -210,6 +210,8 @@ The page has five tabs (Maintenance only when turned on):
     uses only the ★ default device and waits for it. Set separately for the rower and the strap.
   - **Scan** (while PiRowFlo is stopped) lists the SmartRow pulleys and FTMS rowers nearby, and every ANT+
     heart rate strap in range. During a session the page shows the rowers found and the paired strap.
+  - **Heart rate from:** Auto (the rower's own heart rate, else the ANT+ strap), Rower, or ANT+ strap.
+    The Session page shows where the heart rate comes from.
   - **Saved devices** can be renamed, set as default or removed. They are kept on the Pi in `devices.json`,
     so every browser sees the same list; changes apply at the next start.
 - **Trainings:** every session is saved on the Pi as a FIT file (an indoor rowing activity with 1 s
