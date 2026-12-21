@@ -270,10 +270,12 @@ def _pair_mode(dongle, seconds, straps):
     dongle.SlaveHRM_ChannelConfig(0)
     number, asked = None, 0.0
     bpm, maker = 0, None
+    heard = {}   # message id -> count, for the log: does the stick answer at all?
     end = time.time() + seconds
     while time.time() < end:
         for msg in dongle.Read(False):
             _s, _l, msg_id, info, _c, _r, channel, _page = dongle.DecomposeMessage(msg)
+            heard["0x%02X" % msg_id] = heard.get("0x%02X" % msg_id, 0) + 1
             if channel != ch:
                 continue
             if msg_id == dongle.msgID_ChannelID and len(info) >= 5:
@@ -294,6 +296,8 @@ def _pair_mode(dongle, seconds, straps):
             if maker:
                 break   # number, beat and maker known: done
         time.sleep(0.05)
+    logger.info("Scan: ANT+ stick messages on the heart rate channel: %s",
+                ", ".join("%s x%d" % kv for kv in sorted(heard.items())) or "none")
 
 
 def scan_ant(seconds=SCAN_S):
