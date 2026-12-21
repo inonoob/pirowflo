@@ -32,6 +32,11 @@ the rower's):
     manual  only the default saved device; PiRowFlo waits for it. With none saved: auto.
 
 PIROWFLO_FTMS_DEVICE and PIROWFLO_ANT_HRM_DEVICE still win over all of this.
+
+"hr_source": where the heart rate comes from when both the rower and an ANT+ strap send one:
+    auto    the rower's own heart rate (S4, FTMS rower), else the ANT+ strap (the default)
+    rower   only the rower's own heart rate
+    ant     only the ANT+ strap (needs the ANT+ output on, the stick listens to the strap)
 """
 
 import json
@@ -51,6 +56,7 @@ MATCHES = ("address", "name")
 KINDS = ("ftms", "sr", "hr", "s4", "led")
 BLUETOOTH = ("ftms", "sr", "led")
 MODE_KEYS = ("rower", "hr", "leds")
+HR_SOURCES = ("auto", "rower", "ant")
 FAV_WAIT_S = 10        # Favourites: wait this long for a saved rower before taking any rower
 HR_FALLBACK_S = 20     # Favourites: no beat from the saved strap for this long -> any strap
 MAX_SAVED = 50
@@ -60,7 +66,7 @@ _lock = threading.Lock()
 
 
 def empty():
-    return {"modes": {"rower": "fav", "hr": "fav", "leds": "fav"}, "saved": []}
+    return {"modes": {"rower": "fav", "hr": "fav", "leds": "fav"}, "hr_source": "auto", "saved": []}
 
 
 def _clean(data):
@@ -72,6 +78,8 @@ def _clean(data):
     for key in MODE_KEYS:
         if modes.get(key) in MODES:
             out["modes"][key] = modes[key]
+    if data.get("hr_source") in HR_SOURCES:
+        out["hr_source"] = data["hr_source"]
     seen = {}
     for d in data.get("saved") or []:
         try:
@@ -206,6 +214,22 @@ def set_mode(which, mode, path=None):
     if which not in MODE_KEYS or mode not in MODES:
         raise ValueError("bad mode: %r %r" % (which, mode))
     return _change(lambda data: data["modes"].__setitem__(which, mode), path)
+
+
+def set_hr_source(source, path=None):
+    if source not in HR_SOURCES:
+        raise ValueError("bad heart rate source: %r" % (source,))
+    return _change(lambda data: data.__setitem__("hr_source", source), path)
+
+
+def hr_source(path=None):
+    """The heart rate source for the rower program ("auto", "rower" or "ant")."""
+    try:
+        source = load(path)["hr_source"]
+    except Exception:  # never stop the rower for this
+        source = "auto"
+    logger.info("Heart rate source: %s", source)
+    return source
 
 
 def add(kind, address=None, ant_number=None, name=None, nick=None, path=None, match=None,

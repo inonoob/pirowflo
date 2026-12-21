@@ -381,3 +381,29 @@ def test_led_controller_is_a_device_with_its_own_mode():
     assert not ch.offer("5A:00:00:00:00:0F") and ch.offer("AA:BB:CC:00:00:01")
     # the rower's mode does not change the LED controller's, and the other way round
     assert devices.RowerChooser("ftms", data).mode == "fav"
+
+
+def test_heart_rate_source():
+    path = tmpfile()
+    assert devices.load(path)["hr_source"] == "auto"
+    assert devices.set_hr_source("ant", path)["hr_source"] == "ant"
+    assert devices.hr_source(path) == "ant"
+    try:
+        devices.set_hr_source("watch", path)
+        assert False, "bad source accepted"
+    except ValueError:
+        pass
+
+
+def test_ftms_heart_rate_follows_the_source(monkeypatch):
+    import types
+    for name in ("gatt", "dbus"):
+        sys.modules.setdefault(name, types.ModuleType(name))
+    sys.modules["gatt"].Device = sys.modules["gatt"].DeviceManager = object
+    from adapters.ftms import ftmstobleant
+    for choice, expected in (("auto", 120), ("rower", 120), ("ant", 95)):
+        monkeypatch.setattr(devices, "hr_source", lambda path=None, c=choice: c)
+        log = ftmstobleant.DataLogger(clock=lambda: 100.0)
+        log.rower_hr, log.rower_hr_time = 120, 100.0
+        log.ext_hr, log.ext_hr_time = 95, 100.0
+        assert log.values()["heart_rate"] == expected, choice

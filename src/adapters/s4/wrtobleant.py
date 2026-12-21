@@ -9,7 +9,7 @@ import datetime
 import logging
 from copy import deepcopy
 
-from adapters import connstatus
+from adapters import connstatus, devices
 from . import waterrowerinterface
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ class DataLogger(object):
         self._rower_interface.register_callback(self.pulse)
         self._rower_interface.register_callback(self.on_rower_event)
         self._stop_event = threading.Event()
+        self.hr_choice = devices.hr_source()   # Devices tab: auto, rower (the S4's) or ant
 
         self._InstaPowerStroke = None
         self.maxpowerStroke = None
@@ -271,9 +272,11 @@ class DataLogger(object):
             values = deepcopy(self.WRValues)
         else:
             values = deepcopy(self.WRValues_standstill)
-        if values['heart_rate'] == 0:
-            if ext_hr != 0 and time.time() - ext_hr_time < 30: # don't report stale values
-                values['heart_rate'] = ext_hr
+        strap = ext_hr if ext_hr != 0 and time.time() - ext_hr_time < 30 else 0  # don't report stale values
+        if self.hr_choice == "ant":
+            values['heart_rate'] = strap
+        elif values['heart_rate'] == 0 and self.hr_choice != "rower":
+            values['heart_rate'] = strap
         return values
 
     def SendToBLE(self):

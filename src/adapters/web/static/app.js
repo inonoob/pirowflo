@@ -364,6 +364,9 @@
       if (!hrRows.length || scan.ant.state === "error") hrRows.unshift('<li class="empty">' + hmsg + "</li>");
     }
     setHtml("hr-list", hrRows.join(""));
+    document.querySelectorAll("#hr-source button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.v === (store.hr_source || "auto")));
+    });
 
     renderLedDevice(st, store, scan, running, anyScan);
 
@@ -567,6 +570,9 @@
     if (confirm("Shut down the Raspberry Pi? Wait for the green light to stop before unplugging it.")) {
       action("/api/shutdown", {});
     }
+  });
+  document.querySelectorAll("#hr-source button").forEach(function (b) {
+    b.addEventListener("click", function () { devAction("hr_source", { source: b.dataset.v }); });
   });
   document.querySelectorAll("[data-mode] button").forEach(function (b) {
     b.addEventListener("click", function () {

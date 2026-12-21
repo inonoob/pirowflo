@@ -9,6 +9,7 @@ import gatt
 
 from adapters import btadapters
 from adapters import connstatus
+from adapters import devices
 from . import ftmsreader
 from . import rowerdata
 
@@ -46,6 +47,7 @@ class DataLogger():
         self.rower_hr = 0         # heart rate field of Rower Data
         self.rower_hr_time = None
         self.hr_source = None     # which heart rate is used, logged when it changes
+        self.hr_choice = devices.hr_source()   # Devices tab: auto, rower or ant
         self.start_time = None    # own timer, for rowers that do not send the elapsed time
         self.elapsed = None       # last elapsed time handed out, corrected at a minute rollover
         self.last_stroke_count = None
@@ -154,9 +156,12 @@ class DataLogger():
             rower_hr = self.rower_hr if self.rower_hr_time and now - self.rower_hr_time < ROWER_HR_TIMEOUT else 0
             # The Heart Rate service first (made for it, and live where Rower Data repeated an
             # old value), then the heart rate in Rower Data, then an ANT+ strap.
-            heart_rate, source = next(((v, s) for v, s in ((ble_hr, "the rower's Heart Rate service"),
-                                                          (rower_hr, "Rower Data"), (ext_hr, "ANT+"))
-                                       if v), (0, None))
+            candidates = [(ble_hr, "the rower's Heart Rate service"), (rower_hr, "Rower Data"), (ext_hr, "ANT+")]
+            if self.hr_choice == "rower":
+                candidates = candidates[:2]
+            elif self.hr_choice == "ant":
+                candidates = candidates[2:]
+            heart_rate, source = next(((v, s) for v, s in candidates if v), (0, None))
             if source != self.hr_source:
                 self.hr_source = source
                 logger.info("Heart rate from %s", source or "nowhere (none received lately)")
