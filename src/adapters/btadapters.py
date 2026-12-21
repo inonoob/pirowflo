@@ -13,9 +13,12 @@ Defaults:
   when the hci numbers swap after a reboot or a replug.
 - Otherwise the BLE server is on the built-in radio (without one, the first adapter),
   and the rower connection on the USB dongle; with only one radio, that radio does both.
-- The LED add-on (adapters/leds/) connects to its LED controller as a client too. With two
-  or more USB dongles and a built-in radio, the built-in radio (free in that setup) does it;
-  otherwise it shares the radio of the rower connection.
+- The LED add-on (adapters/leds/) connects to its LED controller as a client too. It shares
+  the radio of the rower connection, except with the add-on on, two or more USB dongles and a
+  built-in radio: then the built-in radio hosts the BLE server, the first dongle (by USB port)
+  connects to the LED controller and the second one to the rower. The LED controller sits
+  far from the Pi and the built-in radio (Bluetooth 4.2, antenna shared with the Wi-Fi) lost
+  it every few seconds, while the apps connect fine to it.
 
 Override with environment variables, e.g. in supervisord.conf:
     PIROWFLO_BLE_ADAPTER=hci0
@@ -54,7 +57,27 @@ def _usb_adapters(names):
     return sorted(usb, key=lambda n: os.path.realpath(os.path.join(SYSFS_BLUETOOTH, n)))
 
 
+def _leds_on():
+    try:
+        from adapters import addons
+        return bool(addons.leds()["enabled"])
+    except Exception:  # never stop the rower for the add-on
+        return False
+
+
+def _led_layout(names):
+    """(server, LED radio, rower radio) when the LED add-on gets a dongle of its own, else None."""
+    usb = _usb_adapters(names)
+    built_in = [n for n in names if not _is_usb(n)]
+    if len(usb) >= 2 and built_in and _leds_on():
+        return built_in[0], usb[0], usb[1]
+    return None
+
+
 def _default_server(names):
+    layout = _led_layout(names)
+    if layout:
+        return layout[0]
     usb = _usb_adapters(names)
     if len(usb) >= 2:
         return usb[0]
@@ -63,6 +86,9 @@ def _default_server(names):
 
 
 def _default_client(names, server):
+    layout = _led_layout(names)
+    if layout and layout[2] != server:
+        return layout[2]
     others = [n for n in names if n != server]
     return (_usb_adapters(others) or others or [server])[0]
 
@@ -93,9 +119,9 @@ def ftms_adapter():
 
 
 def _default_leds(names, server):
-    built_in = [n for n in names if not _is_usb(n) and n != server]
-    if len(_usb_adapters(names)) >= 2 and built_in:
-        return built_in[0]
+    layout = _led_layout(names)
+    if layout and layout[1] != server:
+        return layout[1]
     return _default_client(names, server)
 
 

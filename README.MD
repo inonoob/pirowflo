@@ -255,7 +255,8 @@ The page has five tabs (Maintenance only when turned on):
     stroke it breathes in a waiting colour, and it sweeps when the session is saved. Colours, brightness, the
     stroke pulse and the waiting look are set on the LEDs tab; changes apply at the next start. Pick and save
     the controller on the Devices tab (Auto, Favourites or Manual, as for the rower). PiRowFlo uses the
-    rower's Bluetooth radio, or the built-in radio when two USB dongles do the rowing. The controller's firmware is not part of this repository.
+    rower's Bluetooth radio. With a built-in radio and two USB dongles, the built-in radio serves the apps
+    and the dongles do the rower and the LEDs (the controller sits far away, the built-in radio lost it). The controller's firmware is not part of this repository.
 
 <p align="center">
   <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">
@@ -468,12 +469,13 @@ again from `services/supervisord.conf.orig`, so add your settings again after an
 | `PIROWFLO_SMARTROW_REST_S` | `600` | seconds without rowing before PiRowFlo lets go of the SmartRow so it can switch off; `0` keeps it connected |
 | `PIROWFLO_ANT_DEVICE_NUMBER` | from `/etc/machine-id` | ANT+ device number of the rower, stable per Pi. Watches paired with the old fixed number 57591 have to pair again |
 | `PIROWFLO_ANT_HRM_DEVICE` | `0` (first strap found) | device number of the ANT+ heart rate strap to use |
-| `PIROWFLO_LED_ADAPTER` | the rower's radio (the built-in one if there are two USB dongles) | adapter for the LED add-on's controller |
+| `PIROWFLO_LED_ADAPTER` | the rower's radio (the first USB dongle if there are two, with the add-on on) | adapter for the LED add-on's controller |
 | `PIROWFLO_LED_DEVICE` | the Devices tab choice | MAC address or name of the LED controller to use |
 
 Without a USB dongle, the built-in radio does both the BLE output and the rower connection.
 With two USB dongles, they do the BLE output and the rower connection and the built-in radio is left free
-(it shares its antenna with the Wi-Fi). "First" and "second" go by USB port, so they stay the same when the
+(it shares its antenna with the Wi-Fi). With the LED add-on on, the built-in radio does the BLE output instead,
+the first dongle the LED controller and the second one the rower. "First" and "second" go by USB port, so they stay the same when the
 hci numbers change after a reboot.
 
 Other settings:

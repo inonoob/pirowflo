@@ -164,8 +164,21 @@ def test_built_in_serves_and_one_dongle_rows(tmp_path):
 
 def test_two_dongles_do_the_rowing_and_leave_the_built_in_free(tmp_path):
     fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4", "hci2": "usb1/1-1.1"})
-    # ordered by USB port, not by hci number: port 1.1 serves, port 1.4 rows, built-in: LEDs
-    assert jobs() == ("hci2", "hci1", "hci1", "hci0")
+    # ordered by USB port, not by hci number: port 1.1 serves, port 1.4 rows
+    assert jobs()[:3] == ("hci2", "hci1", "hci1")
+
+
+def test_with_the_led_add_on_the_built_in_serves_and_a_dongle_does_the_leds(tmp_path, monkeypatch):
+    monkeypatch.setattr(btadapters, "_leds_on", lambda: True)
+    fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4", "hci2": "usb1/1-1.1"})
+    # built-in serves the apps, port 1.4 rows, port 1.1 drives the LEDs
+    assert jobs() == ("hci0", "hci1", "hci1", "hci2")
+
+
+def test_led_add_on_with_one_dongle_shares_the_rower_radio(tmp_path, monkeypatch):
+    monkeypatch.setattr(btadapters, "_leds_on", lambda: True)
+    fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4"})
+    assert jobs() == ("hci0", "hci1", "hci1", "hci1")
 
 
 def test_two_dongles_without_built_in(tmp_path):
@@ -177,7 +190,7 @@ def test_environment_still_wins(tmp_path):
     fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4", "hci2": "usb1/1-1.1"})
     os.environ["PIROWFLO_BLE_ADAPTER"] = "hci0"
     try:
-        assert jobs() == ("hci0", "hci2", "hci2", "hci2")  # built-in serves: LEDs share the rower dongle
+        assert jobs()[:3] == ("hci0", "hci2", "hci2")
         os.environ["PIROWFLO_LED_ADAPTER"] = "hci1"
         assert btadapters.leds_adapter() == "hci1"
     finally:

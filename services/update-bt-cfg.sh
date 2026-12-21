@@ -3,8 +3,8 @@
 # usage:
 # update-bt-cfg.sh [interface] [conn_min_interval] [conn_max_interval] [supervision_timeout]
 # if no interface is given, the script uses the adapter that hosts the BLE server: the first
-# USB dongle if there are two or more, else the one that is not on USB (the Pi's built-in
-# radio), or hci0. Other defaults: 12, 12, 500
+# USB dongle if there are two or more (unless the LED add-on is on), else the one that is not
+# on USB (the Pi's built-in radio), or hci0. Other defaults: 12, 12, 500
 # https://stackoverflow.com/questions/55189681/unable-to-maintain-ble-connection-bluez-linux-ios/55228279?fbclid=IwAR1Icm-sRfzDsBzFJzTp2KYzhIgM6FTyW0t-WbDdHh2DpGeQ9lhEUCgxu28#55228279
 #
 print_bt_config() {
@@ -26,7 +26,11 @@ if [ -z "${device_id}" ] ; then
           case "$(basename "$d")" in *:*) continue ;; esac
           case "$(readlink -f "$d")" in */usb*) echo "$(readlink -f "$d") $(basename "$d")" ;; esac
         done | sort)
-  if [ "$(echo "${usb}" | grep -c hci)" -ge 2 ] ; then
+  # LED add-on on (addons.json): the built-in radio hosts the BLE server, the dongles do the
+  # rower and the LEDs
+  leds_on=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["leds"]["enabled"])' \
+            "$(dirname "$(readlink -f "$0")")/../addons.json" 2>/dev/null)
+  if [ "$(echo "${usb}" | grep -c hci)" -ge 2 ] && [ "${leds_on}" != "True" ] ; then
     device_id=$(echo "${usb}" | head -n 1 | cut -d " " -f 2)
   else
     for d in /sys/class/bluetooth/hci* ; do
@@ -38,6 +42,7 @@ if [ -z "${device_id}" ] ; then
     done
   fi
 fi
+device_id="${device_id:-$(echo "${usb}" | head -n 1 | cut -d " " -f 2)}"
 device_id="${device_id:-hci0}"
 echo "device: ${device_id}"
 
