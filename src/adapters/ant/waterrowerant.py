@@ -68,7 +68,7 @@ class HrChannel:
 
     def open(self):
         self.dongle.SlaveHRM_ChannelConfig(self.number)
-        self.listening = None   # set by the first tick(): the loop only reads while the rower sends
+        self.listening = None   # set by the first tick()
         self.last_beat = None
 
     def reopen_any(self):
@@ -160,24 +160,24 @@ def main(out_q, ant_in_q):
             # restart at 0, which also broke the 64-message page rhythm once per cycle.
             EventCounter = (EventCounter + 1) % 256
             messages = []
-            events = Antdongle.Read(False)
-            for evt in events:
-                synch, length, id, info, checksum, _rest, Channel, DataPageNumber = Antdongle.DecomposeMessage(evt)
-                if Channel == Antdongle.channel_FE and id in fe_messages:
-                    # FE is a broadcast; only some watches send anything back (e.g. a page
-                    # request). Seen: a device listens. Not seen: says nothing either way.
-                    connstatus.ant_heard(watch=True)
-                if hr.message(id, Channel, DataPageNumber, info):
-                    connstatus.ant_heard(hr=True)
-                    if DataPageNumber & 0x7f in (0,1,2,3,4,5,6,7,89):
-                        Channel, DataPageNumber, Spec1, Spec2, Spec3, HeartBeatEventTime, HeartBeatCount, HRM_HeartRate = Antdongle.msgUnpage_Hrm(info)
-                        out_q_hr.put("hr %d" % HRM_HeartRate)
-            hr.tick()
-        else:
-            pass
+        # Read the stick every round, also before the first stroke (no rower data yet), so the
+        # heart rate strap pairs and its heart rate is known as soon as the session starts.
+        events = Antdongle.Read(False)
+        for evt in events:
+            synch, length, id, info, checksum, _rest, Channel, DataPageNumber = Antdongle.DecomposeMessage(evt)
+            if Channel == Antdongle.channel_FE and id in fe_messages:
+                # FE is a broadcast; only some watches send anything back (e.g. a page
+                # request). Seen: a device listens. Not seen: says nothing either way.
+                connstatus.ant_heard(watch=True)
+            if hr.message(id, Channel, DataPageNumber, info):
+                connstatus.ant_heard(hr=True)
+                if DataPageNumber & 0x7f in (0,1,2,3,4,5,6,7,89):
+                    Channel, DataPageNumber, Spec1, Spec2, Spec3, HeartBeatEventTime, HeartBeatCount, HRM_HeartRate = Antdongle.msgUnpage_Hrm(info)
+                    out_q_hr.put("hr %d" % HRM_HeartRate)
+        hr.tick()
 
         sleep(0.25) # one message every 0.25 s (4 Hz, the ANT+ FE broadcast rate)
-                
+
 
 def FakeRower(WRValues_test):
     WRValues_test_updated = {}
