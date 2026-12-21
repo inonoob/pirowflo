@@ -1268,22 +1268,21 @@
     if (document.activeElement !== $("l-own")) $("l-own").value = leds.own_colour || "#0078ff";
     if (document.activeElement !== $("l-wait")) $("l-wait").value = leds.waiting_colour || "#8c00ff";
     if (typeof markPresets === "function") markPresets();
-    var effects = (st.addons && st.addons.led_effects) || [];
-    setHtml("l-effects", effects.map(function (e) {
-      var blocked = !e.on && e.blocked_by.length;
-      var note = blocked ? "Can't be on with " + e.blocked_by.join(" and ") + "." : e.help;
-      return '<div class="setting' + (blocked ? " blocked" : "") + '"><div><p class="small">' + esc(e.label) + "</p>" +
-        '<p class="muted small">' + esc(note) + "</p></div>" +
-        '<button type="button" class="switch" role="switch" data-effect="' + esc(e.id) + '" aria-checked="' + e.on + '"' +
-        (blocked ? ' data-blocked="1"' : "") + ' aria-label="' + esc(e.label) + '"><i></i></button></div>';
-    }).join(""));
+    var stroke = leds.stroke || "pulse";
+    setSeg("l-stroke", stroke);
+    setText("l-stroke-note", {
+      off: "The light keeps its colour.",
+      pulse: "The light brightens a little at each of your strokes.",
+      strong: "The light flashes towards white at each of your strokes.",
+      rhythm: "The light beats at the stroke rate below: pull as it brightens to keep the rhythm."
+    }[stroke]);
+    $("l-rhythm-row").hidden = stroke !== "rhythm";
+    setText("l-spm", String(leds.rhythm_spm || 24));
     setSeg("l-bright", leds.brightness || "medium");
-    setSeg("l-strength", leds.pulse_strength || "soft");
-    $("l-strength-row").hidden = leds.pulse === false;
     setSeg("l-waiting", leds.waiting || "breath");
     $("l-wait-row").hidden = leds.waiting === "off";
     $("l-end").setAttribute("aria-checked", String(leds.session_end !== false));
-    document.querySelectorAll("#view-leds button, #view-leds input").forEach(function (el) { el.disabled = !on || !!el.dataset.blocked; });
+    document.querySelectorAll("#view-leds button, #view-leds input").forEach(function (el) { el.disabled = !on; });
   }
 
   function ledsSave(body) {
@@ -1307,15 +1306,16 @@
     });
   }
   ledSwitch("sw-leds", "enabled");
-  $("l-effects").addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-effect]");
-    if (!b || b.disabled) return;
-    var body = {}; body[b.dataset.effect] = b.getAttribute("aria-checked") !== "true"; ledsSave(body);
+  [["l-spm-down", -1], ["l-spm-up", 1]].forEach(function (p) {
+    $(p[0]).addEventListener("click", function () {
+      var spm = Math.max(14, Math.min(40, ((last && last.addons.leds.rhythm_spm) || 24) + p[1]));
+      ledsSave({ rhythm_spm: spm });
+    });
   });
   ledSwitch("l-end", "session_end");
   ledSeg("l-colour", "colour");
   ledSeg("l-bright", "brightness");
-  ledSeg("l-strength", "pulse_strength");
+  ledSeg("l-stroke", "stroke");
   ledSeg("l-waiting", "waiting");
   // pure colours one tap away: the browser's colour picker often offers only mixed shades
   var LED_PRESETS = [["Red", "#ff0000"], ["Orange", "#ff8000"], ["Yellow", "#ffff00"], ["Green", "#00ff00"],

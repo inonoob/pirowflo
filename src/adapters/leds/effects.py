@@ -63,8 +63,10 @@ class Look:
 
     def __init__(self, settings):
         self.brightness = BRIGHTNESS.get(settings.get("brightness"), BRIGHTNESS["medium"])
-        self.pulse = settings.get("pulse", True)
-        self.pulse_rgb = STRONG_PULSE if settings.get("pulse_strength") == "strong" else (0, 0, 0)
+        self.stroke = settings.get("stroke", "pulse")   # off / pulse / strong / rhythm (addons.STROKE)
+        self.pulse = self.stroke in ("pulse", "strong")
+        self.pulse_rgb = STRONG_PULSE if self.stroke == "strong" else (0, 0, 0)
+        self.rhythm_spm = settings.get("rhythm_spm", 24) if self.stroke == "rhythm" else 0
         self.mode = settings.get("colour", "hr")
         self.own = rgb(settings.get("own_colour"), STEADY)
         self.waiting = settings.get("waiting", "breath")
@@ -105,5 +107,7 @@ class Look:
             return protocol.state(protocol.BREATH, self.waiting_rgb, self.brightness, period_ms=READY_PERIOD_MS)
         rgb, self.why = self.colour(values, athlete, now)
         stroke = values.get("total_strokes", 0) if self.pulse else 0
+        # Stroke rhythm: the controller beats at the target rate by itself (bright at the start
+        # of each stroke, fading over the stroke), so a late packet never shifts the beat.
         return protocol.state(protocol.SOLID, rgb, self.brightness, stroke=stroke,
-                              pulse_rgb=self.pulse_rgb if self.pulse else (0, 0, 0))
+                              pulse_rgb=self.pulse_rgb, spm=self.rhythm_spm)

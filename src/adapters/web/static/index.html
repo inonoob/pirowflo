@@ -359,14 +359,16 @@
         <p class="muted small" id="l-own-label">Colour</p>
         <span class="lpick"><span class="lpresets" data-for="l-own"></span><input type="color" class="lcolour" id="l-own" value="#0078ff" aria-label="Own colour"></span>
       </div>
-      <h3 class="lhead">Effects on top</h3>
-      <p class="muted small" style="margin-top:4px">Effects that drive the same part of the light can't be on together: switch one off to use the other.</p>
-      <div id="l-effects"></div>
-      <div class="setting" id="l-strength-row">
-        <p class="muted small">Stroke pulse</p>
-        <div class="seg" role="group" aria-label="Stroke pulse strength" id="l-strength">
-          <button type="button" data-v="soft">Soft</button><button type="button" data-v="strong">Strong (towards white)</button>
+      <div class="setting">
+        <p class="muted small">With the strokes</p>
+        <div class="seg" role="group" aria-label="With the strokes" id="l-stroke">
+          <button type="button" data-v="off">Off</button><button type="button" data-v="pulse">Pulse</button><button type="button" data-v="strong">Strong pulse</button><button type="button" data-v="rhythm">Stroke rhythm</button>
         </div>
+      </div>
+      <p class="muted small" id="l-stroke-note"></p>
+      <div class="setting" id="l-rhythm-row">
+        <p class="muted small">Stroke rate to row along with</p>
+        <span class="lspm"><button type="button" id="l-spm-down" aria-label="Slower">−</button><b id="l-spm">24</b> spm<button type="button" id="l-spm-up" aria-label="Faster">+</button></span>
       </div>
       <div class="setting">
         <p class="muted small">Brightness</p>

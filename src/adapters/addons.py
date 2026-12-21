@@ -33,52 +33,21 @@ ADDONS_FILE = os.environ.get("PIROWFLO_ADDONS_FILE", os.path.join(REPO_DIR, "add
 BRIGHTNESS = ("low", "medium", "high")
 COLOUR = ("hr", "power", "own")
 WAITING = ("breath", "steady", "off")
-PULSE_STRENGTH = ("soft", "strong")
-DEFAULT_LEDS = {"enabled": False, "brightness": "medium", "pulse": True, "colour": "hr",
-                "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#8c00ff",
-                "session_end": True}
-BOOLS = ("enabled", "pulse", "session_end")
-CHOICES = {"brightness": BRIGHTNESS, "colour": COLOUR, "waiting": WAITING, "pulse_strength": PULSE_STRENGTH}
+# What the light does with the strokes: one at a time, since all of them change the brightness.
+# pulse / strong = a flash at each of your strokes (strong blends towards white),
+# rhythm = a beat at the target stroke rate (rhythm_spm) to row along with.
+STROKE = ("off", "pulse", "strong", "rhythm")
+RHYTHM_SPM = (14, 40)     # target stroke rate range, strokes per minute
+DEFAULT_LEDS = {"enabled": False, "brightness": "medium", "colour": "hr", "stroke": "pulse",
+                "rhythm_spm": 24, "own_colour": "#0078ff", "waiting": "breath",
+                "waiting_colour": "#8c00ff", "session_end": True}
+BOOLS = ("enabled", "session_end")
+CHOICES = {"brightness": BRIGHTNESS, "colour": COLOUR, "waiting": WAITING, "stroke": STROKE}
 COLOURS = ("own_colour", "waiting_colour")
 
-# What the light does while rowing: one base colour, plus effects on top. Each part says which
-# part of the light it drives ("colour", "flash" = short brightness changes, ...). Two parts
-# that drive the same thing clash: only one of them can be on. A new effect is one more entry
-# here (its on/off setting is the bool of the same name) plus its look in leds/effects.py.
-BASE_USES = ("colour",)        # every base colour (HR zone, power zone, one colour) sets the colour
-EFFECTS = [
-    {"id": "pulse", "label": "Pulse on every stroke",
-     "help": "A short flash at each stroke.", "uses": ("flash",)},
-]
 
-
-def clashes(leds, effect_id):
-    """Labels of what is on now and drives the same part of the light as effect_id."""
-    effect = next((e for e in EFFECTS if e["id"] == effect_id), None)
-    if effect is None:
-        return []
-    out = []
-    if set(effect["uses"]) & set(BASE_USES):
-        out.append("the base colour")
-    for other in EFFECTS:
-        if other["id"] != effect_id and leds.get(other["id"]) and set(other["uses"]) & set(effect["uses"]):
-            out.append(other["label"])
-    return out
-
-
-def effects_info(leds):
-    """The effects for the LEDs tab: on/off, and what blocks switching one on."""
-    return [{"id": e["id"], "label": e["label"], "help": e["help"], "uses": list(e["uses"]),
-             "on": bool(leds.get(e["id"])), "blocked_by": clashes(leds, e["id"])}
-            for e in EFFECTS]
-
-
-BOOLS = tuple(dict.fromkeys(BOOLS + tuple(e["id"] for e in EFFECTS)))   # every effect is a switch
-
-
-def for_page(data):
-    """The add-on settings plus what the LEDs tab shows about the effects."""
-    return dict(data, led_effects=effects_info(data["leds"]))
+def _spm(v):
+    return isinstance(v, int) and not isinstance(v, bool) and RHYTHM_SPM[0] <= v <= RHYTHM_SPM[1]
 
 
 def _hex(v):
@@ -104,6 +73,11 @@ def _clean(data):
         for key in COLOURS:
             if _hex(leds.get(key)):
                 out["leds"][key] = leds[key].lower()
+        if _spm(leds.get("rhythm_spm")):
+            out["leds"]["rhythm_spm"] = leds["rhythm_spm"]
+        if "stroke" not in leds and "pulse" in leds:   # settings from before the stroke choice
+            out["leds"]["stroke"] = ("strong" if leds.get("pulse_strength") == "strong" else "pulse") \
+                if leds["pulse"] else "off"
     return out
 
 
@@ -140,17 +114,16 @@ def set_leds(body, path=None):
             if key in body:
                 if not isinstance(body[key], bool):
                     raise ValueError("%s must be true or false" % key)
-                if body[key] and not leds.get(key):
-                    blocked = clashes(leds, key)
-                    if blocked:
-                        raise ValueError("Switch off %s first: it drives the same part of the light."
-                                         % " and ".join(blocked))
                 leds[key] = body[key]
         for key, allowed in CHOICES.items():
             if key in body:
                 if body[key] not in allowed:
                     raise ValueError("%s must be one of %s" % (key, ", ".join(allowed)))
                 leds[key] = body[key]
+        if "rhythm_spm" in body:
+            if not _spm(body["rhythm_spm"]):
+                raise ValueError("rhythm_spm must be %d to %d strokes per minute" % RHYTHM_SPM)
+            leds["rhythm_spm"] = body["rhythm_spm"]
         for key in COLOURS:
             if key in body:
                 if not _hex(body[key]):

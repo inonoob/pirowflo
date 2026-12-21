@@ -33,7 +33,7 @@ def test_set_leds_changes_only_what_is_given():
 
 def test_bad_values_are_refused():
     path = tmpfile()
-    for body in ({"enabled": "yes"}, {"brightness": "max"}, {"pulse": 1}, [], {"colour": "rainbow"},
+    for body in ({"enabled": "yes"}, {"brightness": "max"}, {"stroke": 1}, [], {"colour": "rainbow"},
                  {"own_colour": "red"}, {"waiting_colour": "#12345"}, {"waiting": "blink"}):
         try:
             addons.set_leds(body, path)
@@ -60,27 +60,28 @@ if __name__ == "__main__":
             print("ok", name)
 
 
-def test_effects_that_drive_the_same_part_clash(tmp_path, monkeypatch):
+
+def test_stroke_choice_and_rhythm(tmp_path):
     from adapters import addons
     path = str(tmp_path / "addons.json")
-    beat = {"id": "beat", "label": "Beat", "help": "", "uses": ("flash",)}
-    monkeypatch.setattr(addons, "EFFECTS", addons.EFFECTS + [beat])
-    monkeypatch.setattr(addons, "BOOLS", addons.BOOLS + ("beat",))
-    addons.set_leds({"pulse": True}, path=path)
-    info = {e["id"]: e for e in addons.effects_info(addons.leds(path))}
-    assert info["beat"]["blocked_by"] == ["Pulse on every stroke"] and info["pulse"]["on"]
-    try:
-        addons.set_leds({"beat": True}, path=path)
-    except ValueError as e:
-        assert "Pulse on every stroke" in str(e)
-    else:
-        raise AssertionError("clash not refused")
-    addons.set_leds({"pulse": False}, path=path)
-    assert addons.set_leds({"beat": True}, path=path)["leds"]["beat"] is True
+    assert addons.leds(path)["stroke"] == "pulse" and addons.leds(path)["rhythm_spm"] == 24
+    leds = addons.set_leds({"stroke": "rhythm", "rhythm_spm": 28}, path=path)["leds"]
+    assert (leds["stroke"], leds["rhythm_spm"]) == ("rhythm", 28)
+    for bad in ({"rhythm_spm": 50}, {"rhythm_spm": "24"}, {"stroke": "metronome"}):
+        try:
+            addons.set_leds(bad, path=path)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("accepted %r" % bad)
 
 
-def test_page_gets_the_effects(tmp_path):
+def test_old_pulse_settings_are_migrated(tmp_path):
+    import json
     from adapters import addons
-    page = addons.for_page(addons.load(str(tmp_path / "none.json")))
-    assert [e["id"] for e in page["led_effects"]] == ["pulse"]
-    assert page["led_effects"][0]["on"] is True and page["led_effects"][0]["blocked_by"] == []
+    path = str(tmp_path / "addons.json")
+    for old, new in (({"pulse": False}, "off"), ({"pulse": True}, "pulse"),
+                     ({"pulse": True, "pulse_strength": "strong"}, "strong")):
+        with open(path, "w") as f:
+            json.dump({"leds": old}, f)
+        assert addons.leds(path)["stroke"] == new

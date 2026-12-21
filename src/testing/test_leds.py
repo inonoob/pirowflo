@@ -99,7 +99,7 @@ def test_no_sweep_when_turned_off():
 
 
 def test_no_pulse_when_turned_off():
-    look = effects.Look({"pulse": False})
+    look = effects.Look({"stroke": "off"})
     p = look.packet({"total_strokes": 33}, ATHLETE, workout.ACTIVE, 0)
     assert p[6] == 0
 
@@ -205,7 +205,16 @@ def test_strong_pulse_blends_towards_white():
     from adapters.leds import effects
     values = {"heart_rate": 0, "watts": 0, "total_strokes": 7}
     soft = effects.Look({"colour": "own"}).packet(values, None, workout.ACTIVE, 0)
-    strong = effects.Look({"colour": "own", "pulse_strength": "strong"}).packet(values, None, workout.ACTIVE, 0)
+    strong = effects.Look({"colour": "own", "stroke": "strong"}).packet(values, None, workout.ACTIVE, 0)
     assert soft[7:10] == bytes(3) and strong[7:10] == bytes([255, 255, 255]) and strong[6] == 7
-    off = effects.Look({"colour": "own", "pulse": False, "pulse_strength": "strong"}).packet(values, None, workout.ACTIVE, 0)
-    assert off[6] == 0 and off[7:10] == bytes(3)
+
+
+def test_stroke_rhythm_sends_the_target_rate_and_no_pulse():
+    import struct
+    from adapters import workout
+    from adapters.leds import effects
+    values = {"heart_rate": 0, "watts": 0, "total_strokes": 7}
+    p = effects.Look({"colour": "own", "stroke": "rhythm", "rhythm_spm": 26}).packet(values, None, workout.ACTIVE, 0)
+    assert p[6] == 0 and struct.unpack("<H", p[10:12])[0] == 260
+    p = effects.Look({"colour": "own", "stroke": "pulse", "rhythm_spm": 26}).packet(values, None, workout.ACTIVE, 0)
+    assert struct.unpack("<H", p[10:12])[0] == 0
