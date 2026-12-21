@@ -36,6 +36,8 @@ from adapters.ftms import ftmstobleant
 from adapters.livestatus import LatestDeque, LiveStatus
 from adapters.trainings.recorder import Recorder
 from adapters import workout
+from adapters import addons
+from adapters.leds import controller as leds
 import pathlib
 import signal
 import sys
@@ -150,6 +152,12 @@ def main(args=None):
     # Past trainings: saves each session as a FIT file (web page, Trainings tab). Read-only on the values.
     recorder = Recorder([ble_q, ant_q], args.interface, outputs)
     recorder.start()
+    # LED add-on (System tab, off by default): an LED strip that follows the rowing
+    led_output = None
+    try:
+        led_output = leds.start([ble_q, ant_q], args.interface, addons.leds())
+    except Exception as e:  # never stop the rower for the LEDs
+        logger.warning("LED add-on not started: %s", e)
 
     try:
         return wait_for_threads(threads, grace)
@@ -158,6 +166,8 @@ def main(args=None):
         # the outputs a moment to send that before the program and its radios go away.
         if recorder.stop() and outputs:
             time.sleep(END_LINGER_S)
+        if led_output:
+            led_output.stop()
         live.stop()
         if args.interface in ("sr", "ftms"):
             release_rower()

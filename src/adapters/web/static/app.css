@@ -57,10 +57,11 @@ h1 .ic, h2 .ic { color: var(--accent); margin-right: 6px; }
 @media (max-width: 1100px) { .a-live .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .a-conn { padding: 14px 22px; }
 .strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 24px; margin: 0; }
+.strip.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .strip div { min-width: 0; }
 .strip dt { font-size: 12px; color: var(--muted); }
 .strip dd { margin: 2px 0 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-@media (max-width: 860px) { .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .strip, .strip.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 18px; }
 .row-between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
@@ -179,12 +180,12 @@ legend { padding: 0; margin-bottom: 10px; font-size: 12px; font-weight: 600; let
 .help dt { font-weight: 600; } .help dd { margin: 0; color: var(--soft); }
 
 /* System view */
-.system { grid-template-areas: "pi look" "pi odo" "pi maint" "log log"; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-rows: auto auto auto auto; align-items: start; }
-.a-pi { grid-area: pi; } .a-look { grid-area: look; } .a-log { grid-area: log; } .a-odo { grid-area: odo; } .a-maint { grid-area: maint; }
+.system { grid-template-areas: "pi look" "pi odo" "pi maint" "pi addons" "log log"; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-rows: auto auto auto auto auto; align-items: start; }
+.a-pi { grid-area: pi; } .a-look { grid-area: look; } .a-log { grid-area: log; } .a-odo { grid-area: odo; } .a-maint { grid-area: maint; } .a-addons { grid-area: addons; }
 /* the Pi card takes the full height next to the right column, its parts spread evenly */
 .a-pi { align-self: stretch; justify-content: space-between; }
 @media (max-width: 860px) {
-  .system { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pi" "look" "odo" "maint" "log"; }
+  .system { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pi" "look" "odo" "maint" "addons" "log"; }
 }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .setting p { margin: 0; flex: 1 1 240px; }

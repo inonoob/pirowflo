@@ -11,3 +11,4 @@ services/supervisord.conf
 /trainings/
 maintenance.json
 /athletes.json
+/addons.json

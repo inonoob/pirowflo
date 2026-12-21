@@ -183,6 +183,7 @@
     renderDevices(st, running);
     renderDueNote(st);
     renderAthletes(st);
+    renderAddons(st, running);
   }
 
   // "connections" in the live file (rower program): what the rower, Bluetooth and ANT+ are doing
@@ -1152,6 +1153,56 @@
       if (ok && last && last.maintenance) { last.maintenance.note = on; render(); }
     });
   });
+  // --- Add-ons (System tab): LEDs ---
+  function renderAddons(st, running) {
+    var leds = (st.addons && st.addons.leds) || {};
+    var on = !!leds.enabled;
+    $("sw-leds").setAttribute("aria-checked", String(on));
+    $("leds-bright-row").hidden = !on;
+    $("leds-pulse-row").hidden = !on;
+    document.querySelectorAll("#leds-bright button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.b === (leds.brightness || "medium")));
+    });
+    $("sw-leds-pulse").setAttribute("aria-checked", String(leds.pulse !== false));
+
+    // Session page: an LEDs item in the connections strip, only with the add-on on
+    $("c-leds-item").hidden = !on;
+    document.querySelector(".a-conn .strip").classList.toggle("five", on);
+    if (!on) return;
+    var l = running && st.live && st.live.leds, t = "–";
+    if (running) {
+      switch (l ? l.state : "off") {
+        case "searching": t = "Searching…"; break;
+        case "connecting": t = "Connecting…"; break;
+        case "connected": t = l.name || "Connected"; break;
+        case "lost": t = "Lost, reconnecting…"; break;
+        default: t = "From the next start";
+      }
+    }
+    setText("c-leds", t);
+  }
+
+  function ledsSave(body) {
+    return api("POST", "/api/addons/leds", body).then(function (data) {
+      if (last) last.addons = data.addons;
+      var el = $("addons-error"); el.hidden = true;
+      render();
+      var running = last && ACTIVE.indexOf(last.program.state) >= 0;
+      if (running) toast("Saved. Applies at the next start.");
+    }).catch(function (e) {
+      var el = $("addons-error"); el.textContent = "Could not save: " + e.message; el.hidden = false;
+    });
+  }
+  $("sw-leds").addEventListener("click", function () {
+    ledsSave({ enabled: this.getAttribute("aria-checked") !== "true" });
+  });
+  $("sw-leds-pulse").addEventListener("click", function () {
+    ledsSave({ pulse: this.getAttribute("aria-checked") !== "true" });
+  });
+  document.querySelectorAll("#leds-bright button").forEach(function (b) {
+    b.addEventListener("click", function () { ledsSave({ brightness: b.dataset.b }); });
+  });
+
   $("m-edit-checks").addEventListener("click", function () { mEdit.checks = !mEdit.checks; renderMaint(); });
   $("m-edit-rower").addEventListener("click", function () { mEdit.rower = true; renderMaint(); });
   $("view-maintenance").addEventListener("change", function (e) {

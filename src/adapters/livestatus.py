@@ -13,7 +13,7 @@ import threading
 import time
 from collections import deque
 
-from adapters import connstatus, workout
+from adapters import connstatus, leds, workout
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +73,8 @@ class LiveStatus(threading.Thread):
                 "values": snapshot(values),
                 "workout": workout.current.snapshot(),
                 "connections": connstatus.snapshot(self.interface, "BLE" in self.outputs,
-                                                   "ANT+" in self.outputs, self.ble_clients)}
+                                                   "ANT+" in self.outputs, self.ble_clients),
+                "leds": leds.status()}
         tmp = self.path + ".tmp"
         with open(tmp, "w") as f:
             json.dump(data, f)

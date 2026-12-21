@@ -13,11 +13,15 @@ Defaults:
   when the hci numbers swap after a reboot or a replug.
 - Otherwise the BLE server is on the built-in radio (without one, the first adapter),
   and the rower connection on the USB dongle; with only one radio, that radio does both.
+- The LED add-on (adapters/leds/) connects to its LED controller as a client too. With two
+  or more USB dongles and a built-in radio, the built-in radio (free in that setup) does it;
+  otherwise it shares the radio of the rower connection.
 
 Override with environment variables, e.g. in supervisord.conf:
     PIROWFLO_BLE_ADAPTER=hci0
     PIROWFLO_SMARTROW_ADAPTER=hci1
     PIROWFLO_FTMS_ADAPTER=hci1
+    PIROWFLO_LED_ADAPTER=hci0
 """
 
 import glob
@@ -86,6 +90,32 @@ def smartrow_adapter():
 def ftms_adapter():
     """Adapter name (e.g. 'hci1') for the connection to an FTMS rower."""
     return _client_adapter("PIROWFLO_FTMS_ADAPTER", "FTMS rower")
+
+
+def _default_leds(names, server):
+    built_in = [n for n in names if not _is_usb(n) and n != server]
+    if len(_usb_adapters(names)) >= 2 and built_in:
+        return built_in[0]
+    return _default_client(names, server)
+
+
+def leds_adapter():
+    """Adapter name for the connection to the LED controller (LED add-on)."""
+    name = os.environ.get("PIROWFLO_LED_ADAPTER")
+    if not name:
+        names = _adapters()
+        name = _default_leds(names, os.environ.get("PIROWFLO_BLE_ADAPTER") or _default_server(names))
+    logger.info("LED controller client adapter: %s", name)
+    return name
+
+
+def rower_adapter(interface):
+    """The adapter of the rower connection for an input ("sr", "ftms"), None for the S4 (USB)."""
+    if interface == "sr":
+        return smartrow_adapter()
+    if interface == "ftms":
+        return ftms_adapter()
+    return None
 
 
 class AdapterError(Exception):

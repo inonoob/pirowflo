@@ -89,6 +89,7 @@
         <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg> Bluetooth out</dt><dd id="c-ble">–</dd></div>
         <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radio-tower"/></svg> ANT+ out</dt><dd id="c-antout">–</dd></div>
         <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-heart"/></svg> Heart rate</dt><dd id="c-hr">–</dd></div>
+        <div id="c-leds-item" hidden><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg> LEDs</dt><dd id="c-leds">–</dd></div>
       </dl>
     </div>
 
@@ -373,6 +374,25 @@
         <p class="muted small">Show a short note on the Session page when something is due.</p>
         <button type="button" class="switch" role="switch" aria-checked="true" id="sw-note" aria-label="Note on the Session page"><i></i></button>
       </div>
+    </div>
+
+    <div class="card a-addons">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg> Add-ons</h2>
+      <div class="setting">
+        <p class="muted small"><b>LEDs</b> · Off by default. An LED strip with a Bluetooth LED controller shows your heart rate zone (or power zone) while you row and pulses with every stroke. PiRowFlo finds the controller by itself. Applies at the next start.</p>
+        <button type="button" class="switch" role="switch" aria-checked="false" id="sw-leds" aria-label="LEDs"><i></i></button>
+      </div>
+      <div class="setting" id="leds-bright-row" hidden>
+        <p class="muted small">Brightness</p>
+        <div class="seg" role="group" aria-label="LED brightness" id="leds-bright">
+          <button type="button" data-b="low">Low</button><button type="button" data-b="medium">Medium</button><button type="button" data-b="high">High</button>
+        </div>
+      </div>
+      <div class="setting" id="leds-pulse-row" hidden>
+        <p class="muted small">Pulse on every stroke</p>
+        <button type="button" class="switch" role="switch" aria-checked="true" id="sw-leds-pulse" aria-label="Pulse on every stroke"><i></i></button>
+      </div>
+      <p class="error" id="addons-error" role="alert" hidden></p>
     </div>
 
     <div class="card a-log">

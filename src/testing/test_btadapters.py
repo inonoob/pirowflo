@@ -140,42 +140,49 @@ def fake_radios(tmp_path, radios):
         device.mkdir(parents=True)
         (sysfs / name).symlink_to(device)
     btadapters.SYSFS_BLUETOOTH = str(sysfs)
-    for variable in ("PIROWFLO_BLE_ADAPTER", "PIROWFLO_FTMS_ADAPTER", "PIROWFLO_SMARTROW_ADAPTER"):
+    for variable in ("PIROWFLO_BLE_ADAPTER", "PIROWFLO_FTMS_ADAPTER", "PIROWFLO_SMARTROW_ADAPTER",
+                     "PIROWFLO_LED_ADAPTER"):
         os.environ.pop(variable, None)
 
 
 def jobs():
-    return btadapters.server_adapter(), btadapters.ftms_adapter(), btadapters.smartrow_adapter()
+    """(BLE server, FTMS rower, SmartRow, LED controller)"""
+    return (btadapters.server_adapter(), btadapters.ftms_adapter(), btadapters.smartrow_adapter(),
+            btadapters.leds_adapter())
 
 
 def test_one_radio_does_everything(tmp_path):
     fake_radios(tmp_path, {"hci0": "serial0"})
-    assert jobs() == ("hci0", "hci0", "hci0")
+    assert jobs() == ("hci0", "hci0", "hci0", "hci0")
 
 
 def test_built_in_serves_and_one_dongle_rows(tmp_path):
     fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4"})
-    assert jobs() == ("hci0", "hci1", "hci1")
+    # the LEDs share the dongle with the rower
+    assert jobs() == ("hci0", "hci1", "hci1", "hci1")
 
 
 def test_two_dongles_do_the_rowing_and_leave_the_built_in_free(tmp_path):
     fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4", "hci2": "usb1/1-1.1"})
-    # ordered by USB port, not by hci number: port 1.1 serves, port 1.4 rows
-    assert jobs() == ("hci2", "hci1", "hci1")
+    # ordered by USB port, not by hci number: port 1.1 serves, port 1.4 rows, built-in: LEDs
+    assert jobs() == ("hci2", "hci1", "hci1", "hci0")
 
 
 def test_two_dongles_without_built_in(tmp_path):
     fake_radios(tmp_path, {"hci0": "usb1/1-1.2", "hci1": "usb1/1-1.3"})
-    assert jobs() == ("hci0", "hci1", "hci1")
+    assert jobs() == ("hci0", "hci1", "hci1", "hci1")
 
 
 def test_environment_still_wins(tmp_path):
     fake_radios(tmp_path, {"hci0": "serial0", "hci1": "usb1/1-1.4", "hci2": "usb1/1-1.1"})
     os.environ["PIROWFLO_BLE_ADAPTER"] = "hci0"
     try:
-        assert jobs() == ("hci0", "hci2", "hci2")
+        assert jobs() == ("hci0", "hci2", "hci2", "hci2")  # built-in serves: LEDs share the rower dongle
+        os.environ["PIROWFLO_LED_ADAPTER"] = "hci1"
+        assert btadapters.leds_adapter() == "hci1"
     finally:
         del os.environ["PIROWFLO_BLE_ADAPTER"]
+        os.environ.pop("PIROWFLO_LED_ADAPTER", None)
 
 
 def test_search_keeps_the_result_or_the_error():

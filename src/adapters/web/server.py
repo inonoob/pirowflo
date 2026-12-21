@@ -37,6 +37,7 @@ from adapters import devices  # noqa: E402  (saved devices, shared with the rowe
 from adapters import athletes  # noqa: E402  (athlete settings, read by the rower process)
 from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
 from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
+from adapters import addons  # noqa: E402  (add-ons switched on in the System tab, read by the rower process)
 
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
@@ -521,6 +522,7 @@ def status():
         },
         "devices": devices.load(),
         "athletes": athletes.load(),
+        "addons": addons.load(),
         "scan": scan_status(),
         "choice": read_choice(),
         "maintenance": maintenance_summary(),
@@ -843,6 +845,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_json({"error": "could not save: %s" % e}, 500)
                     return
                 self.send_json({"ok": True, "maintenance": view})
+            elif self.path == "/api/addons/leds":
+                try:
+                    data = addons.set_leds(body)
+                except OSError as e:
+                    self.send_json({"error": "could not save the add-ons: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True, "addons": data})
             elif self.path.startswith("/api/athletes/"):
                 action = self.path[len("/api/athletes/"):]
                 if action not in ATHLETE_ACTIONS:

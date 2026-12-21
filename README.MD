@@ -249,6 +249,12 @@ The page has five tabs (Maintenance only when turned on):
 - **System:** the Pi's address, Wi-Fi signal, CPU temperature and uptime, the Bluetooth radios and ANT+ USB
   stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
   and the **Log** of the current run, useful when something does not connect.
+  - **Add-ons** (off by default): **LEDs** for an addressable LED strip with a small Bluetooth LED
+    controller. While you row, the light takes the colour of your heart rate zone (the power zone without a
+    heart rate, a steady blue without both) and pulses with every stroke; a slow green breath means PiRowFlo
+    is connected and waiting. Brightness and the stroke pulse are set here; changes apply at the next start.
+    PiRowFlo finds the controller by itself and uses the rower's Bluetooth radio, or the built-in radio when
+    two USB dongles do the rowing. The controller's firmware is not part of this repository.
 
 <p align="center">
   <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">
@@ -461,6 +467,8 @@ again from `services/supervisord.conf.orig`, so add your settings again after an
 | `PIROWFLO_SMARTROW_REST_S` | `600` | seconds without rowing before PiRowFlo lets go of the SmartRow so it can switch off; `0` keeps it connected |
 | `PIROWFLO_ANT_DEVICE_NUMBER` | from `/etc/machine-id` | ANT+ device number of the rower, stable per Pi. Watches paired with the old fixed number 57591 have to pair again |
 | `PIROWFLO_ANT_HRM_DEVICE` | `0` (first strap found) | device number of the ANT+ heart rate strap to use |
+| `PIROWFLO_LED_ADAPTER` | the rower's radio (the built-in one if there are two USB dongles) | adapter for the LED add-on's controller |
+| `PIROWFLO_LED_DEVICE` | first LED controller found | MAC address or name of the LED controller to use |
 
 Without a USB dongle, the built-in radio does both the BLE output and the rower connection.
 With two USB dongles, they do the BLE output and the rower connection and the built-in radio is left free
