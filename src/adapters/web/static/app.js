@@ -406,9 +406,9 @@
   }
 
   function showView() {
-    var view = { "#devices": "devices", "#trainings": "trainings", "#maintenance": "maintenance", "#system": "system",
+    var view = { "#devices": "devices", "#trainings": "trainings", "#maintenance": "maintenance", "#leds": "leds", "#system": "system",
                  "#settings": "system" }[location.hash] || "session";
-    ["session", "devices", "trainings", "maintenance", "system"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
+    ["session", "devices", "trainings", "maintenance", "leds", "system"].forEach(function (v) { $("view-" + v).hidden = view !== v; });
     if (view === "trainings" || view === "system") loadTrainings();
     if (view === "maintenance") loadMaint();
     document.querySelectorAll(".tabs a").forEach(function (a) {
@@ -1135,7 +1135,6 @@
     }
     var on = !!(m && m.enabled);
     $("tab-maint").hidden = !on && location.hash !== "#maintenance";
-    document.querySelector(".tabs").classList.toggle("five", !$("tab-maint").hidden);
     $("sw-maint").setAttribute("aria-checked", String(on));
     $("sw-note-row").hidden = !on;
     if (m) $("sw-note").setAttribute("aria-checked", String(m.note !== false));
@@ -1153,55 +1152,96 @@
       if (ok && last && last.maintenance) { last.maintenance.note = on; render(); }
     });
   });
-  // --- Add-ons (System tab): LEDs ---
+  // --- Add-ons (System tab) and the LEDs tab ---
+  // LED colours as the rower program sends them (adapters/leds/effects.py)
+  var LED_HR = ["#969696", "#0078ff", "#00c83c", "#ff8c00", "#ff0000"];
+  var LED_POWER = ["#969696", "#0078ff", "#00c83c", "#ffdc00", "#ff8c00", "#ff0000", "#aa00ff"];
+  var LED_STATE = { searching: ["warn", "Searching…"], connecting: ["warn", "Connecting…"], lost: ["bad", "Lost, reconnecting…"] };
+
+  function ledStatus(st, running) {  // [class, text]
+    var l = running && st.live && st.live.leds;
+    if (!running) return ["", "Connects when you start rowing"];
+    if (l && l.state === "connected") return ["ok", l.name || "Connected"];
+    return LED_STATE[l && l.state] || ["", "From the next start"];
+  }
+
+  function swatches(colours) {
+    return colours.map(function (c, i) {
+      return '<span><i style="--sw:' + c + '"></i>' + (i + 1) + "</span>";
+    }).join("");
+  }
+
+  function setSeg(id, value) {
+    document.querySelectorAll("#" + id + " button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.v === value));
+    });
+  }
+
   function renderAddons(st, running) {
     var leds = (st.addons && st.addons.leds) || {};
     var on = !!leds.enabled;
     $("sw-leds").setAttribute("aria-checked", String(on));
-    $("leds-bright-row").hidden = !on;
-    $("leds-pulse-row").hidden = !on;
-    document.querySelectorAll("#leds-bright button").forEach(function (b) {
-      b.setAttribute("aria-pressed", String(b.dataset.b === (leds.brightness || "medium")));
-    });
-    $("sw-leds-pulse").setAttribute("aria-checked", String(leds.pulse !== false));
+    $("leds-link").hidden = !on;
+    $("tab-leds").hidden = !on && location.hash !== "#leds";
+    document.querySelector(".tabs").classList.toggle("five", !$("tab-maint").hidden || !$("tab-leds").hidden);
 
     // Session page: an LEDs item in the connections strip, only with the add-on on
     $("c-leds-item").hidden = !on;
     document.querySelector(".a-conn .strip").classList.toggle("five", on);
-    if (!on) return;
-    var l = running && st.live && st.live.leds, t = "–";
-    if (running) {
-      switch (l ? l.state : "off") {
-        case "searching": t = "Searching…"; break;
-        case "connecting": t = "Connecting…"; break;
-        case "connected": t = l.name || "Connected"; break;
-        case "lost": t = "Lost, reconnecting…"; break;
-        default: t = "From the next start";
-      }
-    }
-    setText("c-leds", t);
+    var status = ledStatus(st, running);
+    setText("c-leds", on ? (running ? status[1] : "–") : "–");
+
+    // LEDs tab
+    $("l-off").hidden = on;
+    $("l-status").className = "status " + status[0];
+    setText("l-status-text", on ? status[1] : "Off");
+    var mode = leds.colour || "hr";
+    setSeg("l-colour", mode);
+    setText("l-colour-note", {
+      hr: "Zone colours from the athlete's max heart rate (Trainings tab). Without a heart rate: the power zone, without both: your own colour.",
+      power: "Zone colours from the athlete's FTP (Trainings tab), averaged over 10 s. Without FTP: your own colour.",
+      own: "Always your own colour."
+    }[mode]);
+    setHtml("l-zones", mode === "own" ? "" : swatches(mode === "hr" ? LED_HR : LED_POWER));
+    setText("l-own-label", mode === "own" ? "Colour" : "Own colour (without zones)");
+    if (document.activeElement !== $("l-own")) $("l-own").value = leds.own_colour || "#0078ff";
+    if (document.activeElement !== $("l-wait")) $("l-wait").value = leds.waiting_colour || "#00c850";
+    $("l-pulse").setAttribute("aria-checked", String(leds.pulse !== false));
+    setSeg("l-bright", leds.brightness || "medium");
+    setSeg("l-waiting", leds.waiting || "breath");
+    $("l-wait-row").hidden = leds.waiting === "off";
+    $("l-end").setAttribute("aria-checked", String(leds.session_end !== false));
+    document.querySelectorAll("#view-leds button, #view-leds input").forEach(function (el) { el.disabled = !on; });
   }
 
   function ledsSave(body) {
     return api("POST", "/api/addons/leds", body).then(function (data) {
       if (last) last.addons = data.addons;
-      var el = $("addons-error"); el.hidden = true;
+      $("addons-error").hidden = true; $("l-error").hidden = true;
       render();
-      var running = last && ACTIVE.indexOf(last.program.state) >= 0;
-      if (running) toast("Saved. Applies at the next start.");
+      if (last && ACTIVE.indexOf(last.program.state) >= 0) toast("Saved. Applies at the next start.");
     }).catch(function (e) {
-      var el = $("addons-error"); el.textContent = "Could not save: " + e.message; el.hidden = false;
+      ["addons-error", "l-error"].forEach(function (id) { var el = $(id); el.textContent = "Could not save: " + e.message; el.hidden = false; });
     });
   }
-  $("sw-leds").addEventListener("click", function () {
-    ledsSave({ enabled: this.getAttribute("aria-checked") !== "true" });
-  });
-  $("sw-leds-pulse").addEventListener("click", function () {
-    ledsSave({ pulse: this.getAttribute("aria-checked") !== "true" });
-  });
-  document.querySelectorAll("#leds-bright button").forEach(function (b) {
-    b.addEventListener("click", function () { ledsSave({ brightness: b.dataset.b }); });
-  });
+  function ledSwitch(id, key) {
+    $(id).addEventListener("click", function () {
+      var body = {}; body[key] = this.getAttribute("aria-checked") !== "true"; ledsSave(body);
+    });
+  }
+  function ledSeg(id, key) {
+    document.querySelectorAll("#" + id + " button").forEach(function (b) {
+      b.addEventListener("click", function () { var body = {}; body[key] = b.dataset.v; ledsSave(body); });
+    });
+  }
+  ledSwitch("sw-leds", "enabled");
+  ledSwitch("l-pulse", "pulse");
+  ledSwitch("l-end", "session_end");
+  ledSeg("l-colour", "colour");
+  ledSeg("l-bright", "brightness");
+  ledSeg("l-waiting", "waiting");
+  $("l-own").addEventListener("change", function () { ledsSave({ own_colour: this.value }); });
+  $("l-wait").addEventListener("change", function () { ledsSave({ waiting_colour: this.value }); });
 
   $("m-edit-checks").addEventListener("click", function () { mEdit.checks = !mEdit.checks; renderMaint(); });
   $("m-edit-rower").addEventListener("click", function () { mEdit.rower = true; renderMaint(); });

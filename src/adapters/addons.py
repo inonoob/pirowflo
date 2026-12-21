@@ -3,18 +3,26 @@
 Saved in addons.json at the top of the repository (not in git, kept by updates), shared by the
 web page and the rower program:
 
-    {"leds": {"enabled": false, "brightness": "medium", "pulse": true}}
+    {"leds": {"enabled": false, "brightness": "medium", "pulse": true, "colour": "hr",
+              "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#00c850",
+              "session_end": true}}
 
 The rower program reads the file when it starts, so a change applies at the next start.
 
 leds: addressable LEDs (an LED strip) driven by a small Bluetooth LED controller, see
-adapters/leds/. brightness is "low", "medium" or "high"; pulse: the light brightens a little on
-every stroke.
+adapters/leds/ and the LEDs tab of the web page.
+    brightness      "low", "medium" or "high"
+    pulse           the light brightens a little on every stroke
+    colour          while rowing: "hr" (heart rate zone, else power zone, else own colour),
+                    "power" (power zone, else own colour) or "own" (always own_colour)
+    waiting         look while connected without a session: "breath", "steady" or "off"
+    session_end     a short sweep when the session is saved
 """
 
 import json
 import logging
 import os
+import re
 import threading
 
 logger = logging.getLogger(__name__)
@@ -23,7 +31,18 @@ REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__
 ADDONS_FILE = os.environ.get("PIROWFLO_ADDONS_FILE", os.path.join(REPO_DIR, "addons.json"))
 
 BRIGHTNESS = ("low", "medium", "high")
-DEFAULT_LEDS = {"enabled": False, "brightness": "medium", "pulse": True}
+COLOUR = ("hr", "power", "own")
+WAITING = ("breath", "steady", "off")
+DEFAULT_LEDS = {"enabled": False, "brightness": "medium", "pulse": True, "colour": "hr",
+                "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#00c850",
+                "session_end": True}
+BOOLS = ("enabled", "pulse", "session_end")
+CHOICES = {"brightness": BRIGHTNESS, "colour": COLOUR, "waiting": WAITING}
+COLOURS = ("own_colour", "waiting_colour")
+
+
+def _hex(v):
+    return isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None
 
 _lock = threading.Lock()
 
@@ -36,12 +55,15 @@ def _clean(data):
     out = empty()
     leds = data.get("leds") if isinstance(data, dict) else None
     if isinstance(leds, dict):
-        if isinstance(leds.get("enabled"), bool):
-            out["leds"]["enabled"] = leds["enabled"]
-        if leds.get("brightness") in BRIGHTNESS:
-            out["leds"]["brightness"] = leds["brightness"]
-        if isinstance(leds.get("pulse"), bool):
-            out["leds"]["pulse"] = leds["pulse"]
+        for key in BOOLS:
+            if isinstance(leds.get(key), bool):
+                out["leds"][key] = leds[key]
+        for key, allowed in CHOICES.items():
+            if leds.get(key) in allowed:
+                out["leds"][key] = leds[key]
+        for key in COLOURS:
+            if _hex(leds.get(key)):
+                out["leds"][key] = leds[key].lower()
     return out
 
 
@@ -74,15 +96,21 @@ def set_leds(body, path=None):
     with _lock:
         data = load(path)
         leds = data["leds"]
-        for key in ("enabled", "pulse"):
+        for key in BOOLS:
             if key in body:
                 if not isinstance(body[key], bool):
                     raise ValueError("%s must be true or false" % key)
                 leds[key] = body[key]
-        if "brightness" in body:
-            if body["brightness"] not in BRIGHTNESS:
-                raise ValueError("brightness must be one of %s" % ", ".join(BRIGHTNESS))
-            leds["brightness"] = body["brightness"]
+        for key, allowed in CHOICES.items():
+            if key in body:
+                if body[key] not in allowed:
+                    raise ValueError("%s must be one of %s" % (key, ", ".join(allowed)))
+                leds[key] = body[key]
+        for key in COLOURS:
+            if key in body:
+                if not _hex(body[key]):
+                    raise ValueError("%s must be a colour like #0078ff" % key)
+                leds[key] = body[key].lower()
         return save(data, path)
 
 

@@ -250,11 +250,12 @@ The page has five tabs (Maintenance only when turned on):
   stick, the version, **Update PiRowFlo** (see [Updating](#updating)), **Shut down**, day or night mode,
   and the **Log** of the current run, useful when something does not connect.
   - **Add-ons** (off by default): **LEDs** for an addressable LED strip with a small Bluetooth LED
-    controller. While you row, the light takes the colour of your heart rate zone (the power zone without a
-    heart rate, a steady blue without both) and pulses with every stroke; a slow green breath means PiRowFlo
-    is connected and waiting. Brightness and the stroke pulse are set here; changes apply at the next start.
-    PiRowFlo finds the controller by itself and uses the rower's Bluetooth radio, or the built-in radio when
-    two USB dongles do the rowing. The controller's firmware is not part of this repository.
+    controller. Turning it on adds the **LEDs** tab. While you row, the light takes the colour of your heart
+    rate zone (or power zone, or one colour of your choice) and pulses with every stroke; before the first
+    stroke it breathes in a waiting colour, and it sweeps when the session is saved. Colours, brightness, the
+    stroke pulse and the waiting look are set on the LEDs tab; changes apply at the next start. PiRowFlo
+    finds the controller by itself and uses the rower's Bluetooth radio, or the built-in radio when two USB
+    dongles do the rowing. The controller's firmware is not part of this repository.
 
 <p align="center">
   <img src="docs/webserver/web-devices.png" width="720" alt="Devices tab: rower and heart rate strap choice, saved devices">

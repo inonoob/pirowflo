@@ -76,6 +76,28 @@ def test_power_zone_follows_a_10_s_average():
     assert rgb(400, 20) == effects.POWER_COLOURS[6]    # 10 s later only hard strokes count
 
 
+def test_colour_modes_and_own_colour():
+    v = {"heart_rate": 175, "watts": 120}
+    look = effects.Look({"colour": "power", "own_colour": "#ff8800"})
+    assert tuple(look.packet(v, ATHLETE, workout.ACTIVE, 0)[2:5]) == effects.POWER_COLOURS[1]
+    assert tuple(look.packet(v, NO_ZONES, workout.ACTIVE, 1)[2:5]) == (255, 136, 0)
+    look = effects.Look({"colour": "own", "own_colour": "#ff8800"})
+    assert tuple(look.packet(v, ATHLETE, workout.ACTIVE, 0)[2:5]) == (255, 136, 0)
+
+
+def test_waiting_looks():
+    p = effects.Look({"waiting": "steady", "waiting_colour": "#102030"}).packet(None, ATHLETE, workout.IDLE, 0)
+    assert p[1] == protocol.SOLID and tuple(p[2:5]) == (16, 32, 48)
+    p = effects.Look({"waiting": "off"}).packet(None, ATHLETE, workout.IDLE, 0)
+    assert p[1] == protocol.OFF
+
+
+def test_no_sweep_when_turned_off():
+    out = controller.LedOutput([], "s4", {"enabled": True, "session_end": False})
+    out._workout_changed(workout.ENDED, "end")
+    assert out.events.empty()
+
+
 def test_no_pulse_when_turned_off():
     look = effects.Look({"pulse": False})
     p = look.packet({"total_strokes": 33}, ATHLETE, workout.ACTIVE, 0)

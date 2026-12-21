@@ -29,6 +29,7 @@
     <a href="#devices" data-view="devices"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Devices</a>
     <a href="#trainings" data-view="trainings"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg>Trainings</a>
     <a href="#maintenance" data-view="maintenance" id="tab-maint" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg>Maintenance</a>
+    <a href="#leds" data-view="leds" id="tab-leds" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg>LEDs</a>
     <a href="#system" data-view="system"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg>System</a>
   </nav>
   <div class="facts" id="facts">
@@ -311,6 +312,64 @@
     <p id="m-error" class="error merr" role="alert" hidden></p>
 </main>
 
+<main class="wrap leds" id="view-leds" hidden>
+    <div class="card a-loff" id="l-off" hidden>
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg> LEDs are off</h2>
+      <p class="muted small">Turn them on in the <a href="#system">System</a> tab, under Add-ons.</p>
+    </div>
+    <div class="card a-lconn">
+      <div class="row-between">
+        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg> LED controller</h2>
+        <span class="status" id="l-status"><span class="dot"></span><span id="l-status-text">–</span></span>
+      </div>
+      <p class="muted small">An LED strip with a small Bluetooth LED controller. PiRowFlo finds the controller by itself when you start rowing. Changes on this page apply at the next start.</p>
+    </div>
+    <div class="card a-lrow">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg> While rowing</h2>
+      <div class="setting">
+        <p class="muted small">Colour</p>
+        <div class="seg" role="group" aria-label="Colour while rowing" id="l-colour">
+          <button type="button" data-v="hr">HR zone</button><button type="button" data-v="power">Power zone</button><button type="button" data-v="own">One colour</button>
+        </div>
+      </div>
+      <p class="muted small" id="l-colour-note"></p>
+      <div class="lswatches" id="l-zones"></div>
+      <div class="setting">
+        <p class="muted small" id="l-own-label">Own colour</p>
+        <input type="color" class="lcolour" id="l-own" value="#0078ff" aria-label="Own colour">
+      </div>
+      <div class="setting">
+        <p class="muted small">Pulse on every stroke</p>
+        <button type="button" class="switch" role="switch" aria-checked="true" id="l-pulse" aria-label="Pulse on every stroke"><i></i></button>
+      </div>
+      <div class="setting">
+        <p class="muted small">Brightness</p>
+        <div class="seg" role="group" aria-label="LED brightness" id="l-bright">
+          <button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button>
+        </div>
+      </div>
+    </div>
+    <div class="card a-lwait">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-clock"/></svg> Before and after rowing</h2>
+      <div class="setting">
+        <p class="muted small">Connected, waiting for the first stroke</p>
+        <div class="seg" role="group" aria-label="Waiting look" id="l-waiting">
+          <button type="button" data-v="breath">Breath</button><button type="button" data-v="steady">Steady</button><button type="button" data-v="off">Off</button>
+        </div>
+      </div>
+      <div class="setting" id="l-wait-row">
+        <p class="muted small">Waiting colour</p>
+        <input type="color" class="lcolour" id="l-wait" value="#00c850" aria-label="Waiting colour">
+      </div>
+      <div class="setting">
+        <p class="muted small">Colour sweep when the session is saved</p>
+        <button type="button" class="switch" role="switch" aria-checked="true" id="l-end" aria-label="Colour sweep when the session is saved"><i></i></button>
+      </div>
+      <p class="muted small">When PiRowFlo connects, the LEDs glow green for a moment. When you stop PiRowFlo, the controller goes back to its own look.</p>
+    </div>
+    <p id="l-error" class="error lerr" role="alert" hidden></p>
+</main>
+
 <main class="wrap system" id="view-system" hidden>
     <div class="card a-pi">
       <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-cpu"/></svg> Raspberry Pi</h2>
@@ -379,19 +438,10 @@
     <div class="card a-addons">
       <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-lightbulb"/></svg> Add-ons</h2>
       <div class="setting">
-        <p class="muted small"><b>LEDs</b> · Off by default. An LED strip with a Bluetooth LED controller shows your heart rate zone (or power zone) while you row and pulses with every stroke. PiRowFlo finds the controller by itself. Applies at the next start.</p>
+        <p class="muted small"><b>LEDs</b> · Off by default. An LED strip with a Bluetooth LED controller shows your heart rate zone (or power zone) while you row and pulses with every stroke. Adds the LEDs tab. Applies at the next start.</p>
         <button type="button" class="switch" role="switch" aria-checked="false" id="sw-leds" aria-label="LEDs"><i></i></button>
       </div>
-      <div class="setting" id="leds-bright-row" hidden>
-        <p class="muted small">Brightness</p>
-        <div class="seg" role="group" aria-label="LED brightness" id="leds-bright">
-          <button type="button" data-b="low">Low</button><button type="button" data-b="medium">Medium</button><button type="button" data-b="high">High</button>
-        </div>
-      </div>
-      <div class="setting" id="leds-pulse-row" hidden>
-        <p class="muted small">Pulse on every stroke</p>
-        <button type="button" class="switch" role="switch" aria-checked="true" id="sw-leds-pulse" aria-label="Pulse on every stroke"><i></i></button>
-      </div>
+      <p class="muted small" id="leds-link" hidden>Colours, brightness and more on the <a href="#leds">LEDs</a> tab.</p>
       <p class="error" id="addons-error" role="alert" hidden></p>
     </div>
 

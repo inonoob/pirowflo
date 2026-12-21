@@ -16,7 +16,8 @@ def tmpfile():
 
 def test_leds_are_off_by_default():
     path = tmpfile()
-    assert addons.load(path) == {"leds": {"enabled": False, "brightness": "medium", "pulse": True}}
+    assert addons.load(path) == {"leds": addons.DEFAULT_LEDS}
+    assert addons.DEFAULT_LEDS["enabled"] is False
     assert addons.leds(path)["enabled"] is False
 
 
@@ -24,13 +25,16 @@ def test_set_leds_changes_only_what_is_given():
     path = tmpfile()
     addons.set_leds({"enabled": True}, path)
     data = addons.set_leds({"brightness": "high"}, path)
-    assert data["leds"] == {"enabled": True, "brightness": "high", "pulse": True}
+    assert data["leds"] == dict(addons.DEFAULT_LEDS, enabled=True, brightness="high")
+    data = addons.set_leds({"colour": "own", "own_colour": "#FF8800", "waiting": "off", "session_end": False}, path)
+    assert data["leds"]["own_colour"] == "#ff8800" and data["leds"]["waiting"] == "off"
     assert addons.load(path) == data
 
 
 def test_bad_values_are_refused():
     path = tmpfile()
-    for body in ({"enabled": "yes"}, {"brightness": "max"}, {"pulse": 1}, []):
+    for body in ({"enabled": "yes"}, {"brightness": "max"}, {"pulse": 1}, [], {"colour": "rainbow"},
+                 {"own_colour": "red"}, {"waiting_colour": "#12345"}, {"waiting": "blink"}):
         try:
             addons.set_leds(body, path)
         except ValueError:
@@ -46,7 +50,7 @@ def test_a_broken_file_reads_as_off():
     assert addons.leds(path)["enabled"] is False
     with open(path, "w") as f:
         json.dump({"leds": {"enabled": "1", "brightness": "huge", "extra": 3}}, f)
-    assert addons.leds(path) == {"enabled": False, "brightness": "medium", "pulse": True}
+    assert addons.leds(path) == addons.DEFAULT_LEDS
 
 
 if __name__ == "__main__":

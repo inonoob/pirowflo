@@ -6,7 +6,7 @@ LedOutput is a thread of the rower program, started when the add-on is on (Syste
   2. connects, sends "connected" (short green glow),
   3. four times a second works out the look (effects.py) and sends it when it changed, and at
      least once a second so the controller knows PiRowFlo is still there,
-  4. sends "session end" when a session is saved, and "release" when PiRowFlo stops, so the
+  4. sends "session end" when a session is saved (unless turned off), and "release" when PiRowFlo stops, so the
      controller goes back to its own idle look at once,
   5. searches again after a lost connection.
 
@@ -195,6 +195,7 @@ class LedOutput(threading.Thread):
         self.sources = sources          # LatestDeques of the rower values, like LiveStatus
         self.interface = interface
         self.look = effects.Look(settings)
+        self.session_end = settings.get("session_end", True)
         self.clock = clock
         self.pin = os.environ.get("PIROWFLO_LED_DEVICE", "").strip()
         self.stop_event = threading.Event()
@@ -208,7 +209,7 @@ class LedOutput(threading.Thread):
     # --- what to show ---
 
     def _workout_changed(self, state, reason):
-        if state == workout.ENDED:
+        if state == workout.ENDED and self.session_end:
             self.events.put(protocol.EV_SESSION_END)
 
     def values(self):

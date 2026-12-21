@@ -461,3 +461,13 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
   background: var(--text); color: var(--bg); font-size: 14px; font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   opacity: 0; pointer-events: none; transform: translate(-50%, 16px); transition: opacity .2s, transform .2s; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* LEDs tab (LED add-on) */
+.leds { max-width: 1100px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.leds .a-loff, .leds .a-lconn, .leds .lerr { grid-column: 1 / -1; }
+@media (max-width: 960px) { .leds { grid-template-columns: minmax(0, 1fr); } }
+.lcolour { width: 56px; height: 38px; padding: 2px; border: 1px solid var(--line2); border-radius: 10px; background: transparent; cursor: pointer; }
+.lswatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.lswatches span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--soft); }
+.lswatches i { width: 22px; height: 22px; border-radius: 6px; box-shadow: 0 0 10px var(--sw); background: var(--sw); }
+.leds .seg { flex-wrap: wrap; }
