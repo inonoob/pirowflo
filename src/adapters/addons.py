@@ -4,7 +4,7 @@ Saved in addons.json at the top of the repository (not in git, kept by updates),
 web page and the rower program:
 
     {"leds": {"enabled": false, "brightness": "medium", "pulse": true, "colour": "hr",
-              "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#00c850",
+              "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#8c00ff",
               "session_end": true}}
 
 The rower program reads the file when it starts, so a change applies at the next start.
@@ -34,7 +34,7 @@ BRIGHTNESS = ("low", "medium", "high")
 COLOUR = ("hr", "power", "own")
 WAITING = ("breath", "steady", "off")
 DEFAULT_LEDS = {"enabled": False, "brightness": "medium", "pulse": True, "colour": "hr",
-                "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#00c850",
+                "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#8c00ff",
                 "session_end": True}
 BOOLS = ("enabled", "pulse", "session_end")
 CHOICES = {"brightness": BRIGHTNESS, "colour": COLOUR, "waiting": WAITING}

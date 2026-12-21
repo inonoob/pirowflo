@@ -309,16 +309,24 @@ class LedOutput(threading.Thread):
         """Send the looks until the connection is lost or PiRowFlo stops."""
         device = self.device
         device.send(protocol.event(protocol.EV_CONNECTED))
-        last, last_time = None, 0
+        last, last_time, why, sent, start = None, 0, None, 0, time.time()
         while not self._wait(TICK_S):
             if device.connection_lost() and not device.link_up():
+                logger.warning("LEDs: link lost after %d s, %d looks sent, %d write errors, last look %s",
+                               time.time() - start, sent, device.write_errors, why)
                 return
             while not self.events.empty():
-                device.send(protocol.event(self.events.get_nowait()))
+                ev = self.events.get_nowait()
+                logger.info("LEDs: event %d", ev)
+                device.send(protocol.event(ev))
             now = self.clock()
             packet = self.packet(now)
+            if self.look.why != why:
+                why = self.look.why
+                logger.info("LEDs: look %s (%s)", why, packet.hex())
             if packet != last or now - last_time >= KEEPALIVE_S:
                 device.send(packet)
+                sent += 1
                 last, last_time = packet, now
         # stopping: hand the light back at once instead of after the controller's timeout
         try:
@@ -365,8 +373,8 @@ class LedOutput(threading.Thread):
                     continue
                 set_status("connected")
                 self._serve()
-            except Exception as e:  # never stop the rower for the LEDs
-                logger.warning("LEDs: %s", e)
+            except Exception:  # never stop the rower for the LEDs
+                logger.exception("LEDs: error, reconnecting")
             set_status("lost")
             self._close()
             if not self.stop_event.is_set():

@@ -1,7 +1,7 @@
 """What the LEDs show. Whole-light looks only: one colour, its brightness and its timing.
 
     waiting  PiRowFlo is connected, no session running: a slow breath (or steady, or off) in
-             the waiting colour (green by default)
+             the waiting colour (purple by default)
     rowing   "hr": the colour of the heart rate zone; without a heart rate (or without a max
              heart rate for the athlete) the power zone (needs FTP); without both the own colour.
              "power": the power zone, else the own colour. "own": always the own colour.
@@ -28,7 +28,7 @@ HR_COLOURS = [(150, 150, 150),   # below zone 1: as zone 1
 POWER_COLOURS = [(150, 150, 150), (0, 120, 255), (0, 200, 60), (255, 220, 0), (255, 140, 0),
                  (255, 0, 0), (170, 0, 255)]
 STEADY = (0, 120, 255)      # own colour by default
-READY = (0, 200, 80)        # waiting colour by default
+READY = (140, 0, 255)       # waiting colour by default: purple
 READY_PERIOD_MS = 4000
 POWER_AVG_S = 10     # power changes from stroke to stroke: its zone follows a 10 s average
 
@@ -68,6 +68,7 @@ class Look:
         self.waiting = settings.get("waiting", "breath")
         self.waiting_rgb = rgb(settings.get("waiting_colour"), READY)
         self.watts = collections.deque()   # (time, watts) of the last POWER_AVG_S seconds
+        self.why = None                    # what the last look was, e.g. "waiting", "hr 3", for the log
 
     def _avg_watts(self, watts, now):
         if watts and watts > 0:
@@ -94,11 +95,12 @@ class Look:
         state (adapters/workout.py)."""
         if state != workout.ACTIVE or not values:
             self.watts.clear()
+            self.why = "waiting"
             if self.waiting == "off":
                 return protocol.state(protocol.OFF)
             if self.waiting == "steady":
                 return protocol.state(protocol.SOLID, self.waiting_rgb, self.brightness)
             return protocol.state(protocol.BREATH, self.waiting_rgb, self.brightness, period_ms=READY_PERIOD_MS)
-        rgb, _ = self.colour(values, athlete, now)
+        rgb, self.why = self.colour(values, athlete, now)
         stroke = values.get("total_strokes", 0) if self.pulse else 0
         return protocol.state(protocol.SOLID, rgb, self.brightness, stroke=stroke)

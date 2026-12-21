@@ -1254,7 +1254,7 @@
     setHtml("l-zones", mode === "own" ? "" : swatches(mode === "hr" ? LED_HR : LED_POWER));
     setText("l-own-label", mode === "own" ? "Colour" : "Own colour (without zones)");
     if (document.activeElement !== $("l-own")) $("l-own").value = leds.own_colour || "#0078ff";
-    if (document.activeElement !== $("l-wait")) $("l-wait").value = leds.waiting_colour || "#00c850";
+    if (document.activeElement !== $("l-wait")) $("l-wait").value = leds.waiting_colour || "#8c00ff";
     $("l-pulse").setAttribute("aria-checked", String(leds.pulse !== false));
     setSeg("l-bright", leds.brightness || "medium");
     setSeg("l-waiting", leds.waiting || "breath");
