@@ -1259,12 +1259,12 @@
     var mode = leds.colour || "hr";
     setSeg("l-colour", mode);
     setText("l-colour-note", {
-      hr: "Zone colours from the athlete's max heart rate (Trainings tab). Without a heart rate: the power zone, without both: your own colour.",
-      power: "Zone colours from the athlete's FTP (Trainings tab), averaged over 10 s. Without FTP: your own colour.",
+      hr: "Zone colours from the athlete's max heart rate (Trainings tab). Without a heart rate: the power zone, without both: the One colour.",
+      power: "Zone colours from the athlete's FTP (Trainings tab), averaged over 10 s. Without FTP: the One colour.",
       own: "Always your own colour."
     }[mode]);
     setHtml("l-zones", mode === "own" ? "" : swatches(mode === "hr" ? LED_HR : LED_POWER));
-    setText("l-own-label", mode === "own" ? "Colour" : "Own colour (without zones)");
+    $("l-own-row").hidden = mode !== "own";
     if (document.activeElement !== $("l-own")) $("l-own").value = leds.own_colour || "#0078ff";
     if (document.activeElement !== $("l-wait")) $("l-wait").value = leds.waiting_colour || "#8c00ff";
     if (typeof markPresets === "function") markPresets();
