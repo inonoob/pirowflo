@@ -198,3 +198,14 @@ def test_leds_tab_changes_apply_without_a_restart(tmp_path, monkeypatch):
     os.utime(path, (1, 1))   # a new mtime, also on file systems with coarse timestamps
     assert out.packet(102)[2:5] == bytes([0, 0xc8, 0x3c])
     assert protocol.BREATH == out.packet(104)[1]
+
+
+def test_strong_pulse_blends_towards_white():
+    from adapters import workout
+    from adapters.leds import effects
+    values = {"heart_rate": 0, "watts": 0, "total_strokes": 7}
+    soft = effects.Look({"colour": "own"}).packet(values, None, workout.ACTIVE, 0)
+    strong = effects.Look({"colour": "own", "pulse_strength": "strong"}).packet(values, None, workout.ACTIVE, 0)
+    assert soft[7:10] == bytes(3) and strong[7:10] == bytes([255, 255, 255]) and strong[6] == 7
+    off = effects.Look({"colour": "own", "pulse": False, "pulse_strength": "strong"}).packet(values, None, workout.ACTIVE, 0)
+    assert off[6] == 0 and off[7:10] == bytes(3)

@@ -30,6 +30,7 @@ POWER_COLOURS = [(150, 150, 150), (0, 120, 255), (0, 255, 0), (255, 220, 0), (25
 STEADY = (0, 120, 255)      # own colour by default
 READY = (140, 0, 255)       # waiting colour by default: purple
 READY_PERIOD_MS = 4000
+STRONG_PULSE = (255, 255, 255)   # "strong" stroke pulse: blend towards white (soft: the colour itself brightens)
 POWER_AVG_S = 10     # power changes from stroke to stroke: its zone follows a 10 s average
 
 
@@ -63,6 +64,7 @@ class Look:
     def __init__(self, settings):
         self.brightness = BRIGHTNESS.get(settings.get("brightness"), BRIGHTNESS["medium"])
         self.pulse = settings.get("pulse", True)
+        self.pulse_rgb = STRONG_PULSE if settings.get("pulse_strength") == "strong" else (0, 0, 0)
         self.mode = settings.get("colour", "hr")
         self.own = rgb(settings.get("own_colour"), STEADY)
         self.waiting = settings.get("waiting", "breath")
@@ -103,4 +105,5 @@ class Look:
             return protocol.state(protocol.BREATH, self.waiting_rgb, self.brightness, period_ms=READY_PERIOD_MS)
         rgb, self.why = self.colour(values, athlete, now)
         stroke = values.get("total_strokes", 0) if self.pulse else 0
-        return protocol.state(protocol.SOLID, rgb, self.brightness, stroke=stroke)
+        return protocol.state(protocol.SOLID, rgb, self.brightness, stroke=stroke,
+                              pulse_rgb=self.pulse_rgb if self.pulse else (0, 0, 0))

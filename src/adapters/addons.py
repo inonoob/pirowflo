@@ -4,7 +4,7 @@ Saved in addons.json at the top of the repository (not in git, kept by updates),
 web page and the rower program:
 
     {"leds": {"enabled": false, "brightness": "medium", "pulse": true, "colour": "hr",
-              "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#8c00ff",
+              "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#8c00ff", "pulse_strength": "soft",
               "session_end": true}}
 
 The rower program reads the file when it starts, so a change applies at the next start.
@@ -33,11 +33,12 @@ ADDONS_FILE = os.environ.get("PIROWFLO_ADDONS_FILE", os.path.join(REPO_DIR, "add
 BRIGHTNESS = ("low", "medium", "high")
 COLOUR = ("hr", "power", "own")
 WAITING = ("breath", "steady", "off")
+PULSE_STRENGTH = ("soft", "strong")
 DEFAULT_LEDS = {"enabled": False, "brightness": "medium", "pulse": True, "colour": "hr",
                 "own_colour": "#0078ff", "waiting": "breath", "waiting_colour": "#8c00ff",
                 "session_end": True}
 BOOLS = ("enabled", "pulse", "session_end")
-CHOICES = {"brightness": BRIGHTNESS, "colour": COLOUR, "waiting": WAITING}
+CHOICES = {"brightness": BRIGHTNESS, "colour": COLOUR, "waiting": WAITING, "pulse_strength": PULSE_STRENGTH}
 COLOURS = ("own_colour", "waiting_colour")
 
 # What the light does while rowing: one base colour, plus effects on top. Each part says which

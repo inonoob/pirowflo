@@ -1278,6 +1278,8 @@
         (blocked ? ' data-blocked="1"' : "") + ' aria-label="' + esc(e.label) + '"><i></i></button></div>';
     }).join(""));
     setSeg("l-bright", leds.brightness || "medium");
+    setSeg("l-strength", leds.pulse_strength || "soft");
+    $("l-strength-row").hidden = leds.pulse === false;
     setSeg("l-waiting", leds.waiting || "breath");
     $("l-wait-row").hidden = leds.waiting === "off";
     $("l-end").setAttribute("aria-checked", String(leds.session_end !== false));
@@ -1313,6 +1315,7 @@
   ledSwitch("l-end", "session_end");
   ledSeg("l-colour", "colour");
   ledSeg("l-bright", "brightness");
+  ledSeg("l-strength", "pulse_strength");
   ledSeg("l-waiting", "waiting");
   // pure colours one tap away: the browser's colour picker often offers only mixed shades
   var LED_PRESETS = [["Red", "#ff0000"], ["Orange", "#ff8000"], ["Yellow", "#ffff00"], ["Green", "#00ff00"],
