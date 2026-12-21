@@ -273,10 +273,12 @@ class DataLogger(object):
         else:
             values = deepcopy(self.WRValues_standstill)
         strap = ext_hr if ext_hr != 0 and time.time() - ext_hr_time < 30 else 0  # don't report stale values
+        source = "rower" if values['heart_rate'] else None
         if self.hr_choice == "ant":
-            values['heart_rate'] = strap
-        elif values['heart_rate'] == 0 and self.hr_choice != "rower":
-            values['heart_rate'] = strap
+            values['heart_rate'], source = strap, "ant" if strap else None
+        elif values['heart_rate'] == 0 and self.hr_choice != "rower" and strap:
+            values['heart_rate'], source = strap, "ant"
+        connstatus.hr_source(source, self.hr_choice)
         return values
 
     def SendToBLE(self):

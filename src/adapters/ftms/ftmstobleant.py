@@ -165,6 +165,8 @@ class DataLogger():
             if source != self.hr_source:
                 self.hr_source = source
                 logger.info("Heart rate from %s", source or "nowhere (none received lately)")
+                connstatus.hr_source(None if not source else "ant" if source == "ANT+" else "rower",
+                                     self.hr_choice)
             start_time = self.start_time
             elapsed = self.elapsed
             # Standing still: no stroke yet, or no new stroke for STANDSTILL_S. The ComModule

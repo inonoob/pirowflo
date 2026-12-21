@@ -21,6 +21,9 @@ ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
         Also "hr_mode" (auto / fav / manual / pinned), "hr_number" (ANT+ device number of the
         paired strap, null until known), "hr_maker" (from the strap's manufacturer page) and
         "hr_wanted" (the saved strap PiRowFlo looks for, null in Auto).
+    "hr": {"source": "ant", "choice": "auto"}
+        where the heart rate shown comes from: "rower" (the rower's own), "ant" (ANT+ strap) or
+        null (none now); choice: Auto / Rower / ANT+ strap from the Devices tab.
     "rower_mode": {"mode": "fav", "wanted": ["My tablet"]}
         how the rower is picked (see devices.py) and the saved rowers it looks for.
     "seen": [{"kind": "ftms", "name": "Android Tablet", "address": "5A:..", "rssi": -63,
@@ -46,6 +49,7 @@ _last_data = None
 _ant = {"state": "starting", "hr_time": None, "watch_time": None, "hr_mode": "auto",
         "hr_number": None, "hr_maker": None, "hr_wanted": None}
 _rower_mode = {"mode": "auto", "wanted": []}
+_hr = {"source": None, "choice": "auto"}   # where the heart rate comes from now: "rower", "ant" or None
 _seen = {}            # address (or kind+name) -> {"kind", "name", "address", "rssi", "changing", "time"}
 SEEN_MAX = 20
 
@@ -126,6 +130,15 @@ def ant_hr_number():
         return _ant["hr_number"]
 
 
+def hr_source(source, choice=None):
+    """The input adapters: which heart rate is used ("rower", "ant" or None), and the choice
+    from the Devices tab."""
+    with _lock:
+        _hr["source"] = source
+        if choice:
+            _hr["choice"] = choice
+
+
 def rower_mode(mode, wanted=()):
     with _lock:
         _rower_mode["mode"] = mode
@@ -203,6 +216,7 @@ def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None):
         inp = dict(_input)
         ant = dict(_ant)
         mode = dict(_rower_mode)
+        hr = dict(_hr)
         found = [dict(d) for d in _seen.values()]
     inp["kind"] = kind
     inp["data_age_s"] = round(now - _last_data, 1) if _last_data else None
@@ -218,6 +232,7 @@ def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None):
                 "hr_mode": ant["hr_mode"], "hr_number": ant["hr_number"],
                 "hr_maker": ant["hr_maker"], "hr_wanted": ant["hr_wanted"]},
         "rower_mode": mode,
+        "hr": dict(hr),
         "seen": [{k: v for k, v in d.items() if k != "time"} | {"age_s": round(now - d["time"], 1)}
                  for d in sorted(found, key=lambda d: -d["time"])],
     }

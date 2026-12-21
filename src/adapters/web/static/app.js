@@ -213,7 +213,11 @@
     var ant = { off: "Off", starting: "Starting…", error: "Error, see the log",
                 broadcasting: a.watch_heard ? "Broadcasting · watch heard" : "Broadcasting" }[a.enabled ? a.state : "off"];
     setText("c-antout", ant || dash);
-    if (!(live && live.heart_rate > 0)) setText("c-hr", a.enabled && a.hr_strap ? "Strap paired, no beat" : "No signal");
+    // where the heart rate comes from: the rower's own or the ANT+ strap (Devices tab choice)
+    var hr = c.hr || {}, srcName = { rower: "from the rower", ant: "ANT+ strap" }[hr.source];
+    if (live && live.heart_rate > 0) setText("c-hr", live.heart_rate + " bpm" + (srcName ? " · " + srcName : ""));
+    else if (hr.choice === "ant" && !a.enabled) setText("c-hr", "ANT+ strap chosen, but ANT+ is off");
+    else setText("c-hr", a.enabled && a.hr_strap ? "Strap paired, no beat" : "No signal");
   }
 
   // --- Devices view ---
