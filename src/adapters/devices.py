@@ -57,8 +57,8 @@ KINDS = ("ftms", "sr", "hr", "s4", "led")
 BLUETOOTH = ("ftms", "sr", "led")
 MODE_KEYS = ("rower", "hr", "leds")
 HR_SOURCES = ("auto", "rower", "ant")
-FAV_WAIT_S = 10        # Favourites: wait this long for a saved rower before taking any rower
-HR_FALLBACK_S = 20     # Favourites: no beat from the saved strap for this long -> any strap
+FAV_WAIT_S = 30        # Favourites: wait this long for a saved rower before taking any rower
+HR_FALLBACK_S = 30     # Favourites: no beat from the saved strap for this long -> any strap
 MAX_SAVED = 50
 MAX_TEXT = 40
 

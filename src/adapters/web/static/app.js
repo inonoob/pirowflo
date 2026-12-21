@@ -362,7 +362,7 @@
       (scan.ant.found || []).forEach(function (d) { hrRows.push(hrRow(d.ant_number, d.maker, d.bpm, d.rssi, false)); });
       var hmsg = { idle: st.system && st.system.ant_dongle ? "Press Scan to list the heart rate straps in range. Wear the strap (or wet it) so it sends."
                          : "No ANT+ USB stick found.",
-                   running: "Listening for 10 s…",
+                   running: "Listening for 30 s…",
                    error: "Scan failed: " + esc(scan.ant.error),
                    done: "No strap heard. Put the strap on (wet the contacts) and scan again." }[scan.ant.state];
       if (!hrRows.length || scan.ant.state === "error") hrRows.unshift('<li class="empty">' + hmsg + "</li>");

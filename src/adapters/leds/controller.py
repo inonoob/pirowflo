@@ -33,7 +33,7 @@ TICK_S = 0.25           # how often the look is worked out
 KEEPALIVE_S = 1.0       # resend the look at least this often (the controller lets go after 5 s)
 SEARCH_S = 30           # one search; then a pause and the next one
 RETRY_S = 10            # pause after a failed search or a lost connection
-CONNECT_TIMEOUT_S = 20
+CONNECT_TIMEOUT_S = 30
 ATHLETE_RELOAD_S = 10   # the athlete (zones) can change on the web page or by the paired strap
 ROWER_BUSY = ("searching", "connecting", "lost")
 
