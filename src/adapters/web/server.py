@@ -583,7 +583,7 @@ def start_scan(what, scanners=None):
     with _scan_lock:
         if scan_running():
             raise ValueError("A scan is already running.")
-        _scan[what] = {"state": "running", "started": time.time(), "seconds": 10 if what == "led" else 30}
+        _scan[what] = {"state": "running", "started": time.time(), "seconds": 30}
 
     def run():
         # keep the scan's log lines for the log card (they also go to journalctl -u pirowflo-web)

@@ -29,7 +29,7 @@ from adapters import devices
 logger = logging.getLogger(__name__)
 
 SCAN_S = 30
-LED_SCAN_S = 10
+LED_SCAN_S = 30
 LED_SERVICE_UUID = "5fc36514-a2a1-4fd5-a240-43b399e31348"   # adapters/leds/protocol.py
 FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
 SMARTROW_SERVICE_UUID = "00001234-0000-1000-8000-00805f9b34fb"

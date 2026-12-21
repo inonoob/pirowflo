@@ -420,7 +420,7 @@
       setText("led-listtitle", scan.led.time ? "Nearby · scanned " + new Date(scan.led.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Nearby");
       rows = (scan.led.found || []).map(function (d) { return ledRow(d, false); });
       var msg = { idle: "Press Scan to look for LED controllers nearby. Power the controller first.",
-                  running: "Scanning for 10 s…",
+                  running: "Scanning for 30 s…",
                   error: "Scan failed: " + esc(scan.led.error),
                   done: "No LED controller heard. Is it powered and not connected to a phone or another program?" }[scan.led.state];
       if (!rows.length || scan.led.state === "error") rows.unshift('<li class="empty">' + msg + "</li>");
