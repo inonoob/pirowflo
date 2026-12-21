@@ -370,13 +370,8 @@
         <p class="muted small">Stroke rate to row along with</p>
         <span class="lspm"><button type="button" id="l-spm-down" aria-label="Slower">−</button><b id="l-spm">24</b> spm<button type="button" id="l-spm-up" aria-label="Faster">+</button></span>
       </div>
-      <div class="setting">
-        <p class="muted small">Brightness</p>
-        <div class="seg" role="group" aria-label="LED brightness" id="l-bright">
-          <button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button>
-        </div>
-      </div>
     </div>
+    <div class="lcol">
     <div class="card a-lwait">
       <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-clock"/></svg> Before and after rowing</h2>
       <div class="setting">
@@ -389,11 +384,21 @@
         <p class="muted small">Waiting colour</p>
         <span class="lpick"><span class="lpresets" data-for="l-wait"></span><input type="color" class="lcolour" id="l-wait" value="#8c00ff" aria-label="Waiting colour"></span>
       </div>
+    </div>
+    <div class="card a-lset">
+      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg> Settings</h2>
+      <div class="setting">
+        <p class="muted small">Brightness</p>
+        <div class="seg" role="group" aria-label="LED brightness" id="l-bright">
+          <button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button>
+        </div>
+      </div>
       <div class="setting">
         <p class="muted small">Colour sweep when the session is saved</p>
         <button type="button" class="switch" role="switch" aria-checked="true" id="l-end" aria-label="Colour sweep when the session is saved"><i></i></button>
       </div>
       <p class="muted small">When PiRowFlo connects, the LEDs glow green for a moment. When you stop PiRowFlo, the controller goes back to its own look.</p>
+    </div>
     </div>
     <p id="l-error" class="error lerr" role="alert" hidden></p>
 </main>

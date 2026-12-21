@@ -481,3 +481,4 @@ a.btn-sm { display: inline-flex; align-items: center; text-decoration: none; }
 .lswatches span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--soft); }
 .lswatches i { width: 22px; height: 22px; border-radius: 6px; box-shadow: 0 0 10px var(--sw); background: var(--sw); }
 .leds .seg { flex-wrap: wrap; }
+.lcol { display: grid; gap: 24px; align-content: start; min-width: 0; }
