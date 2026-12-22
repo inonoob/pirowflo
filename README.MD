@@ -183,7 +183,7 @@ The page has five tabs (Maintenance only when turned on):
     session and stops PiRowFlo (rower, Bluetooth and ANT+). Stop first to change the rower or outputs.
   - **Connections:** which rower is connected, which app or device is connected over Bluetooth, whether
     ANT+ is broadcasting (and a watch was heard) and the heart rate.
-  - **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated every second.
+  - **Live:** pace per 500 m, stroke rate, power, distance, time and heart rate, updated as soon as they change.
   - **Save session** (while you row) ends the session on the Pi and PiRowFlo keeps running for
     the next one: the FIT file is saved right away, Bluetooth apps get the FTMS "stopped by the user" and
     "post-workout" status, and the ANT+ rower switches to "finished". **Stop connection** (or **KEY2** on the

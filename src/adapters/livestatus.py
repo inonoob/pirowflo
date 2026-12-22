@@ -2,8 +2,10 @@
 
 The rower adapters (S4, SmartRow, FTMS) hand their values to the BLE and ANT+ threads through
 deques that those threads empty. LatestDeque remembers the last value appended, and LiveStatus
-writes it every 0.5 s to a small JSON file that the screen process reads. The file is written
-to a temporary name and renamed, so the screen never reads half a file.
+writes it to a small JSON file that the screen process and the web page read: right after a value
+changed (checked 10 times a second) and at least every 0.5 s. Where /tmp is on the SD card
+instead of in memory, only every 0.5 s, to spare the card. The file is written to a temporary
+name and renamed, so nobody reads half a file.
 """
 
 import json
@@ -18,7 +20,8 @@ from adapters import connstatus, workout
 logger = logging.getLogger(__name__)
 
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
-INTERVAL_S = 0.5
+INTERVAL_S = 0.5   # the file is rewritten at least this often, so readers know it is live
+FAST_S = 0.1       # how often a changed value is looked for (the adapters hand them out as often)
 
 
 class LatestDeque(deque):
@@ -53,6 +56,21 @@ def snapshot(values):
     }
 
 
+def in_memory(path, mounts="/proc/mounts"):
+    """Whether path is on a file system in memory (tmpfs), so writing often costs no SD card wear."""
+    path = os.path.realpath(path)
+    best, kind = "", None
+    try:
+        with open(mounts) as f:
+            for line in f:
+                _device, mount, fstype = line.split()[:3]
+                if (path + "/").startswith(mount.rstrip("/") + "/") and len(mount) >= len(best):
+                    best, kind = mount, fstype
+    except (OSError, ValueError):
+        return False
+    return kind in ("tmpfs", "ramfs")
+
+
 class LiveStatus(threading.Thread):
 
     def __init__(self, sources, interface, outputs, path=LIVE_FILE):
@@ -67,8 +85,11 @@ class LiveStatus(threading.Thread):
             from adapters import btadapters
             self.ble_clients = connstatus.BleClients(btadapters.server_adapter())
 
+    def latest(self):
+        return next((s.latest for s in self.sources if s.latest is not None), None)
+
     def write_once(self):
-        values = next((s.latest for s in self.sources if s.latest is not None), None)
+        values = self.latest()
         data = {"time": time.time(), "interface": self.interface, "outputs": self.outputs,
                 "values": snapshot(values),
                 "workout": workout.current.snapshot(),
@@ -81,9 +102,17 @@ class LiveStatus(threading.Thread):
 
     def run(self):
         errors = 0
-        while not self.stop_event.wait(INTERVAL_S):
+        fast = in_memory(os.path.dirname(self.path))
+        logger.info("Live values for the web page and the screen: up to %d times per second",
+                    round(1 / (FAST_S if fast else INTERVAL_S)))
+        written, written_at = None, 0
+        while not self.stop_event.wait(FAST_S if fast else INTERVAL_S):
             try:
-                self.write_once()
+                now = time.monotonic()
+                state = (snapshot(self.latest()), workout.current.snapshot())
+                if state != written or now - written_at >= INTERVAL_S:
+                    self.write_once()
+                    written, written_at = state, now
             except Exception as e:  # the screen is optional: never stop the rower for it
                 errors += 1
                 if errors <= 3:

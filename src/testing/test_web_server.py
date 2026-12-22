@@ -128,6 +128,32 @@ def test_file_fallback_shows_only_the_last_run():
     assert server.last_run_lines(lines[1:2]) == lines[1:2]
 
 
+def test_live_changes_only_sends_new_values(tmp_path):
+    import itertools
+    import json
+    import time
+    path = str(tmp_path / "live.json")
+    old, server.LIVE_FILE = server.LIVE_FILE, path
+
+    def write(distance):
+        with open(path + ".tmp", "w") as f:
+            json.dump({"time": time.time(), "values": {"distance_m": distance},
+                       "workout": {"state": "active"}, "connections": {}}, f)
+        os.replace(path + ".tmp", path)
+    # one step per check: new value, same value written again, new value, stopped, then quiet
+    steps = iter([lambda: write(1), lambda: write(1), lambda: write(2), lambda: os.remove(path)])
+    now = itertools.count()
+    try:
+        got = server.live_changes(wait=lambda s: next(steps, lambda: None)(),
+                                  clock=lambda: next(now) / 10)
+        first, second, third = next(got), next(got), next(got)
+    finally:
+        server.LIVE_FILE = old
+    assert first["values"] == {"distance_m": 1} and first["workout"] == {"state": "active"}
+    assert second["values"] == {"distance_m": 2}
+    assert third is None  # nothing new: only a sign of life
+
+
 def test_every_maintenance_action_is_allowed():
     # the page posts to /api/maintenance/<action>: each action the handler knows must be let through
     import inspect
