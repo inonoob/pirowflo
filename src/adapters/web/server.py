@@ -6,7 +6,8 @@ advanced use). Only the Python standard library is used, so it runs light on a P
 - The page is three static files in static/ (no build step, no framework).
 - Programs are started and stopped through supervisord's XML-RPC interface on 127.0.0.1:9001,
   the same programs the supervisord page and the OLED screen use.
-- Live values come from /tmp/pirowflo-live.json, which the rower process writes every 0.5 s.
+- Live values come from /tmp/pirowflo-live.json, which the rower process writes as they change
+  (adapters/livestatus.py). /api/live pushes them to the page (server-sent events).
 
 Run: python3 src/adapters/web/server.py [--port 80] [--host 0.0.0.0]
 """
@@ -41,6 +42,9 @@ from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintena
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
 LIVE_MAX_AGE_S = 3
+LIVE_CHECK_S = 0.1       # /api/live: how often to look for new values
+LIVE_KEEPALIVE_S = 5     # /api/live: a sign of life this often, also to notice pages that are gone
+LIVE_MAX_STREAMS = 8     # pages with pushed values at the same time; more pages still poll
 PROGRAM_LOG_FILE = os.path.join(REPO_DIR, "src", "pirowflo.log")  # see src/logging.conf
 
 # Same program names as services/supervisord.conf.orig and the OLED screen (screen/settings.py)
@@ -469,6 +473,33 @@ def read_live(now=None):
     return data
 
 
+_live_streams = threading.BoundedSemaphore(LIVE_MAX_STREAMS)
+
+
+def live_changes(wait=time.sleep, clock=time.monotonic):
+    """The live values each time they change, as {"time", "values", "workout"}; None after
+    LIVE_KEEPALIVE_S without a change. Never ends. The file is only read when it was rewritten."""
+    seen = sent = None
+    sent_at = clock()
+    while True:
+        try:
+            st = os.stat(LIVE_FILE)
+            version = (st.st_mtime_ns, st.st_ino)
+        except OSError:
+            version = None  # not running
+        if version != seen:
+            seen = version
+            data = read_live() if version else None
+            state = {k: data.get(k) for k in ("values", "workout")} if data else None
+            if state and state != sent:
+                sent, sent_at = state, clock()
+                yield dict(state, time=data["time"])
+        if clock() - sent_at >= LIVE_KEEPALIVE_S:
+            sent_at = clock()
+            yield None
+        wait(LIVE_CHECK_S)
+
+
 def git_version():
     try:
         out = subprocess.run(["git", "-C", REPO_DIR, "log", "-1", "--format=%h %cs"],
@@ -759,12 +790,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_live(self):
+        """Push the live values to the page as they change, until the page goes away."""
+        if not _live_streams.acquire(blocking=False):
+            self.send_json({"error": "too many pages open"}, 503)
+            return
+        try:
+            # send each value at once, and give up on a phone that left the Wi-Fi after 15 s
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            if hasattr(socket, "TCP_USER_TIMEOUT"):
+                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15000)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            for data in live_changes():
+                self.wfile.write(b"data: %s\n\n" % json.dumps(data).encode() if data else b":\n\n")
+        except OSError:
+            pass  # the page was closed
+        finally:
+            _live_streams.release()
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/":
             self.send_static("index.html")
         elif path == "/api/status":
             self.send_json(status())
+        elif path == "/api/live":
+            self.send_live()
         elif path == "/api/log":
             self.send_json(log_view())
         elif path == "/api/trainings":

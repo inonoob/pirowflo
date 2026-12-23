@@ -1,4 +1,5 @@
 // PiRowFlo web interface. Plain JavaScript, no framework: polls /api/status once a second.
+// While PiRowFlo runs, the live values are pushed by /api/live as they change.
 (function () {
   "use strict";
 
@@ -87,6 +88,32 @@
   }
 
   // --- rendering ---
+  // The live values and the connections: on every status answer and every pushed value
+  function renderLive() {
+    var st = last, running = ACTIVE.indexOf(st.program.state) >= 0;
+    var live = running && st.live && st.live.values && Object.keys(st.live.values).length ? st.live.values : null;
+    var dash = "–";
+    setText("m-pace", live && live.pace_s > 0 ? clock(live.pace_s) : dash);
+    setText("m-spm", live ? String(Math.round(live.spm)) : dash);
+    // S4 only: drive time and recovery:drive ratio under the stroke rate
+    setText("m-ratio", live && live.ratio > 0 ? "Drive " + live.drive_s.toFixed(1) + " s · 1 : " + live.ratio.toFixed(1) : "");
+    setText("m-watts", live ? String(Math.round(live.watts)) : dash);
+    setText("m-dist", live ? thousands(live.distance_m) : dash);
+    // SmartRow only: work per stroke under the power, stroke length under the distance
+    var work = [];
+    if (live && live.work_j > 0) work.push("Work " + Math.round(live.work_j) + " J");
+    if (live && live.force_n > 0) work.push("Peak " + Math.round(live.force_n) + " N");
+    setText("m-work", work.join(" · "));
+    setText("m-stroke", live && live.stroke_length_cm > 0 ? "Stroke length " + (live.stroke_length_cm / 100).toFixed(2) + " m" : "");
+    setText("m-time", live ? clock(live.elapsed_s) : dash);
+    setText("m-hr", live && live.heart_rate > 0 ? String(live.heart_rate) : dash);
+    setText("live-note", live ? (pushing() ? "updates instantly" : "updates every second") : (running ? "waiting for the rower…" : "start a session to see live data"));
+
+    // connections
+    setText("c-hr", live && live.heart_rate > 0 ? live.heart_rate + " bpm" : "No signal");
+    renderConnections(running && st.live ? st.live.connections : null, live, running);
+  }
+
   function render() {
     var st = last;
     var prog = st ? st.program : { state: "CONNECTING" };
@@ -155,28 +182,7 @@
     setText("s-kernel", sys.kernel || "–");
     setText("f-version", sys.version || "–");
 
-    // live values
-    var live = running && st.live && st.live.values && Object.keys(st.live.values).length ? st.live.values : null;
-    var dash = "–";
-    setText("m-pace", live && live.pace_s > 0 ? clock(live.pace_s) : dash);
-    setText("m-spm", live ? String(Math.round(live.spm)) : dash);
-    // S4 only: drive time and recovery:drive ratio under the stroke rate
-    setText("m-ratio", live && live.ratio > 0 ? "Drive " + live.drive_s.toFixed(1) + " s · 1 : " + live.ratio.toFixed(1) : "");
-    setText("m-watts", live ? String(Math.round(live.watts)) : dash);
-    setText("m-dist", live ? thousands(live.distance_m) : dash);
-    // SmartRow only: work per stroke under the power, stroke length under the distance
-    var work = [];
-    if (live && live.work_j > 0) work.push("Work " + Math.round(live.work_j) + " J");
-    if (live && live.force_n > 0) work.push("Peak " + Math.round(live.force_n) + " N");
-    setText("m-work", work.join(" · "));
-    setText("m-stroke", live && live.stroke_length_cm > 0 ? "Stroke length " + (live.stroke_length_cm / 100).toFixed(2) + " m" : "");
-    setText("m-time", live ? clock(live.elapsed_s) : dash);
-    setText("m-hr", live && live.heart_rate > 0 ? String(live.heart_rate) : dash);
-    setText("live-note", live ? "updates every second" : (running ? "waiting for the rower…" : "start a session to see live data"));
-
-    // connections
-    setText("c-hr", live && live.heart_rate > 0 ? live.heart_rate + " bpm" : "No signal");
-    renderConnections(running && st.live ? st.live.connections : null, live, running);
+    renderLive();
     var radios = sys.bluetooth_adapters || [];
     setText("c-bt", radios.length ? radios.map(function (r) { return r.usb ? "USB" : "built-in"; }).join(" + ") : "Not found");
     setText("c-ant", sys.ant_dongle ? "Found" : "Not found");
@@ -423,9 +429,48 @@
   }
 
   // --- data ---
+  // Pushed live values (/api/live), only while PiRowFlo runs and the page is on the screen.
+  // Without them (old browser, connection lost) the page keeps its values from the status poll.
+  var stream = null, streamTriedAt = 0, pushed = null;
+  function pushing() { return !!stream && stream.readyState === 1; }
+  function followLive() {
+    var want = !!window.EventSource && !document.hidden && !!last && ACTIVE.indexOf(last.program.state) >= 0;
+    if (stream && (!want || stream.readyState === 2)) { stream.close(); stream = null; }
+    if (!want || stream || Date.now() - streamTriedAt < 5000) return;
+    streamTriedAt = Date.now();
+    stream = new EventSource("/api/live");
+    stream.onmessage = function (e) {
+      pushed = JSON.parse(e.data);
+      if (last && last.live) { usePushed(last); renderLive(); }
+    };
+  }
+  function usePushed(st) {  // the pushed values, unless this status answer is newer
+    if (pushed && st.live && pushed.time >= st.live.time) {
+      st.live.values = pushed.values;
+      st.live.workout = pushed.workout;
+    }
+  }
+
+  var pollTimer = null, polling = null;
   function poll() {
-    api("GET", "/api/status").then(function (data) {
+    if (polling) return polling;
+    clearTimeout(pollTimer);
+    polling = getStatus().then(function () {
+      polling = null;
+      followLive();
+      render();
+      var state = last && last.program.state;
+      // a little faster while it starts or stops
+      pollTimer = setTimeout(poll, document.hidden ? 5000 : state === "STARTING" || state === "STOPPING" ? 500 : 1000);
+    });
+    return polling;
+  }
+  function pollNow() { return polling ? polling.then(poll) : poll(); }  // an answer from after this moment
+
+  function getStatus() {
+    return api("GET", "/api/status").then(function (data) {
       last = data;
+      usePushed(data);
       // follow a choice made on the OLED screen (or on another phone)
       if (data.choice && Date.now() - choiceSentAt > 3000 && choice.outputs.length &&
           (data.choice.input !== choice.input || data.choice.outputs.slice().sort().join() !== choice.outputs.slice().sort().join())) {
@@ -450,9 +495,6 @@
       lastScanState = scanState;
     }).catch(function () {
       last = last ? Object.assign({}, last, { supervisor: false, program: { state: "NO SUPERVISOR", outputs: [] } }) : null;
-    }).then(function () {
-      render();
-      setTimeout(poll, document.hidden ? 5000 : 1000);
     });
   }
 
@@ -473,10 +515,14 @@
   function action(path, body) {
     busy = true; showError(""); render();
     return api("POST", path, body).catch(function (e) { showError(e.message); })
+      .then(pollNow)  // show the new state at once
       .then(function () { busy = false; render(); });
   }
 
   // --- events ---
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) followLive(); else { streamTriedAt = 0; pollNow(); }
+  });
   document.querySelectorAll("[data-input]").forEach(function (b) {
     b.addEventListener("click", function () { choice.input = b.dataset.input; save(); render(); });
   });
