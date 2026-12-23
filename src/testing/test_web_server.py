@@ -161,3 +161,18 @@ def test_every_maintenance_action_is_allowed():
     for action in server.MAINTENANCE_ACTIONS:
         assert 'action == "%s"' % action in src
     assert "reset_odometer" in server.MAINTENANCE_ACTIONS
+
+
+def test_all_pages_are_one_document():
+    # the menu only stays still if nothing is loaded between Rowing and the other pages
+    import threading
+    import urllib.request
+    httpd = server.Server(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        base = "http://127.0.0.1:%d" % httpd.server_address[1]
+        page, rowing = [urllib.request.urlopen(base + path, timeout=5).read() for path in ("/", "/rowing")]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert page == rowing and b'id="stage"' in page and b"pages.js" in page

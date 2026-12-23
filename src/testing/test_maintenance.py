@@ -3,10 +3,8 @@
 Run with: python -m pytest src/testing/test_maintenance.py
 """
 
-import json
 import os
 import sys
-import tempfile
 
 import pytest
 
@@ -18,7 +16,7 @@ from adapters.livestatus import LatestDeque  # noqa: E402
 from adapters.trainings import recorder, store  # noqa: E402
 
 DAY = 86400
-T0 = 1797148320  # 2026-12-13
+T0 = 1797000000  # 2026-12-11
 
 
 @pytest.fixture(autouse=True)

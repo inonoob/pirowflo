@@ -48,7 +48,10 @@ def manufacturer_for(interface, rower_type=None, name=None):
 # base types: (number, size, struct code, invalid value)
 TYPES = {
     "enum": (0x00, 1, "B", 0xFF),
+    "sint8": (0x01, 1, "b", 0x7F),
     "uint8": (0x02, 1, "B", 0xFF),
+    "string": (0x07, 1, "B", 0),
+    "byte": (0x0D, 1, "B", 0xFF),
     "uint16": (0x84, 2, "H", 0xFFFF),
     "uint32": (0x86, 4, "I", 0xFFFFFFFF),
     "uint32z": (0x8C, 4, "I", 0),
@@ -98,6 +101,12 @@ EVENT_TIMER, EVENT_LAP, EVENT_SESSION, EVENT_ACTIVITY = 0, 9, 8, 26
 EVENT_TYPE_START, EVENT_TYPE_STOP = 0, 1
 EVENT_TYPE_STOP_ALL = 4
 LAP_TRIGGER_DISTANCE, LAP_TRIGGER_SESSION_END = 2, 7
+
+
+def manufacturer_of(data):
+    """The maker in a FIT file that activity() wrote: the second value of its first message."""
+    n = 14 + 6 + 3 * len(FIELDS[FILE_ID])             # file header, definition message
+    return struct.unpack_from("<H", data, n + 2)[0]
 
 
 def fit_time(unix_s):
@@ -152,10 +161,11 @@ def _extra_fields(hr, power):
 class FitWriter:
     """Collects messages; bytes() gives the finished file."""
 
-    def __init__(self, extra=None):
+    def __init__(self, extra=None, developer=None):
         self.body = bytearray()
         self.local = {}         # global message number -> local message type
         self.extra = extra or {}  # global message number -> more fields (athlete settings)
+        self.developer = developer or {}  # the same for developer fields (rowingfit.py)
         self.fields = {}
 
     def write(self, mesg, **values):
@@ -164,19 +174,24 @@ class FitWriter:
             if local > 15:
                 raise ValueError("too many message types")
             fields = FIELDS[mesg] + self.extra.get(mesg, [])
+            developer = self.developer.get(mesg, [])
             self.local[mesg] = local
-            self.fields[mesg] = fields
-            self.body += struct.pack("<BBBHB", 0x40 | local, 0, 0, mesg, len(fields))
+            self.fields[mesg] = fields + developer
+            self.body += struct.pack("<BBBHB", 0x40 | (0x20 if developer else 0) | local, 0, 0, mesg, len(fields))
             for f in fields:
                 base, size, _code, _invalid = TYPES[f[2]]
                 count = f[4] if len(f) > 4 else 1      # arrays (time in zones)
                 self.body += struct.pack("<BBB", f[0], size * count, base)
+            if developer:
+                self.body += struct.pack("<B", len(developer))
+                for f in developer:                    # 0: the only developer data index we use
+                    self.body += struct.pack("<BBB", f[0], TYPES[f[2]][1] * (f[4] if len(f) > 4 else 1), 0)
         data = bytearray(struct.pack("<B", self.local[mesg]))
         for f in self.fields[mesg]:
             _num, name, typ, scale = f[:4]
             count = f[4] if len(f) > 4 else 1
             v = values.get(name)
-            vs = (list(v) + [None] * count)[:count] if count > 1 else [v]
+            vs = (list(v or ()) + [None] * count)[:count] if count > 1 else [v]
             for v in vs:
                 data += _pack(typ, v, scale)
         self.body += data
@@ -222,14 +237,20 @@ def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, seria
                 cadence=r["spm"], power=r["watts"], heart_rate=_nz(r["hr"]),
                 total_cycles=r["strokes"], calories=r["kcal"])
         while li < len(laps) and laps[li]["end"] <= r["t"]:
-            _write_lap(w, li, laps[li], load)
+            write_lap(w, li, laps[li], load)
             li += 1
     while li < len(laps):
-        _write_lap(w, li, laps[li], load)
+        write_lap(w, li, laps[li], load)
         li += 1
 
     w.write(EVENT, timestamp=fit_time(end), event=EVENT_TIMER, event_type=EVENT_TYPE_STOP_ALL, event_group=0)
-    s = summary
+    write_end(w, summary, len(laps), load)
+    return w.bytes()
+
+
+def write_end(w, s, num_laps, load, **more):
+    """The session and activity messages. more: values of extra session fields."""
+    start, end = s["start"], s["end"]
     w.write(SESSION, message_index=0, timestamp=fit_time(end), event=EVENT_SESSION, event_type=EVENT_TYPE_STOP,
             start_time=fit_time(start), sport=SPORT_FITNESS_EQUIPMENT, sub_sport=SUB_SPORT_INDOOR_ROWING,
             total_elapsed_time=s["duration_s"], total_timer_time=s["duration_s"],
@@ -238,13 +259,11 @@ def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, seria
             avg_heart_rate=_nz(s["avg_hr"]), max_heart_rate=_nz(s["max_hr"]), min_heart_rate=_nz(s["min_hr"]),
             avg_cadence=s["avg_spm"], max_cadence=s["max_spm"],
             avg_power=s["avg_watts"], max_power=s["max_watts"],
-            first_lap_index=0, num_laps=len(laps), trigger=0,
+            first_lap_index=0, num_laps=num_laps, trigger=0,
             avg_stroke_distance=_nz(s["stroke_distance_m"]), total_work=s["work_j"],
-            **_load_values(load, "session"))
-    utc_offset = _utc_offset(end)
+            **_load_values(load, "session"), **more)
     w.write(ACTIVITY, timestamp=fit_time(end), total_timer_time=s["duration_s"], num_sessions=1, type=0,
-            event=EVENT_ACTIVITY, event_type=EVENT_TYPE_STOP, local_timestamp=fit_time(end) + utc_offset)
-    return w.bytes()
+            event=EVENT_ACTIVITY, event_type=EVENT_TYPE_STOP, local_timestamp=fit_time(end) + _utc_offset(end))
 
 
 def _load_values(load, key, index=None):
@@ -262,7 +281,7 @@ def _load_values(load, key, index=None):
     return out
 
 
-def _write_lap(w, index, lap, load=None):
+def write_lap(w, index, lap, load=None, **more):
     w.write(LAP, message_index=index, timestamp=fit_time(lap["end"]), event=EVENT_LAP, event_type=EVENT_TYPE_STOP,
             start_time=fit_time(lap["start"]), total_elapsed_time=lap["time_s"], total_timer_time=lap["time_s"],
             total_distance=lap["distance_m"], total_cycles=lap["strokes"], total_calories=lap["kcal"],
@@ -270,10 +289,10 @@ def _write_lap(w, index, lap, load=None):
             avg_heart_rate=_nz(lap["avg_hr"]), max_heart_rate=_nz(lap["max_hr"]),
             avg_cadence=lap["avg_spm"], max_cadence=lap["max_spm"],
             avg_power=lap["avg_watts"], max_power=lap["max_watts"],
-            lap_trigger=LAP_TRIGGER_DISTANCE if lap["full"] else LAP_TRIGGER_SESSION_END,
+            lap_trigger=lap.get("trigger", LAP_TRIGGER_DISTANCE if lap["full"] else LAP_TRIGGER_SESSION_END),
             sport=SPORT_FITNESS_EQUIPMENT, sub_sport=SUB_SPORT_INDOOR_ROWING,
             avg_stroke_distance=_nz(lap["strokes"] and lap["distance_m"] / lap["strokes"]),
-            total_work=lap["work_j"], **_load_values(load or {}, "laps", index))
+            total_work=lap["work_j"], **_load_values(load or {}, "laps", index), **more)
 
 
 def _utc_offset(unix_s):

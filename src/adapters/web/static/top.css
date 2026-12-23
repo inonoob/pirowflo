@@ -1,0 +1,79 @@
+/* What all pages share: fonts, the colours with a meaning (the others are in colours.css), the size of 1rem, and the header with the menu.
+   Sizes are in rem. On a computer or a tablet on its side 1rem follows the window, so a page that
+   is drawn at 1280 x 690 (1rem = 16px) fits smaller tablets too without scrolling. */
+@font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-400.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url(fonts/barlow-latin-500.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(fonts/barlow-latin-600.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; font-display: swap; src: url(fonts/barlow-condensed-latin-500.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(fonts/barlow-condensed-latin-600.woff2) format("woff2"); }
+:root {
+  --ok: #6FD39A; --warn: #E8A24A; --danger: #FFC2B5; --red: #FF4B45; --note: #4A3A16; --note-text: #FFE9B8;
+  --z1: #8A9BA4; --z2: #4FA3E0; --z3: #6FD39A; --z4: #E8A24A; --z5: #E8705A;
+  --p4: #E3CF57; --p5: #E8A24A; --p6: #E8705A; --p7: #A678D8;
+  color-scheme: dark;
+}
+/* Day: light colours for a bright room */
+:root[data-theme="day"] {
+  --ok: #1E8A4C; --warn: #995600; --danger: #A82A1C; --red: #D0181A; --note: #FFEFC2; --note-text: #523C00;
+  --z1: #7A8B94; --z2: #2F86C6; --z3: #35A868; --z4: #DB8A22; --z5: #D2513A;
+  --p4: #C7AE1E; --p5: #DB8A22; --p6: #D2513A; --p7: #8A56C2;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* The colour is on html too: then the one of body covers what lies behind the page (the video of awake.js) */
+html { background: var(--bg); font-size: clamp(12px, min(1.25vw, 2.318vh), 19px); -webkit-text-size-adjust: 100%; }
+@media (max-width: 860px) { html { font-size: 16px; } }
+.ic { width: 1.125rem; height: 1.125rem; flex: none; display: block; }
+
+/* All pages are in one document (pages.js): Rowing and Progress in #stage, the others in main */
+:root:not(.rowing) #stage, .rowing main, .rowing #toast { display: none; }
+
+/* Header */
+/* 100vw - 100% is the scroll bar: with or without one the menu is in the same place */
+.top { flex: none; min-height: 4.5rem; padding: 0.5rem calc(1.75rem - (100vw - 100%)) 0.5rem 3rem; display: flex; align-items: center; gap: 0.75rem; font: 400 1.0625rem/1.4 Barlow, system-ui, sans-serif; }
+.brand { display: flex; align-items: center; gap: 0.625rem; margin-right: auto; font-size: 1.5625rem; font-weight: 600; color: var(--text); text-decoration: none; }
+.logo { display: block; width: 2.75rem; aspect-ratio: 239 / 244; border-radius: 0.375rem; background: var(--logo) center / 100% 100%; }
+.here { display: none; }
+.tabs { display: flex; align-items: center; gap: 0.125rem; }
+.tabs a { display: flex; align-items: center; gap: 0.45rem; height: 3rem; padding: 0 0.55rem; border-radius: 0.625rem; font-weight: 600; white-space: nowrap; text-decoration: none; color: var(--soft); }
+.tabs a[aria-current="page"] { background: var(--tab); color: var(--text); }
+.tabs a[aria-current="page"] .ic { color: var(--accent); }
+.tabs i { width: 1px; height: 1.75rem; margin: 0 0.35rem; background: var(--key-line); }
+.tabs i + a[hidden] + i, .tabs i + a[hidden] + a[hidden] + i { display: none; }
+.top button, .tabs a, .me { cursor: pointer; touch-action: manipulation; transition: transform .12s ease-out; }
+@media (hover: hover) { .top button:hover, .tabs a:hover, .me:hover { transform: scale(1.06); } }
+.top button:active, .tabs a:active, .me:active { transform: scale(0.96); }
+@media (prefers-reduced-motion: reduce) { .top button, .tabs a, .me { transition: none; } }
+.top :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+/* The athlete, opens the athletes */
+.me { flex: none; display: flex; align-items: center; gap: 0.45rem; height: 3rem; max-width: 9.5rem; padding: 0 0.8rem; border: 2px solid var(--key-line); border-radius: 0.625rem; background: var(--key); font-weight: 600; text-decoration: none; color: var(--text); }
+.me b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me .ic { color: var(--accent); } .me[aria-current="page"] { background: var(--tab); border-color: var(--accent); }
+#menu { display: none; align-items: center; padding: 0 0.95rem; border: 2px solid var(--key-line); border-radius: 0.625rem; background: var(--key); font: 600 1rem Barlow, system-ui, sans-serif; color: var(--text); }
+/* Full screen on or off (full.js) */
+.full { flex: none; width: 3rem; height: 3rem; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0.625rem; background: transparent; color: var(--text); }
+.full svg { width: 1.375rem; height: 1.375rem; }
+.no-full .full, .is-full .full .off, :root:not(.is-full) .full .on { display: none; }
+/* With every page in the menu the logo alone has to do, on a narrow window the words of the menu */
+@media (min-width: 861px) { .top:not(:has(.tabs a[hidden])) .name { display: none; } }
+@media (min-width: 861px) and (max-width: 950px) { .tabs .ic { display: none; } }
+@media (max-width: 860px) {
+  .top { flex-wrap: wrap; padding: 0.5rem 1.25rem; }
+  .tabs { order: 1; width: 100%; justify-content: space-between; }
+  .tabs a { flex-direction: column; justify-content: center; gap: 0.15rem; height: 3.5rem; padding: 0 0.6rem; font-size: 0.875rem; }
+  .tabs i { margin: 0; }
+}
+@media (max-width: 700px) {
+  .top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.5rem; padding: 0.4rem 0.6rem 0.4rem 1.1rem; min-height: 3.5rem; }
+  .name { display: none; } .here { display: inline; }
+  .brand { font-size: 1.1875rem; } .logo { width: 2.375rem; }
+  .me { height: 2.75rem; min-width: 0; max-width: 100%; justify-self: end; padding: 0 0.6rem; }
+  #menu { display: inline-flex; min-height: 2.75rem; }
+  .full { width: 2.75rem; height: 2.75rem; }
+  .tabs { grid-column: 1 / -1; display: none; flex-direction: column; align-items: stretch; padding: 0.4rem 0.5rem 0.75rem 0; }
+  .tabs.open { display: flex; }
+  .tabs a { flex-direction: row; justify-content: flex-start; gap: 0.75rem; height: 3rem; padding: 0 0.75rem; font-size: 1.125rem; }
+  .tabs i { width: auto; height: 1px; margin: 0.25rem 0; }
+}
+@media (max-width: 430px) { .me .ic { display: none; } }

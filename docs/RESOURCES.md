@@ -109,7 +109,7 @@ https://github.com/pelwell/pi-bluetooth/blob/master/usr/bin/btuart
 
 $HCIATTACH /dev/serial1 bcm43xx 921600 noflow - $BDADDR
 
-        sudo /usr/bin/hciattach /dev/serial1 bcm43xx 921600 noflow - b8:27:eb:10:10:10
+        sudo /usr/bin/hciattach /dev/serial1 bcm43xx 921600 noflow - AA:BB:CC:00:00:01
 
 ## Raspberry pi Oled screen sh1106 Waveshare. 
 

@@ -5,15 +5,17 @@ the web page and the rower program:
 
     {"current": "a1",
      "athletes": [{"id": "a1", "name": "Alex", "max_hr": 190, "hr_zones": [95, 114, 133, 152, 171],
-                   "ftp": 210, "hr_strap": 20817}]}
+                   "ftp": 210, "hr_strap": 12345, "weight_kg": 80, "sex": "m"}]}
 
 Everything except the name is optional. Without max_hr there are no heart rate zones, without
-ftp no power zones / normalized power / IF / TSS: the FIT file is then the basic one.
+ftp no power zones / normalized power / IF / TSS: the FIT file is then the basic one. Weight
+and sex are only for the VO2max on the rowing page.
 
 "guest" is a built-in athlete with no settings; it is used when nobody is picked.
 
-Which athlete a training belongs to (resolve()): the athlete whose saved ANT+ heart rate strap
-is paired in this session, otherwise the one picked on the web page ("current").
+Which athlete a training belongs to (picked()): the athlete whose saved ANT+ heart rate strap
+is paired, otherwise the one picked on the web page. Both are "current": a strap that gets paired
+picks its athlete there (see StrapFollower), so every page shows the one who is saved.
 """
 
 import json
@@ -27,7 +29,8 @@ logger = logging.getLogger(__name__)
 REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ATHLETES_FILE = os.environ.get("PIROWFLO_ATHLETES_FILE", os.path.join(REPO_DIR, "athletes.json"))
 
-GUEST = {"id": "guest", "name": "Guest", "max_hr": None, "hr_zones": None, "ftp": None, "hr_strap": None}
+GUEST = {"id": "guest", "name": "Guest", "max_hr": None, "hr_zones": None, "ftp": None, "hr_strap": None,
+         "weight_kg": None, "sex": None}
 MAX_ATHLETES = 20
 MAX_NAME = 30
 # heart rate zones from the max heart rate (Garmin's default): zone 1 starts at 50 %, 2 at 60 % ...
@@ -61,9 +64,12 @@ def _name(v):
     return v
 
 
-def make_athlete(aid, name, max_hr=None, hr_zones=None, ftp=None, hr_strap=None):
+def make_athlete(aid, name, max_hr=None, hr_zones=None, ftp=None, hr_strap=None, weight_kg=None, sex=None):
     a = {"id": aid, "name": _name(name), "max_hr": _int(max_hr, 100, 240), "hr_zones": None,
-         "ftp": _int(ftp, 30, 1000), "hr_strap": _int(hr_strap, 1, 65535)}
+         "ftp": _int(ftp, 30, 1000), "hr_strap": _int(hr_strap, 1, 65535),
+         "weight_kg": _int(weight_kg, 20, 300), "sex": sex or None}
+    if a["sex"] not in (None, "m", "f"):
+        raise ValueError("sex is m or f")
     if hr_zones:
         zones = [_int(z, 40, 240) for z in hr_zones]
         if len(zones) != 5 or None in zones or zones != sorted(set(zones)):
@@ -84,7 +90,7 @@ def _clean(data):
     for a in data.get("athletes") or []:
         try:
             a = make_athlete(a.get("id"), a.get("name"), a.get("max_hr"), a.get("hr_zones"), a.get("ftp"),
-                             a.get("hr_strap"))
+                             a.get("hr_strap"), a.get("weight_kg"), a.get("sex"))
         except (ValueError, AttributeError, TypeError):
             continue
         if isinstance(a["id"], str) and re.fullmatch(r"a\d{1,4}", a["id"]) and a["id"] not in seen:
@@ -134,7 +140,7 @@ def _change(fn, path=None):
 
 
 def _fields(body):
-    return {k: body.get(k) for k in ("name", "max_hr", "hr_zones", "ftp", "hr_strap")}
+    return {k: body.get(k) for k in ("name", "max_hr", "hr_zones", "ftp", "hr_strap", "weight_kg", "sex")}
 
 
 def _strap_free(data, strap, aid):
@@ -186,14 +192,39 @@ def set_current(aid, path=None):
     return _change(fn, path)
 
 
-def resolve(hr_strap=None, path=None):
-    """The athlete of this session: by the paired ANT+ strap, else the one picked."""
+def picked(path=None):
+    """The athlete of this session, as every page shows it."""
     data = load(path)
-    if hr_strap:
-        for a in data["athletes"]:
-            if a["hr_strap"] == hr_strap:
-                return dict(a)
     return dict(get(data, data["current"]) or GUEST)
+
+
+class StrapFollower:
+    """Picks the athlete of the paired heart rate strap, once: a pick by hand after that stays."""
+
+    def __init__(self, path=None):
+        self.path = path or ATHLETES_FILE
+        self.seen = self.applied = None
+
+    def follow(self, hr_strap):
+        """hr_strap: ANT+ number of the paired strap, or None. Called every second."""
+        if not hr_strap:
+            return
+        try:
+            seen = (hr_strap, os.stat(self.path).st_mtime_ns)
+        except OSError:                         # no athletes yet
+            return
+        if seen == self.seen:
+            return
+        self.seen = seen
+        data = load(self.path)
+        owner = next((a for a in data["athletes"] if a["hr_strap"] == hr_strap), None)
+        now = (hr_strap, owner and owner["id"])
+        if now == self.applied:
+            return
+        self.applied = now
+        if owner and owner["id"] != data["current"]:
+            set_current(owner["id"], self.path)
+            logger.info("The heart rate strap picked its athlete")
 
 
 # --- zones -----------------------------------------------------------------------------------

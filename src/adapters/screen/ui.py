@@ -8,6 +8,7 @@ Navigation
   joystick up/down      move the highlight in Input / Output
   joystick press        select the highlighted input or output
   KEY1 / KEY2 / KEY3    start PiRowFlo / stop it / restart the Pi (press KEY3 twice)
+  KEY1                  once the rower is connected: ready to row
 While rowing, Home shows the live data. The first press after the screensaver only wakes it.
 """
 
@@ -110,6 +111,9 @@ class App:
         live = self.status.live
         return live.get("connections") if live else None
 
+    def rower(self):
+        return (self.status.live or {}).get("rower") or {}
+
     def input_state(self):
         return ((self.connections() or {}).get("input") or {}).get("state")
 
@@ -125,7 +129,12 @@ class App:
             return "rower lost"
         if state == "resting":
             return "pull the handle"
-        return "start rowing"
+        rower = self.rower()
+        if rower.get("ready") == "tap":
+            return "KEY1 = ready"
+        if rower.get("ready") == "resetting":
+            return "one moment..."
+        return "Ready! Row now"
 
     def saver_on(self, now):
         if self.workout.active and not self.workout.paused(now):
@@ -146,6 +155,11 @@ class App:
         if self.running and not self.actions.busy and self.settings.adopt(self.status.program):
             self.settings.save()        # started elsewhere (web page): follow it
         if self.running:
+            told = self.rower().get("ready")
+            if told == "tap" and self.workout.active:
+                self.workout.finish()       # the session was stopped: the summary, KEY1 goes on
+            elif told == "resetting":
+                self.workout.reset()
             self.workout.update(self.live_values(), now)
             if self.workout.active and not self.workout.paused(now):
                 self.last_input = now   # the screensaver starts 5 min after the last stroke
@@ -201,6 +215,10 @@ class App:
     def start(self):
         program = self.settings.program()
         if self.running and self.status.program == program:
+            if self.rower().get("ready") == "tap" and self.input_state() == "connected":
+                self.page = "home"
+                self.actions.submit("One moment", ["supervisorctl", "signal", "USR2", program])
+                return
             self.say("Already running")
             return
         commands = []

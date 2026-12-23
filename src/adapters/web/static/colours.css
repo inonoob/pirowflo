@@ -1,0 +1,62 @@
+/* The colours that can be picked on System (theme.js sets data-colour), each for night and day.
+   Blue is the default. What means something (heart rate zones, warnings) is in top.css and never changes. */
+
+/* Blue (the default) */
+:root {
+  --bg: #0D1117; --band: #11294A; --key: #1B232F; --key-line: #41516A; --sel: #173A68; --line: #242E3D; --band-line: #5279B0; --band-row: #1B3E6C; --accent: #8DB7F2; --on-accent: #0D1117; --text: #E8EDF5; --muted: #A3AFC0; --band-muted: #B0C4E2; --soft: #D3DFF1;
+  --off: #6D7B8F; --axis: #6C93C9; --grid: #2C4D7D; --part-rest: #4470AD; --part-easy: #B0C4E2; --part-next: #50607A; --mark: #465670; --on-mark: #6DA2E2; --zone-off: #303D51; --tab: #173A68; --track: #242E3D; --fill: #1D6BC0; --on-fill: #FFFFFF; --now: #FFFFFF; --logo: url(logo-blue.png);
+}
+:root[data-theme="day"] {
+  --bg: #F6F8FB; --band: #DCE7F4; --key: #FFFFFF; --key-line: #AAB8CA; --sel: #E3EDFA; --line: #D4DCE7; --band-line: #6E93C0; --band-row: #B9CEE8; --accent: #135091; --on-accent: #FFFFFF; --text: #0F1926; --muted: #515F70; --band-muted: #3A5070; --soft: #23384F;
+  --off: #8394A8; --axis: #4D7096; --grid: #AAC4E2; --part-rest: #6E95C4; --part-easy: #8FAACB; --part-next: #A4B3C6; --mark: #AAB8CA; --on-mark: #6A98CC; --zone-off: #BFCBD9; --tab: #E3EDFA; --track: #D4DCE7; --fill: #135091; --on-fill: #FFFFFF; --now: #0F1926;
+}
+
+/* Wood */
+:root[data-colour="wood"] {
+  --bg: #14110E; --band: #33291E; --key: #241E18; --key-line: #54473A; --sel: #43331F; --line: #332B23; --band-line: #8A7155; --band-row: #473A2B; --accent: #EBCB9A; --on-accent: #14110E; --text: #F1ECE4; --muted: #B5A999; --band-muted: #D3C2A8; --soft: #E6DAC6;
+  --off: #857868; --axis: #A88F6E; --grid: #5C4C39; --part-rest: #A5845A; --part-easy: #D3C2A8; --part-next: #6E6152; --mark: #5E5245; --on-mark: #B4945F; --zone-off: #463C31; --tab: #43331F; --track: #332B23; --fill: #EBCB9A; --on-fill: #14110E; --now: #FFFFFF; --logo: url(logo-wood.png);
+}
+:root[data-colour="wood"][data-theme="day"] {
+  --bg: #FAF8F4; --band: #F0E6D6; --key: #FFFFFF; --key-line: #C2B5A2; --sel: #F8EAD2; --line: #E2DACD; --band-line: #A58E6C; --band-row: #DCCBAF; --accent: #7B4F21; --on-accent: #FFFFFF; --text: #211A12; --muted: #675B4C; --band-muted: #5E4D37; --soft: #443726;
+  --off: #9A8D7B; --axis: #8A7250; --grid: #D3C0A2; --part-rest: #B99768; --part-easy: #CDB48F; --part-next: #BDB09E; --mark: #C2B5A2; --on-mark: #B28F63; --zone-off: #D5CABB; --tab: #F8EAD2; --track: #E2DACD; --fill: #7B4F21; --on-fill: #FFFFFF; --now: #211A12;
+}
+
+/* Graphite and yellow */
+:root[data-colour="graphite"] {
+  --bg: #111213; --band: #2B2D30; --key: #1F2123; --key-line: #4C4F54; --sel: #3A3D41; --line: #303235; --band-line: #7E838A; --band-row: #3D4045; --accent: #FFD84D; --on-accent: #111213; --text: #F0F1F2; --muted: #ABAFB4; --band-muted: #C6CACE; --soft: #DEE0E3;
+  --off: #7C8086; --axis: #94999F; --grid: #505459; --part-rest: #A08B3F; --part-easy: #C6CACE; --part-next: #63676C; --mark: #565A5F; --on-mark: #B79A30; --zone-off: #404347; --tab: #3A3D41; --track: #303235; --fill: #FFD84D; --on-fill: #17181A; --now: #FFFFFF; --logo: url(logo-graphite.png);
+}
+:root[data-colour="graphite"][data-theme="day"] {
+  --bg: #F7F8F8; --band: #E5E7E9; --key: #FFFFFF; --key-line: #B4B8BC; --sel: #FFF1B8; --line: #DADCDF; --band-line: #868B91; --band-row: #CDD0D3; --accent: #5C4A00; --on-accent: #FFFFFF; --text: #17181A; --muted: #595D62; --band-muted: #4A4E53; --soft: #303336;
+  --off: #8C9095; --axis: #6D7277; --grid: #C2C6CA; --part-rest: #A39A7A; --part-easy: #B1B5B9; --part-next: #AFB3B7; --mark: #B4B8BC; --on-mark: #B79A30; --zone-off: #CCCFD2; --tab: #FFF1B8; --track: #DADCDF; --fill: #FFD84D; --on-fill: #17181A; --now: #17181A;
+}
+
+/* Raspberry */
+:root[data-colour="raspberry"] {
+  --bg: #140F12; --band: #36182A; --key: #261B21; --key-line: #56404A; --sel: #4C1F39; --line: #35272E; --band-line: #9A5F7C; --band-row: #4C2A3C; --accent: #FF8FB8; --on-accent: #140F12; --text: #F4EAEE; --muted: #B9A6AE; --band-muted: #DDB9C8; --soft: #EED6E0;
+  --off: #8A747E; --axis: #B57A96; --grid: #63384D; --part-rest: #B0567F; --part-easy: #DDB9C8; --part-next: #74596A; --mark: #604A55; --on-mark: #C96089; --zone-off: #473640; --tab: #4C1F39; --track: #35272E; --fill: #FF8FB8; --on-fill: #140F12; --now: #FFFFFF; --logo: url(logo-raspberry.png);
+}
+:root[data-colour="raspberry"][data-theme="day"] {
+  --bg: #FBF7F9; --band: #F6E1EA; --key: #FFFFFF; --key-line: #CBB2BD; --sel: #FBE6EF; --line: #E6D8DE; --band-line: #B77F99; --band-row: #E8C4D3; --accent: #9C2458; --on-accent: #FFFFFF; --text: #22131A; --muted: #6B5560; --band-muted: #63394C; --soft: #4A2838;
+  --off: #A08792; --axis: #995F7A; --grid: #E0B7C8; --part-rest: #C885A3; --part-easy: #D8A9BD; --part-next: #C2AAB5; --mark: #CBB2BD; --on-mark: #C46A91; --zone-off: #DACBD2; --tab: #FBE6EF; --track: #E6D8DE; --fill: #9C2458; --on-fill: #FFFFFF; --now: #22131A;
+}
+
+/* Violet */
+:root[data-colour="violet"] {
+  --bg: #121019; --band: #2A2344; --key: #211D2E; --key-line: #4B4465; --sel: #3A2F63; --line: #2C273B; --band-line: #7768AB; --band-row: #3B3260; --accent: #B9A5FF; --on-accent: #121019; --text: #ECEAF4; --muted: #ABA5BC; --band-muted: #C6BDE4; --soft: #DDD7F0;
+  --off: #7D7691; --axis: #8C7DC0; --grid: #4D4279; --part-rest: #7A68B8; --part-easy: #C6BDE4; --part-next: #625A7A; --mark: #554D70; --on-mark: #8470CC; --zone-off: #3B354D; --tab: #3A2F63; --track: #2C273B; --fill: #B9A5FF; --on-fill: #121019; --now: #FFFFFF; --logo: url(logo-violet.png);
+}
+:root[data-colour="violet"][data-theme="day"] {
+  --bg: #F8F7FB; --band: #E6E0F6; --key: #FFFFFF; --key-line: #B7B0C8; --sel: #EDE7FD; --line: #DBD7E5; --band-line: #8D7FBB; --band-row: #CDC3EA; --accent: #5B3FB5; --on-accent: #FFFFFF; --text: #17131F; --muted: #5C566B; --band-muted: #4E4470; --soft: #352C52;
+  --off: #8E87A0; --axis: #7263A3; --grid: #C4B9E4; --part-rest: #9C8BD1; --part-easy: #B5A9DB; --part-next: #B3ACC4; --mark: #B7B0C8; --on-mark: #8F7CCF; --zone-off: #CCC7D8; --tab: #EDE7FD; --track: #DBD7E5; --fill: #5B3FB5; --on-fill: #FFFFFF; --now: #17131F;
+}
+
+/* Lime */
+:root[data-colour="lime"] {
+  --bg: #111310; --band: #28311F; --key: #1D211A; --key-line: #454D3D; --sel: #35421F; --line: #2A3025; --band-line: #74865A; --band-row: #38452A; --accent: #C9E265; --on-accent: #111310; --text: #ECEFE7; --muted: #A8B09D; --band-muted: #C2CFAE; --soft: #DCE4CF;
+  --off: #7A8270; --axis: #8DA06E; --grid: #4A5938; --part-rest: #88A046; --part-easy: #C2CFAE; --part-next: #5F6854; --mark: #515A47; --on-mark: #93AB3F; --zone-off: #3B4235; --tab: #35421F; --track: #2A3025; --fill: #C9E265; --on-fill: #111310; --now: #FFFFFF; --logo: url(logo-lime.png);
+}
+:root[data-colour="lime"][data-theme="day"] {
+  --bg: #F8F9F5; --band: #E4ECD5; --key: #FFFFFF; --key-line: #B3BCA5; --sel: #EDF5D9; --line: #DBE0D2; --band-line: #869A66; --band-row: #C9D6AF; --accent: #4C6610; --on-accent: #FFFFFF; --text: #151A10; --muted: #586050; --band-muted: #475534; --soft: #2F3B20;
+  --off: #8A937D; --axis: #6C7F4C; --grid: #BDCCA0; --part-rest: #8FA85A; --part-easy: #ADBD8E; --part-next: #AEB7A1; --mark: #B3BCA5; --on-mark: #86A045; --zone-off: #CAD1BE; --tab: #EDF5D9; --track: #DBE0D2; --fill: #4C6610; --on-fill: #FFFFFF; --now: #151A10;
+}

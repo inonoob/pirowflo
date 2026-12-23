@@ -3,8 +3,9 @@
 
 The rower adapters send running totals (distance, strokes, calories) that start at whatever the
 monitor shows. A session starts when the distance or the stroke count goes up and counts from
-there. It ends when PiRowFlo stops, on End workout (adapters/workout.py), when the monitor is
-reset (totals go down), or after IDLE_END_S without moving. Trailing idle seconds are cut off.
+there. It ends when PiRowFlo stops, on End workout (adapters/workout.py), when the training set on
+the rowing page is done, when the monitor is reset (totals go down), or after IDLE_END_S without
+moving. Trailing idle seconds are cut off.
 Sessions shorter than MIN_DISTANCE_M are not kept.
 
 The baseline is the first reading that holds the rower's real totals. Values = None means there
@@ -18,6 +19,11 @@ import time
 SPLIT_M = 500
 IDLE_END_S = 300          # 5 min without moving ends the session (time for a break between intervals)
 MIN_DISTANCE_M = 100      # shorter sessions (a test pull on the handle) are not saved
+# After the finish of a set training, or Stop session, the wheel still turns and a few strokes follow. They are not a
+# new session, unless the rower goes on for this many strokes or metres, or rests and rows again.
+RUN_OUT_STROKES = 5
+RUN_OUT_M = 100
+RUN_OUT_REST_S = 5
 RESET_TOLERANCE_M = 10    # distance going down by more than this = the monitor was reset
 
 
@@ -44,6 +50,7 @@ def sample(values):
         "stroke_length": _num(values.get("stroke_length")),
         "work": _num(values.get("work")),
         "force": _num(values.get("force")),
+        "curve": values.get("force_curve") or None,
     }
 
 
@@ -60,11 +67,17 @@ class Tracker:
         self.last_move = None
         self.start_t = None
         self.last_t = None
+        self.run_out = None       # [(sample, now), ...] after the finish of a set training
         self.end_reason = None    # why the last session ended: "reset", "idle" or the caller's reason
 
     @property
     def active(self):
         return self.records is not None
+
+    @property
+    def short(self):
+        """The running session would not be kept if it ended now."""
+        return self.active and self.records[-1]["distance_m"] < self.min_distance_m
 
     def feed(self, values, now):
         """values: the adapters' dict (or None), now: time.monotonic(). Returns a session or None."""
@@ -88,10 +101,13 @@ class Tracker:
                 done = self.finish("idle")
             return done
         if cur is None:
-            self.base = self.last = None  # no real totals: the next ones are the baseline
+            self.base = self.last = self.run_out = None  # no real totals: the next ones are the baseline
             return None
         if self.base is None or cur["distance_m"] < self.base["distance_m"] or cur["strokes"] < self.base["strokes"]:
             self.base = cur               # first values, or reset while idle
+            self.run_out = None
+        elif self.run_out is not None:
+            self._run_out(cur, now)
         elif cur["distance_m"] > self.base["distance_m"] or cur["strokes"] > self.base["strokes"]:
             self.records = []
             self.start_t = now - 1
@@ -99,6 +115,28 @@ class Tracker:
             self._record(cur, now)
         self.last = cur
         return None
+
+    def _run_out(self, cur, now):
+        """After the finish: a new session starts with the first stroke after a rest, or once the
+        rower has gone on for a while (it then counts from the finish)."""
+        count = "strokes" if cur["strokes"] else "distance_m"      # some rowers send no strokes
+        rested = now - self.last_move >= RUN_OUT_REST_S
+        if cur[count] > self.last[count]:
+            if rested:
+                self.base, self.run_out = self.last, []
+            self.last_move = now
+            self.run_out.append((cur, now))
+            if (rested or cur["strokes"] - self.base["strokes"] >= RUN_OUT_STROKES
+                    or cur["distance_m"] - self.base["distance_m"] >= RUN_OUT_M):
+                self.records, rowed, self.run_out = [], self.run_out, None
+                self.start_t = rowed[0][1] - 1
+                for c, t in rowed:
+                    self._record(c, t)
+        elif rested or not self.run_out:         # the wheel may still turn: that doesn't count
+            self.base = cur
+            self.run_out = None if rested and cur["distance_m"] == self.last["distance_m"] else []
+        else:
+            self.run_out.append((cur, now))
 
     def _record(self, cur, now):
         b = self.base
@@ -116,17 +154,40 @@ class Tracker:
         if not self.active:
             return None
         self.end_reason = reason
-        records = [r for r in self.records if r["t"] <= self.last_move]
-        start = self.start_t
+        self.run_out = None
+        records, start = self.records, self.start_t
+        # monotonic -> wall clock, at the end (the Pi's clock may have been set by NTP meanwhile)
+        offset = self.wall() - self.last_t
         self.records = None
         self.base = self.last
-        if not records or records[-1]["distance_m"] < self.min_distance_m:
-            return None
-        offset = self.wall() - self.last_t      # monotonic -> wall clock, at the end (the Pi's clock
-        for r in records:                        # may have been set by NTP during the session)
-            r["t"] = int(round(r["t"] + offset))
-        start = int(round(start + offset))
-        return build(records, start)
+        last_move = self.last_move
+        if reason == "done":
+            # a set training can end with a pause: that belongs to it
+            last_move, self.run_out, self.last_move = self.last_t, [], self.last_t
+        elif reason == "end":
+            self.run_out, self.last_move = [], self.last_t       # the wheel still turns here too
+        return close(records, start, last_move, offset, self.min_distance_m)
+
+
+def close(records, start, last_move, offset, min_distance_m=MIN_DISTANCE_M):
+    """A finished session dict without its idle end, or None if too short. offset: what makes the
+    records' t and start unix times."""
+    records = [r for r in records if r["t"] <= last_move]
+    if not records or records[-1]["distance_m"] < min_distance_m:
+        return None
+    for r in records:
+        r["t"] = int(round(r["t"] + offset))
+    return build(records, int(round(start + offset)))
+
+
+def last_move(records):
+    """When the distance or the stroke count went up for the last time."""
+    out, last = None, None
+    for r in records:
+        if last is None or r["distance_m"] > last["distance_m"] or r["strokes"] > last["strokes"]:
+            out = r["t"]
+        last = r
+    return out
 
 
 def _avg(vals):
@@ -166,6 +227,23 @@ def laps(records, start, split_m=SPLIT_M):
                 mark += split_m
     if chunk and (chunk[-1]["distance_m"] - prev["distance_m"] > 0 or chunk[-1]["t"] > prev["t"]):
         out.append(_lap(prev, chunk[-1], chunk, False))
+    return out
+
+
+def part_laps(records, start, parts):
+    """One lap per part of a training, with its "kind"; parts: [[kind, end in s, end in m], ...].
+    What was rowed after the last part is a lap of its own."""
+    out = []
+    prev = {"t": start, "distance_m": 0.0, "strokes": 0, "kcal": 0.0}
+    i = 0
+    for kind, seconds in [(p[0], p[1]) for p in parts] + [("work", float("inf"))]:
+        chunk = []
+        while i < len(records) and records[i]["t"] - start <= seconds + 0.5:
+            chunk.append(records[i])
+            i += 1
+        if chunk and chunk[-1]["t"] > prev["t"]:
+            out.append(dict(_lap(prev, chunk[-1], chunk, False), kind=kind))
+            prev = chunk[-1]
     return out
 
 

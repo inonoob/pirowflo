@@ -3,395 +3,313 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0E1418">
+<meta name="theme-color" content="#0D1117">
 <title>PiRowFlo</title>
-<link rel="icon" href="logo.png" type="image/png">
-<link rel="apple-touch-icon" href="logo.png">
-<link rel="stylesheet" href="app.css">
-<script>
-  // Day / night mode before the page draws, so it doesn't flash dark first
-  (function () {
-    var t = "dark";
-    try { t = localStorage.getItem("pirowflo-theme") || "dark"; } catch (e) {}
-    if (t === "auto") t = matchMedia("(prefers-color-scheme: light)").matches ? "day" : "dark";
-    document.documentElement.dataset.theme = t;
-  })();
-</script>
+<link rel="icon" href="logo-blue.png" type="image/png">
+<link rel="apple-touch-icon" href="logo-blue.png">
+<link rel="stylesheet" href="top.css">
+<link rel="stylesheet" href="colours.css">
+<link rel="stylesheet" href="app.css" id="css-app">
+<link rel="stylesheet" href="rowing.css" id="css-rowing">
+<script src="theme.js"></script>
+<script src="pages.js"></script>
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <img src="logo.png" width="40" height="41" alt="">
-    <span>PiRowFlo</span>
-  </div>
-  <nav class="tabs" aria-label="Views">
-    <a href="#" data-view="session"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg>Session</a>
-    <a href="#devices" data-view="devices"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Devices</a>
-    <a href="#trainings" data-view="trainings"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg>Trainings</a>
-    <a href="#maintenance" data-view="maintenance" id="tab-maint" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg>Maintenance</a>
-    <a href="#system" data-view="system"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg>System</a>
+<header class="top" id="top">
+  <a class="brand" href="/rowing">
+    <span class="logo" role="img" aria-label="PiRowFlo logo"></span>
+    <span class="name">PiRowFlo</span><span class="here" id="here"></span>
+  </a>
+  <nav class="tabs" id="tabs" aria-label="Pages">
+    <a href="/rowing" id="tab-rowing"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-waves"/></svg>Rowing</a>
+    <a href="/#trainings" data-view="trainings"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg>Trainings</a>
+    <a href="/rowing#progress" id="tab-progress"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-trending-up"/></svg>Progress</a>
+    <i aria-hidden="true"></i>
+    <a href="/#connections" data-view="connections"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg>Connections</a>
+    <a href="/#devices" data-view="devices"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Devices</a>
+    <i aria-hidden="true"></i>
+    <a href="/#maintenance" data-view="maintenance" id="tab-maint" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg>Maintenance</a>
+    <i aria-hidden="true"></i>
+    <a href="/#system" data-view="system"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg>System</a>
   </nav>
-  <div class="facts" id="facts">
-    <span id="f-host">–</span>
-  </div>
+  <a class="me" id="me" href="/#athletes" aria-label="Athletes"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-user"/></svg><b id="me-name"></b></a>
+  <button type="button" class="key" id="menu" aria-expanded="false" aria-controls="tabs">Menu</button>
+  <button type="button" class="full" data-full aria-label="Full screen on or off"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="off" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/><path class="on" d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>
 </header>
+<script>PiRowFloPages.restore();</script>
+<div id="stage" class="stage"></div>
 
-<main class="wrap" id="view-session">
-    <a class="duenote" id="due-note" href="#maintenance" hidden>
-      <svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg>
-      <span class="grow" id="due-text"></span>
-      <span class="go">Maintenance <svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></span>
-    </a>
-    <div class="card a-session">
-      <div class="row-between">
-        <h1><svg class="ic" aria-hidden="true"><use href="icons.svg#i-circle-play"/></svg> Start a session</h1>
-        <span class="status" id="status"><span class="dot"></span><span id="status-text">Connecting…</span></span>
+<main id="view-connections">
+  <div class="set">
+    <a class="duenote" id="due-note" href="#maintenance" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg><span id="due-text"></span><svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></a>
+    <section id="inputs">
+      <h2>Rower</h2>
+      <div class="picks">
+        <button type="button" class="pick" data-input="s4" aria-pressed="false"><span><b>S4 Monitor</b><small>WaterRower over USB</small></span></button>
+        <button type="button" class="pick" data-input="sr" aria-pressed="false"><span><b>SmartRow</b><small>Bluetooth pulley</small></span></button>
+        <button type="button" class="pick" data-input="ftms" aria-pressed="false"><span><b>FTMS rower</b><small>Any Bluetooth rower</small></span></button>
       </div>
-
-      <fieldset id="inputs">
-        <legend class="step"><span><b class="n">1</b>Rower (input)</span></legend>
-        <div class="grid3">
-          <button type="button" class="choice" data-input="s4" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-usb"/></svg><b>S4 Monitor</b><small>WaterRower over USB</small></button>
-          <button type="button" class="choice" data-input="sr" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-disc-3"/></svg><b>SmartRow</b><small>Bluetooth sensor</small></button>
-          <button type="button" class="choice" data-input="ftms" aria-pressed="false"><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg><b>FTMS rower</b><small>Any Bluetooth FTMS</small></button>
-        </div>
-      </fieldset>
-
-      <fieldset id="outputs">
-        <legend class="step"><span><b class="n">2</b>Send data to (outputs)</span></legend>
-        <div class="cards">
-          <button type="button" class="choice toggle" data-output="ble" aria-pressed="false"><span class="box" aria-hidden="true"></span><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg><b>Bluetooth</b><small>Watches, apps (FTMS)</small></button>
-          <button type="button" class="choice toggle" data-output="ant" aria-pressed="false"><span class="box" aria-hidden="true"></span><svg class="ic big" aria-hidden="true"><use href="icons.svg#i-radio-tower"/></svg><b>ANT+</b><small>Garmin watches, Zwift</small></button>
-        </div>
-      </fieldset>
-
-      <fieldset id="athlete-pick">
-        <legend class="step"><span><b class="n">3</b>Athlete</span></legend>
-        <p class="step-note" id="athlete-hint"></p>
-        <div class="cards" id="athlete-chips"></div>
-      </fieldset>
-
-      <div class="step go" aria-hidden="true"><span><b class="n">4</b>All set? Go</span></div>
-      <div class="run">
-        <div class="run-btns">
-        <button type="button" id="run" class="btn-run"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start rowing</button>
-        <button type="button" id="end-workout" class="btn-run end" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-flag"/></svg>Save session</button>
-        </div>
-        <span id="run-hint" class="muted"></span>
+    </section>
+    <section id="outputs">
+      <h2>Send the data to</h2>
+      <div class="picks two">
+        <button type="button" class="pick" data-output="ble" aria-pressed="false"><span><b>Bluetooth</b><small>Watches and apps</small></span><span class="tick" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-check"/></svg></span></button>
+        <button type="button" class="pick" data-output="ant" aria-pressed="false"><span><b>ANT+</b><small>Garmin watches, Zwift</small></span><span class="tick" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-check"/></svg></span></button>
       </div>
-      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+    <section id="athlete-pick">
+      <h2>Who is rowing</h2>
+      <div class="picks" id="athlete-chips"></div>
+      <p class="hint" id="athlete-hint" hidden><a href="#athletes">Add yourself</a> to get heart rate and power zones.</p>
+    </section>
+  </div>
+  <div class="band go">
+    <p id="ready-line" class="readyline" role="status" hidden></p>
+    <div class="go-keys" id="go-keys">
+      <button type="button" class="key pri" id="ready" hidden>READY and go to your app</button>
+      <a class="key" id="to-rowing" href="/rowing" hidden>Go to Rowing</a>
+      <button type="button" class="key pri" id="run">Start connection</button>
+      <button type="button" class="key pri" id="end-workout" hidden>Stop session</button>
     </div>
-
-    <div class="card a-conn">
-      <h2 class="sr-only">Connections</h2>
-      <dl class="strip">
-        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-waves"/></svg> Rower</dt><dd id="c-rower">–</dd></div>
-        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg> Bluetooth out</dt><dd id="c-ble">–</dd></div>
-        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radio-tower"/></svg> ANT+ out</dt><dd id="c-antout">–</dd></div>
-        <div><dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-heart"/></svg> Heart rate</dt><dd id="c-hr">–</dd></div>
-      </dl>
-    </div>
-
-    <div class="card a-live">
-      <div class="row-between">
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg> Live</h2>
-        <span class="muted small" id="live-note">no data yet</span>
-      </div>
-      <div class="grid3 metrics">
-        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-timer"/></svg> Pace /500 m</div><div class="value" id="m-pace">–</div></div>
-        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-rotate-cw"/></svg> Stroke rate</div><div class="value"><span id="m-spm">–</span><i>spm</i></div><div class="sub" id="m-ratio"></div></div>
-        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-zap"/></svg> Power</div><div class="value"><span id="m-watts">–</span><i>W</i></div><div class="sub" id="m-work"></div></div>
-        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-ruler"/></svg> Distance</div><div class="value"><span id="m-dist">–</span><i>m</i></div><div class="sub" id="m-stroke"></div></div>
-        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-clock"/></svg> Time</div><div class="value" id="m-time">–</div></div>
-        <div class="metric"><div class="label"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-heart"/></svg> Heart rate</div><div class="value"><span id="m-hr">–</span><i>bpm</i></div></div>
-      </div>
-    </div>
-
+    <p id="run-hint" class="state"></p>
+    <p id="error" class="error" role="alert" hidden></p>
+  </div>
+  <section class="band conn">
+    <h2>Connections</h2>
+    <ul class="chain" id="chain"></ul>
+  </section>
 </main>
 
-<main class="wrap devices" id="view-devices" hidden>
-    <p class="note a-note" id="dev-note" hidden>PiRowFlo is running. Device changes apply at the next start, and Scan works once you stop it.</p>
-
-    <div class="card a-rower">
-      <div>
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-waves"/></svg> Rower (source)</h2>
-        <p class="muted small sub">Which Bluetooth rower PiRowFlo connects to (SmartRow and FTMS)</p>
+<main id="view-athletes" class="cols" hidden>
+  <section>
+    <div class="bar"><h2>Athletes</h2><button type="button" class="key" id="ath-add">Add athlete</button></div>
+    <ul class="rows" id="ath-list"></ul>
+  </section>
+  <section>
+    <form class="athform" id="ath-form" hidden>
+      <h3 id="ath-form-title">New athlete</h3>
+      <div class="fields">
+        <label>Name <small>shown in the list</small><input name="name" maxlength="30" required autocomplete="off"></label>
+        <label>Max heart rate <small>bpm, optional</small><input name="max_hr" type="number" inputmode="numeric" min="100" max="240"></label>
+        <label>FTP <small>W, optional</small><input name="ftp" type="number" inputmode="numeric" min="30" max="1000"></label>
+        <label>Weight <small>kg, for VO2max</small><input name="weight_kg" type="number" inputmode="numeric" min="20" max="300"></label>
+        <label>Sex <small>for VO2max</small><select name="sex"><option value="">Not set</option><option value="m">Male</option><option value="f">Female</option></select></label>
+        <label>Heart rate strap <small>picks this athlete</small><select name="hr_strap"></select></label>
       </div>
-      <div class="seg" role="group" aria-label="How to pick the rower" data-mode="rower">
-        <button type="button" data-m="auto">Auto</button><button type="button" data-m="fav">Favourites</button><button type="button" data-m="manual">Manual</button>
-      </div>
-      <p class="using" id="rower-using">–</p>
-      <div>
-        <div class="listhead row-between"><span id="rower-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-bt" data-scan="bt"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Scan</button></div>
-        <ul class="devlist" id="rower-list"></ul>
-      </div>
-    </div>
-
-    <div class="card a-hr">
-      <div>
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-heart"/></svg> Heart rate (ANT+ received)</h2>
-        <p class="muted small sub">The heart rate strap the ANT+ stick pairs with</p>
-      </div>
-      <div class="seg" role="group" aria-label="How to pick the heart rate strap" data-mode="hr">
-        <button type="button" data-m="auto">Auto</button><button type="button" data-m="fav">Favourites</button><button type="button" data-m="manual">Manual</button>
-      </div>
-      <p class="using" id="hr-using">–</p>
-      <div>
-        <div class="listhead row-between"><span id="hr-listtitle">Nearby</span><button type="button" class="btn-sm save" id="scan-ant" data-scan="ant"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-radar"/></svg>Scan</button></div>
-        <ul class="devlist" id="hr-list"></ul>
-      </div>
-      <div class="setting hrsrc">
-        <p class="muted small">Heart rate from, when the rower sends one too (S4, FTMS rower). Auto: the rower's, else the strap.</p>
-        <div class="seg" role="group" aria-label="Heart rate source" id="hr-source">
-          <button type="button" data-v="auto">Auto</button><button type="button" data-v="rower">Rower</button><button type="button" data-v="ant">ANT+ strap</button>
+      <fieldset class="zones">
+        <legend>Heart rate zones start at <small>(optional, empty = Garmin default 50 / 60 / 75 / 85 / 95 % of max)</small></legend>
+        <div class="zrow">
+          <label><span class="zl"><i class="hz1"></i>Z1</span><input name="z1" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz2"></i>Z2</span><input name="z2" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz3"></i>Z3</span><input name="z3" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz4"></i>Z4</span><input name="z4" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz5"></i>Z5</span><input name="z5" type="number" inputmode="numeric"></label>
         </div>
+      </fieldset>
+      <fieldset class="zones">
+        <legend>Power zones <small>(worked out from FTP with Garmin's default: 49 / 68 / 82 / 94 / 108 / 135 %)</small></legend>
+        <div class="pzlist" id="ath-pz"></div>
+      </fieldset>
+      <p class="hint">Max heart rate gives you heart rate zones, FTP (the power you can hold for about an hour) gives you power zones. Changes to the zones apply to trainings saved from now on.</p>
+      <div class="keys">
+        <button type="submit" class="key pri">Save</button>
+        <button type="button" class="key" id="ath-cancel">Cancel</button>
+        <button type="button" class="key" id="ath-reset" hidden>Reset totals</button>
+        <button type="button" class="key danger" id="ath-remove" hidden>Remove</button>
       </div>
-      <p class="muted small" id="hr-hint">Scan while PiRowFlo is stopped to see every strap in range. During a session the ANT+ stick listens to one strap, the one it paired with.</p>
-    </div>
-
-    <div class="card a-saved">
-      <div class="row-between">
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-star"/></svg> Saved devices</h2>
-        <span class="muted small">used first in Favourites</span>
-      </div>
-      <ul class="devlist" id="saved-list"></ul>
-      <div><button type="button" class="btn-ghost danger" id="forget-all"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-trash-2"/></svg> Forget all</button></div>
-      <p id="dev-error" class="error" role="alert" hidden></p>
-    </div>
-
-    <div class="card a-help">
-      <h2>How the modes work</h2>
-      <dl class="help">
-        <dt>Auto</dt><dd>Takes the first device it finds.</dd>
-        <dt>Favourites</dt><dd>Takes a saved device first (★ is the default strap). If none shows up, takes any rower after 30 s, or any strap after 30 s without a beat.</dd>
-        <dt>Manual</dt><dd>Uses only the ★ default device and waits for it.</dd>
-      </dl>
-      <p class="muted small">Saved on the Pi in devices.json, so every browser sees the same list. The S4 Monitor uses USB and needs no choice. Phones and tablets (like the SmartRow app's rebroadcast) change their Bluetooth address every few minutes, so they are saved and found by their name.</p>
-    </div>
+      <p class="error" id="ath-error" role="alert" hidden></p>
+    </form>
+  </section>
 </main>
 
-<main class="wrap trainings" id="view-trainings" hidden>
-    <div class="card a-athletes">
-      <div class="row-between">
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-user"/></svg> Athletes</h2>
-        <button type="button" class="btn-sm save" id="ath-add"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-plus"/></svg>Add athlete</button>
+<main id="view-trainings" class="side" hidden>
+  <div class="page">
+    <dl class="stats">
+      <div><dd class="num" id="ts-7">–</dd><dt>Last 7 days</dt><dd class="hint" id="ts-7s"></dd></div>
+      <div><dd class="num" id="ts-30">–</dd><dt>Last 30 days</dt><dd class="hint" id="ts-30s"></dd></div>
+      <div><dd class="num" id="ts-all">–</dd><dt id="ts-all-t">In total</dt><dd class="hint" id="ts-alls"></dd></div>
+    </dl>
+    <div class="tools">
+      <div class="keys">
+        <select id="t-what" aria-label="Kind of training"></select>
+        <select id="t-unit" aria-label="Show">
+          <option value="all">All time</option><option value="week">By week</option><option value="month">By month</option>
+        </select>
       </div>
-      <ul class="devlist" id="ath-list"></ul>
-      <form class="athform" id="ath-form" hidden>
-        <h3 id="ath-form-title">New athlete</h3>
-        <div class="fields">
-          <label>Name <small>shown in the list</small><input name="name" maxlength="30" required autocomplete="off"></label>
-          <label>Max heart rate <small>bpm, optional</small><input name="max_hr" type="number" inputmode="numeric" min="100" max="240"></label>
-          <label>FTP <small>W, optional</small><input name="ftp" type="number" inputmode="numeric" min="30" max="1000"></label>
-          <label>Heart rate strap <small>picks this athlete</small><select name="hr_strap"></select></label>
-        </div>
-        <fieldset class="zones">
-          <legend>Heart rate zones start at <small>(optional, empty = Garmin default 50 / 60 / 75 / 85 / 95 % of max)</small></legend>
-          <div class="zrow">
-            <label><span class="zl"><i class="hz1"></i>Z1</span><input name="z1" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz2"></i>Z2</span><input name="z2" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz3"></i>Z3</span><input name="z3" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz4"></i>Z4</span><input name="z4" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz5"></i>Z5</span><input name="z5" type="number" inputmode="numeric"></label>
-          </div>
-        </fieldset>
-        <fieldset class="zones">
-          <legend>Power zones <small>(worked out from FTP with Garmin's default: 49 / 68 / 82 / 94 / 108 / 135 %)</small></legend>
-          <div class="pzlist" id="ath-pz"></div>
-        </fieldset>
-        <p class="muted small">With max heart rate the FIT file gets time in heart rate zones. With FTP (power you can hold for about an hour) it gets time in power zones, normalized power, IF and TSS. Leave both empty for the basic FIT file. Applies to sessions saved from now on.</p>
-        <div class="flexrow">
-          <button type="submit" class="btn-sm save">Save</button>
-          <button type="button" class="btn-sm" id="ath-cancel">Cancel</button>
-          <button type="button" class="btn-sm" id="ath-reset" hidden>Reset this athlete's totals</button>
-        </div>
-        <p class="error" id="ath-error" role="alert" hidden></p>
-      </form>
+      <div class="keys">
+        <select id="t-sort" aria-label="Sort by">
+          <option value="date">Newest first</option><option value="distance">Longest first</option><option value="pace">Fastest first</option><option value="tss">Hardest first (TSS)</option>
+        </select>
+        <button type="button" class="key" id="t-get" aria-expanded="false" aria-controls="t-export"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg><span id="t-get-text">Download</span></button>
+      </div>
     </div>
-
-    <div class="card a-tstats">
-      <h2 class="sr-only">Totals</h2>
-      <dl class="tstats">
-        <div><dt>Last 7 days</dt><dd id="ts-7">–</dd><dd class="muted small" id="ts-7s"></dd></div>
-        <div><dt>Last 30 days</dt><dd id="ts-30">–</dd><dd class="muted small" id="ts-30s"></dd></div>
-        <div><dt id="ts-all-t">Total</dt><dd id="ts-all">–</dd><dd class="muted small" id="ts-alls"></dd></div>
-      </dl>
-    </div>
-
-    <div class="card a-tlist">
-      <div class="row-between">
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg> Past trainings</h2>
-        <span class="muted small" id="t-count"></span>
+    <section id="t-box">
+      <div class="period" id="t-period" hidden>
+        <button type="button" class="key" id="t-prev" aria-label="Earlier"><svg class="ic flip" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
+        <div><b id="t-range">–</b><span class="hint" id="t-sum"></span></div>
+        <button type="button" class="key" id="t-next" aria-label="Later"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
       </div>
-      <div class="tfilter">
-        <div class="tselects">
-          <select id="t-athlete" aria-label="Athlete"></select>
-          <select id="t-sort" aria-label="Sort by">
-            <option value="date">Newest first</option><option value="distance">Longest distance</option>
-            <option value="pace">Fastest pace</option><option value="tss">Highest TSS</option>
-          </select>
-        </div>
-        <div class="seg" role="group" aria-label="Show trainings by" id="t-unit">
-          <button type="button" data-u="week">Week</button><button type="button" data-u="month">Month</button><button type="button" data-u="all">All</button>
-        </div>
-        <div class="tperiod" id="t-period">
-          <button type="button" class="icon-btn" id="t-prev" aria-label="Earlier"><svg class="ic flip" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
-          <span id="t-range">–</span>
-          <button type="button" class="icon-btn" id="t-next" aria-label="Later"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
-        </div>
+      <div class="export" id="t-export" role="group" aria-labelledby="tx-title" hidden>
+        <div><b id="tx-title"></b><span class="hint" id="tx-note"></span></div>
+        <div class="keys"><a class="key pri" id="tx-fit" download>FIT</a><a class="key" id="tx-rowing" download>Rowing FIT</a><button type="button" class="link" id="tx-cancel">Cancel</button></div>
       </div>
-      <p class="muted small tsum" id="t-sum"></p>
-      <div class="tlist">
-        <div class="trow thead" id="t-head"><div>Date</div><div>Rower</div><div>Time</div><div><button type="button" class="sortby" data-sort="distance">Distance</button></div><div><button type="button" class="sortby" data-sort="pace">Pace</button></div><div><button type="button" class="sortby" data-sort="tss">W · TSS</button></div><div></div></div>
-        <ul id="t-list"></ul>
-      </div>
-      <div class="row-between tfoot" id="t-foot" hidden>
-        <span class="muted small" id="t-shown"></span>
-        <button type="button" class="btn-sm" id="t-more"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg>Show more</button>
-      </div>
+      <div class="trow thead" id="t-head" aria-hidden="true"><span>Date</span><span>Training</span><span>Distance</span><span>Time</span><span>Pace</span><span>Power</span></div>
+      <ul class="tlist" id="t-list"></ul>
+      <button type="button" class="key" id="t-more" hidden>Show more</button>
+      <p class="hint" id="t-count"></p>
       <p id="t-error" class="error" role="alert" hidden></p>
+    </section>
+  </div>
+  <aside class="band" id="t-detail" aria-label="Training" hidden>
+    <div class="detail">
+      <div class="bar"><h2 id="td-title">–</h2><span id="td-when"></span></div>
+      <div class="keys acts" id="td-acts"></div>
+      <div class="huge num" id="td-huge"></div>
+      <dl class="stats" id="td-stats"></dl>
+      <section id="td-charts"></section>
+      <p class="hint" id="td-rfit-note"></p>
     </div>
-
-    <div class="card a-tdetail" id="t-detail" hidden>
-      <div class="row-between tdhead">
-        <div>
-          <h2 id="td-title">–</h2>
-          <p class="muted small sub" id="td-sub"></p>
-        </div>
-        <div class="flexrow small-gap">
-          <a class="btn-sm save" id="td-fit" href="#" download><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg>FIT</a>
-          <button type="button" class="btn-sm danger" id="td-delete"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-trash-2"/></svg>Delete</button>
-        </div>
+  </aside>
+  <article class="tfull" id="t-full" aria-labelledby="tf-title" hidden>
+    <div class="band">
+      <div class="tfbar">
+        <button type="button" class="key" id="tf-back"><svg class="ic flip" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg>Trainings</button>
+        <h2 id="tf-title"></h2><span id="tf-when"></span>
+        <div class="keys acts" id="tf-acts"></div>
       </div>
-      <div class="tiles" id="td-tiles"></div>
-      <p class="muted small" id="td-extras" hidden></p>
-      <div id="td-load" hidden></div>
-      <div>
-        <div class="listhead">500 m splits <span class="muted">· laps in the FIT file</span></div>
-        <div class="splits" id="td-splits"></div>
-      </div>
-      <p class="muted small">The FIT file is an indoor rowing activity with a lap every 500 m. Upload it on Garmin Connect (Import data) to see strokes, pace and power, even if your watch has no indoor rowing profile.</p>
+      <dl class="stats" id="tf-stats"></dl>
     </div>
+    <div class="graphs" id="tf-graphs"></div>
+    <div class="tfcols two" id="tf-curves"></div>
+    <div class="tfcols two" id="tf-zones"></div>
+    <div class="tfcols two" id="tf-numbers"></div>
+    <div class="tfmore" id="tf-more" hidden><button type="button" class="key pri" id="tf-down">Zones and numbers<svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button></div>
+  </article>
 </main>
 
-<main class="wrap maint" id="view-maintenance" hidden>
-    <div class="card a-moff" id="m-off" hidden>
-      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg> Maintenance is off</h2>
-      <p class="muted small">Turn it on in the <a href="#system">System</a> tab.</p>
-    </div>
-    <div class="mrowers seg" role="group" aria-label="Rower" id="m-rowers" hidden></div>
-    <div class="mcol">
-      <div class="card" id="m-checks-card">
-        <div class="row-between">
-          <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg> Checks</h2>
-          <span class="flexrow small-gap" id="m-counts"></span>
-        </div>
-        <div id="m-checks"></div>
-        <div class="row-between mfoot">
-          <span class="muted small" id="m-checks-hint">Done starts the count again from today and from the rower's metres now.</span>
-          <button type="button" class="link" id="m-edit-checks">Edit checks and intervals</button>
-        </div>
+<main id="view-devices" hidden>
+  <section class="band devs" id="devs" role="group" aria-label="Your devices">
+    <button type="button" class="pick dev" data-dev="rower" id="dev-rower" aria-pressed="false"><small>Rower</small><b class="num" data-n>–</b><span class="state"><i class="dot"></i><span data-s>–</span></span></button><button type="button" class="pick dev" data-dev="hr" id="dev-hr" aria-pressed="false"><small>Heart rate strap</small><b class="num" data-n>–</b><span class="state"><i class="dot"></i><span data-s>–</span></span></button>
+  </section>
+  <div class="cols devcols">
+    <section>
+      <h2 id="dev-q">Which rower to use</h2>
+      <div class="modes" role="group" aria-labelledby="dev-q" id="dev-modes">
+        <button type="button" class="pick" data-m="auto"><span><b>Auto</b><small>Takes the first one it finds</small></span></button>
+        <button type="button" class="pick" data-m="fav"><span><b>Favourites</b><small>Your saved ones first, others after 30 s</small></span></button>
+        <button type="button" class="pick" data-m="manual"><span><b>Only the default</b><small>Waits for the one with the star</small></span></button>
       </div>
-      <div class="card" id="m-water-card" hidden>
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-droplet"/></svg> Water</h2>
-        <div id="m-water"></div>
+      <div class="hrsrc" id="hr-src-row" hidden>
+        <h3>Heart rate from</h3>
+        <div class="keys" role="group" aria-label="Heart rate from" id="hr-source"><button type="button" class="key" data-v="auto">Auto</button><button type="button" class="key" data-v="rower">Rower</button><button type="button" class="key" data-v="ant">Strap</button></div>
+        <p class="hint">Auto takes the rower's own heart rate if it sends one, else the strap's.</p>
       </div>
-    </div>
-    <div class="mcol">
-      <div class="card" id="m-rower-card">
-        <div class="row-between">
-          <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-waves"/></svg> <span id="m-rower-title">My rower</span></h2>
-          <button type="button" class="btn-sm" id="m-edit-rower"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-pencil"/></svg>Edit</button>
-        </div>
-        <div id="m-rower"></div>
-      </div>
-      <div class="card" id="m-odo-card">
-        <div class="row-between">
-          <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-gauge"/></svg> Lifetime</h2>
-          <span class="muted small">this rower</span>
-        </div>
-        <div id="m-odo"></div>
-      </div>
-      <div class="card" id="m-parts-card" hidden>
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-package"/></svg> Spare parts</h2>
-        <div id="m-parts"></div>
-      </div>
-    </div>
-    <p id="m-error" class="error merr" role="alert" hidden></p>
+    </section>
+    <section>
+      <div class="bar"><div><h2>Saved and nearby</h2><p class="hint" id="dev-tip"></p></div><button type="button" class="key pri" id="scan">Scan</button></div>
+      <p id="dev-error" class="error" role="alert" hidden></p>
+      <ul class="rows" id="dev-list"></ul>
+      <button type="button" class="link danger" id="forget-all">Forget all saved devices</button>
+    </section>
+  </div>
 </main>
 
-<main class="wrap system" id="view-system" hidden>
-    <div class="card a-pi">
-      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-cpu"/></svg> Raspberry Pi</h2>
-      <dl class="kv">
-        <dt>Address</dt><dd id="s-host">–</dd>
-        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wifi"/></svg> Wi‑Fi signal</dt><dd id="s-wifi">–</dd>
-        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-thermometer"/></svg> CPU temperature</dt><dd id="s-temp">–</dd>
-        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-clock"/></svg> Running for</dt><dd id="s-up">–</dd>
-        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-bluetooth"/></svg> Bluetooth radios</dt><dd id="c-bt">–</dd>
-        <dt><svg class="ic" aria-hidden="true"><use href="icons.svg#i-usb"/></svg> ANT+ USB stick</dt><dd id="c-ant">–</dd>
-        <dt>Board</dt><dd id="s-model">–</dd>
-        <dt>Operating system</dt><dd id="s-os">–</dd>
-        <dt>Kernel</dt><dd id="s-kernel">–</dd>
-        <dt>PiRowFlo version</dt><dd id="f-version">–</dd>
-      </dl>
-      <div class="flexrow">
-        <button type="button" id="btn-update" class="btn-ghost"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg> Update PiRowFlo</button>
-        <button type="button" id="btn-shutdown" class="btn-ghost danger"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-power"/></svg> Shut down</button>
-      </div>
-      <p class="muted small">Advanced: the <a id="advanced" href="http://localhost:9001/">supervisor page</a> can only be opened from the Pi itself. Open an SSH tunnel first, <code id="advanced-tunnel">ssh -L 9001:localhost:9001 &lt;user&gt;@&lt;hostname&gt;</code>, then the link.</p>
-      <p class="muted small">
-        <a href="https://github.com/inonoob/pirowflo" target="_blank" rel="noopener">PiRowFlo on GitHub</a> ·
-        <a href="https://github.com/inonoob/pirowflo/issues/new?template=bug_report.md" target="_blank" rel="noopener">Report a bug</a> ·
-        <a href="https://github.com/inonoob/pirowflo/issues/new?template=feature_request.md" target="_blank" rel="noopener">Suggest an idea</a>
-      </p>
-    </div>
+<main id="view-maintenance" hidden>
+  <section class="band" id="m-off" hidden><p>Maintenance is off. Turn it on under Options on the <a href="#system">System</a> page.</p></section>
+  <section class="band heads" id="m-band">
+    <div class="next"><span id="m-next">–</span><b class="num" id="m-when">–</b></div>
+    <dl class="stats" id="m-odo"></dl>
+    <div class="mstage" id="m-stage" role="group" aria-label="Parts of the rower" hidden></div>
+  </section>
+  <div class="cols mcols" id="m-cols">
+    <section>
+      <p id="m-error" class="error" role="alert" hidden></p>
+      <div class="keys" role="group" aria-label="Rower" id="m-rowers" hidden></div>
+      <div id="m-main"></div>
+    </section>
+    <div class="stack" id="m-side"></div>
+  </div>
+</main>
 
-    <div class="card a-look">
-      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun-moon"/></svg> Appearance</h2>
-      <div class="setting">
-        <p class="muted small">Day mode is easier to read in a bright room. Auto follows this phone or computer. Saved in this browser.</p>
-        <div class="seg" role="group" aria-label="Appearance" id="theme">
-          <button type="button" data-t="dark"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-moon"/></svg> Night</button><button type="button" data-t="day"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun"/></svg> Day</button><button type="button" data-t="auto"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-sun-moon"/></svg> Auto</button>
-        </div>
-      </div>
+<main id="view-system" hidden>
+  <section class="band heads">
+    <dl class="stats" id="s-stats"></dl>
+    <div class="syskeys">
+      <button type="button" id="btn-update" class="key pri">Update PiRowFlo</button>
+      <button type="button" id="btn-shutdown" class="key danger">Shut down</button>
     </div>
-
-    <div class="card a-odo">
-      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-history"/></svg> Rowing totals</h2>
-      <p class="muted small" id="odo-since">–</p>
-      <dl class="kv">
-        <dt>Sessions</dt><dd id="odo-sessions">–</dd>
-        <dt>Distance</dt><dd id="odo-dist">–</dd>
-        <dt>Time</dt><dd id="odo-time">–</dd>
-        <dt>Strokes</dt><dd id="odo-strokes">–</dd>
-        <dt>Calories</dt><dd id="odo-kcal">–</dd>
-      </dl>
-      <div class="setting">
-        <p class="muted small">Every saved session counts, also after it is deleted from the list. Reset to start counting from zero, for example for a new rower or a new year.</p>
-        <button type="button" class="btn-ghost danger" id="odo-reset"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-rotate-cw"/></svg> Reset totals</button>
+  </section>
+  <div class="cols">
+    <section class="opts">
+      <h2>Options</h2>
+      <div class="opt">
+        <div><b>Night or day</b><small>Auto follows this device.</small></div>
+        <div class="keys" role="group" aria-label="Night or day" id="theme"><button type="button" class="key" data-t="dark">Night</button><button type="button" class="key" data-t="day">Day</button><button type="button" class="key" data-t="auto">Auto</button></div>
       </div>
-    </div>
-
-    <div class="card a-maint">
-      <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg> Maintenance</h2>
-      <div class="setting">
-        <p class="muted small">Off by default. Turn on for reminders (bolts, strap, seat, water and chlorine), a lifetime distance counter per rower and links to spare parts. Adds the Maintenance tab.</p>
+      <div class="opt stack">
+        <div><b>Colour</b><small>For all pages on this device.</small></div>
+        <div class="keys colours" role="group" aria-label="Colour" id="colour"><button type="button" class="key" data-c="blue"><i style="background: #1D6BC0"></i>Blue</button><button type="button" class="key" data-c="wood"><i style="background: #EBCB9A"></i>Wood</button><button type="button" class="key" data-c="graphite"><i style="background: #FFD84D"></i>Graphite</button><button type="button" class="key" data-c="raspberry"><i style="background: #FF8FB8"></i>Raspberry</button><button type="button" class="key" data-c="violet"><i style="background: #B9A5FF"></i>Violet</button><button type="button" class="key" data-c="lime"><i style="background: #C9E265"></i>Lime</button></div>
+      </div>
+      <div class="opt">
+        <div><b>Power cut protection</b><small>Saves the session you are rowing every 30 seconds.</small></div>
+        <button type="button" class="switch" role="switch" aria-checked="true" id="sw-protect" aria-label="Power cut protection"><i></i></button>
+      </div>
+      <div class="opt">
+        <div><b>Maintenance</b><small>Reminders for bolts, strap, seat and water.</small></div>
         <button type="button" class="switch" role="switch" aria-checked="false" id="sw-maint" aria-label="Maintenance"><i></i></button>
       </div>
-      <div class="setting" id="sw-note-row" hidden>
-        <p class="muted small">Show a short note on the Session page when something is due.</p>
-        <button type="button" class="switch" role="switch" aria-checked="true" id="sw-note" aria-label="Note on the Session page"><i></i></button>
+      <div class="opt" id="sw-note-row" hidden>
+        <div><b>Maintenance note</b><small>A short note on Connections when a check is due.</small></div>
+        <button type="button" class="switch" role="switch" aria-checked="true" id="sw-note" aria-label="Maintenance note"><i></i></button>
       </div>
-    </div>
-
-    <div class="card a-log">
-      <div class="row-between">
-        <h2><svg class="ic" aria-hidden="true"><use href="icons.svg#i-activity"/></svg> Log</h2>
-        <span><button type="button" id="log-copy" class="link">Copy</button> &nbsp;
-        <button type="button" id="log-refresh" class="link">Refresh</button></span>
+      <h2 class="next-h">Backup</h2>
+      <div class="opt stack" id="backup">
+        <div><b id="b-title">–</b><small id="b-text"></small></div>
+        <progress id="b-bar" max="100" aria-label="Progress" hidden></progress>
+        <p class="error" id="b-error" role="alert" hidden></p>
+        <div class="keys" id="b-keys"><a class="key pri" id="b-get" href="/api/backup/file" download>Download backup</a><button type="button" class="key" id="b-put">Restore backup</button></div>
+        <div class="keys" id="b-ask" hidden><button type="button" class="key pri" id="b-all">Restore everything</button><button type="button" class="key" id="b-add">Only trainings</button><button type="button" class="link" id="b-cancel">Cancel</button></div>
+        <input type="file" id="b-file" accept=".zip,application/zip" aria-label="Backup file" hidden>
       </div>
-      <pre id="log" class="log">No program has run yet.</pre>
-    </div>
+      <div class="opt" id="r-row">
+        <div><small>Everything clean, like a new install. Wi-Fi and the PiRowFlo version stay.</small></div>
+        <button type="button" class="key danger" id="r-open">Full reset to default</button>
+      </div>
+      <div class="alarm" id="r-warn" role="alertdialog" aria-labelledby="r-title" aria-describedby="r-text r-tip" tabindex="-1" hidden>
+        <h3 id="r-title">Full reset to default: delete everything?</h3>
+        <p id="r-text"></p>
+        <p id="r-tip"></p>
+        <p id="r-error" role="alert" hidden></p>
+        <div class="keys"><a class="key" id="r-get" href="/api/backup/file" download>Download backup</a><button type="button" class="key" id="r-cancel">Cancel</button><button type="button" class="key yes" id="r-yes">Yes, delete everything</button></div>
+      </div>
+    </section>
+    <section>
+      <div class="bar"><div class="keys" role="group" aria-label="Show" id="s-show"><button type="button" class="key" data-v="about">About this Pi</button><button type="button" class="key" data-v="log">Log</button></div><div class="keys" id="log-keys" hidden><button type="button" class="link" id="log-copy">Copy</button><button type="button" class="link" id="log-refresh">Refresh</button></div></div>
+      <div id="s-about">
+        <dl class="facts">
+          <div><dt>Address</dt><dd id="s-host">–</dd></div>
+          <div><dt>Bluetooth</dt><dd id="c-bt">–</dd></div>
+          <div><dt>ANT+ USB stick</dt><dd id="c-ant">–</dd></div>
+          <div><dt>Board</dt><dd id="s-model">–</dd></div>
+          <div><dt>Operating system</dt><dd id="s-os">–</dd></div>
+          <div><dt>Kernel</dt><dd id="s-kernel">–</dd></div>
+          <div><dt>PiRowFlo version</dt><dd id="f-version">–</dd></div>
+          <div><dt>Rowed in total</dt><dd id="odo-dist">–</dd></div>
+          <div><dt id="odo-since">Since</dt><dd id="odo-time">–</dd></div>
+        </dl>
+        <div class="bar"><button type="button" class="key danger" id="odo-reset">Reset totals</button><a href="https://github.com/inonoob/pirowflo" target="_blank" rel="noopener">PiRowFlo on GitHub</a></div>
+        <p class="hint"><a href="https://github.com/inonoob/pirowflo/issues/new?template=bug_report.md" target="_blank" rel="noopener">Report a bug</a> or <a href="https://github.com/inonoob/pirowflo/issues/new?template=feature_request.md" target="_blank" rel="noopener">suggest an idea</a>.
+          Advanced: the <a href="http://localhost:9001/">supervisor page</a> only opens through an SSH tunnel, <code id="advanced-tunnel">ssh -L 9001:localhost:9001 &lt;user&gt;@&lt;hostname&gt;</code></p>
+      </div>
+      <pre id="log" class="log" tabindex="0" hidden>No program has run yet.</pre>
+    </section>
+  </div>
 </main>
 
+<noscript>This page needs JavaScript.</noscript>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="full.js"></script>
+<script src="awake.js"></script>
+<script src="shared.js"></script>
 <script src="app.js"></script>
+<script src="rowing-engine.js"></script>
+<script src="rowing-views.js"></script>
+<script src="rowing.js"></script>
 </body>
 </html>

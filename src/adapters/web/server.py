@@ -3,7 +3,7 @@
 It replaces the supervisord page on port 9001 for everyday use (that page stays available for
 advanced use). Only the Python standard library is used, so it runs light on a Pi Zero W:
 
-- The page is three static files in static/ (no build step, no framework).
+- All pages are one document, static/index.html (no build step, no framework); see static/pages.js.
 - Programs are started and stopped through supervisord's XML-RPC interface on 127.0.0.1:9001,
   the same programs the supervisord page and the OLED screen use.
 - Live values come from /tmp/pirowflo-live.json, which the rower process writes as they change
@@ -15,6 +15,7 @@ Run: python3 src/adapters/web/server.py [--port 80] [--host 0.0.0.0]
 import argparse
 import glob
 import http.server
+import itertools
 import json
 import logging
 import os
@@ -25,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import xmlrpc.client
 
 logger = logging.getLogger("pirowflo.web")
@@ -37,7 +39,12 @@ sys.path.insert(0, os.path.join(REPO_DIR, "src"))
 from adapters import devices  # noqa: E402  (saved devices, shared with the rower process)
 from adapters import athletes  # noqa: E402  (athlete settings, read by the rower process)
 from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
+from adapters.trainings import recorder  # noqa: E402  (saves what a power cut left unsaved)
+from adapters.trainings import graphs  # noqa: E402  (a training's values over the session)
+from adapters.trainings import rowing  # noqa: E402  (plans and summaries of the rowing page)
+from adapters.web import zipstream  # noqa: E402  (many files as one download)
 from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
+from adapters import backup  # noqa: E402  (backup file of everything saved, System tab)
 
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
@@ -56,7 +63,7 @@ ANT_USB_VENDOR = "0fcf"  # Dynastream (Garmin) ANT+ USB sticks
 
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                 ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml",
-                ".png": "image/png", ".ico": "image/x-icon"}
+                ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
 
 
 # --- PiRowFlo programs ---------------------------------------------------------------------
@@ -129,9 +136,22 @@ def stop_all(rpc):
 def end_workout(rpc):
     """End the workout but keep PiRowFlo running: SIGUSR1 to the running program saves the
     session and tells the apps and the watch (adapters/workout.py)."""
+    return signal_program(rpc, "USR1")
+
+
+def rower_ready(rpc, live):
+    """The user is ready: SIGUSR2 resets the rower to 0, the next pull starts the session
+    (adapters/ready.py). Nothing for rowers that can't be reset (FTMS)."""
+    rower = (live or {}).get("rower") or {}
+    if rower.get("state") != "connected":
+        raise ValueError("No rower is connected.")
+    return signal_program(rpc, "USR2") if rower.get("ready") else None
+
+
+def signal_program(rpc, name):
     for p in rpc.supervisor.getAllProcessInfo():
         if parse_program(p["name"])[0] and p["statename"] == "RUNNING":
-            rpc.supervisor.signalProcess(p["name"], "USR1")
+            rpc.supervisor.signalProcess(p["name"], name)
             return p["name"]
     raise ValueError("PiRowFlo is not running.")
 
@@ -477,8 +497,8 @@ _live_streams = threading.BoundedSemaphore(LIVE_MAX_STREAMS)
 
 
 def live_changes(wait=time.sleep, clock=time.monotonic):
-    """The live values each time they change, as {"time", "values", "workout"}; None after
-    LIVE_KEEPALIVE_S without a change. Never ends. The file is only read when it was rewritten."""
+    """The live values each time they change, as {"time", "values", "workout", "rower"}; None
+    after LIVE_KEEPALIVE_S without a change. Never ends. The file is only read when it was rewritten."""
     seen = sent = None
     sent_at = clock()
     while True:
@@ -490,7 +510,7 @@ def live_changes(wait=time.sleep, clock=time.monotonic):
         if version != seen:
             seen = version
             data = read_live() if version else None
-            state = {k: data.get(k) for k in ("values", "workout")} if data else None
+            state = {k: data.get(k) for k in ("values", "workout", "rower")} if data else None
             if state and state != sent:
                 sent, sent_at = state, clock()
                 yield dict(state, time=data["time"])
@@ -559,7 +579,7 @@ def status():
 
 
 def maintenance_summary():
-    """For every page: is the Maintenance tab on, and the Session page's note."""
+    """For every page: is the Maintenance tab on, and the Connections page's note."""
     try:
         data = maintenance.load()
         return {"enabled": data["enabled"], "note": data["note"], "due": maintenance.due_note()}
@@ -634,6 +654,36 @@ def start_scan(what, scanners=None):
     threading.Thread(target=run, name="scan-" + what, daemon=True).start()
 
 
+def check_restore():
+    """A restore only runs while PiRowFlo is stopped: the rower program works with the same files."""
+    try:
+        active = pick_active(supervisor(timeout=3).supervisor.getAllProcessInfo())
+    except (OSError, xmlrpc.client.Error):
+        active = None  # no supervisor: nothing of ours can be running
+    if active and active["statename"] in ACTIVE_STATES:
+        raise ValueError("Stop the connection first, then restore the backup.")
+
+
+def check_reset():
+    """A full reset can't be undone, so it also needs an answer from supervisord."""
+    if scan_running():
+        raise ValueError("Wait for the scan to finish.")
+    try:
+        active = pick_active(supervisor(timeout=10).supervisor.getAllProcessInfo())
+    except (OSError, xmlrpc.client.Error):
+        raise ValueError("Could not check that the connection is stopped. Nothing was deleted, try again.")
+    if active and active["statename"] in ACTIVE_STATES:
+        raise ValueError("Stop the connection first, then reset.")
+
+
+def full_reset():
+    """Delete all trainings and settings (System tab), and what this program remembers of them."""
+    backup.reset(check_reset)
+    with _scan_lock:
+        for what in _scan:
+            _scan[what] = {"state": "idle"}
+
+
 def _match(changing):
     """How a rower from the web page's lists is saved: by name when its address changes."""
     if changing is None or changing == "":
@@ -697,7 +747,7 @@ def maintenance_action(action, body):
 
 
 def maintenance_view():
-    """The Maintenance tab; saved rowers of the kind chosen on the Session page come first."""
+    """The Maintenance tab; saved rowers of the kind chosen on the Connections page come first."""
     try:
         kind = (read_choice() or {}).get("input")
     except Exception:
@@ -743,6 +793,34 @@ def athletes_action(action, body):
 ATHLETE_ACTIONS = ("add", "update", "remove", "current")
 
 
+# --- the rowing page (static/rowing.js) ----------------------------------------------------
+
+def rowing_data(training=None):
+    """The athlete picked on the page, or the one who rowed a training (by its id), with
+    zones and all their sessions; "newest" is the last session of anyone."""
+    store, rows = athletes.load(), trainings.rows()
+    who = next((r["athlete"] for r in rows if r["id"] == training), store["current"])
+    athlete = athletes.get(store, who) or dict(athletes.GUEST)
+    newest = max(rows, key=lambda r: r["start"], default=None)
+    return {"athlete": athlete, "hr_highs": athletes.hr_zone_highs(athlete),
+            "rows": rowing.history(rows, athlete),
+            "newest": newest and {"id": newest["id"], "start": newest["start"]}}
+
+
+def rowing_start(body):
+    """Keep the plan for the next session, ending a running one first. Only with a connected rower."""
+    rowing.clean_plan(body)
+    live = read_live()
+    if not live or ((live.get("connections") or {}).get("input") or {}).get("state") != "connected":
+        raise ValueError("No rower is connected.")
+    if (live.get("workout") or {}).get("state") == "active":
+        end_workout(supervisor())
+    plan = rowing.save_plan(body)
+    if live.get("rower"):
+        rower_ready(supervisor(), live)
+    return plan
+
+
 # --- HTTP ----------------------------------------------------------------------------------
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -770,25 +848,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = f.read()
         self.send_response(200)
         self.send_header("Content-Type", STATIC_TYPES[ext])
-        self.send_header("Cache-Control", "no-cache")
+        # fonts never change; everything else is asked for again after an update
+        self.send_header("Cache-Control", "max-age=31536000" if ext == ".woff2" else "no-cache")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def send_fit(self, tid):
-        path = trainings.fit_path(tid)
-        if not path:
+    def send_fit(self, tid, strokes=False):
+        """The training's FIT file; strokes: the one with a record per stroke."""
+        body = trainings.fit_file(tid, strokes)
+        if not body:
             self.send_json({"error": "not found"}, 404)
             return
-        with open(path, "rb") as f:
-            body = f.read()
         self.send_response(200)
         self.send_header("Content-Type", "application/vnd.ant.fit")
-        self.send_header("Content-Disposition", 'attachment; filename="pirowflo-%s.fit"' % tid)
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % trainings.fit_name(tid, strokes))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def send_export(self):
+        """The FIT files of a week, a month or all trainings, or one kind of them, as one ZIP (Trainings tab)."""
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
+        strokes = query.get("kind") == "rowing"
+        try:
+            start, end = (float(query[k]) if k in query else None for k in ("from", "to"))
+        except ValueError:
+            self.send_json({"error": "from and to are times in seconds"}, 400)
+            return
+        period = query.get("period", "")            # only for the name of the file
+        name = "pirowflo-%s%s.zip" % (period if re.fullmatch(r"[0-9a-z-]{1,40}", period) else "trainings", "-rowing" if strokes else "")
+        known = [a["id"] for a in athletes.load()["athletes"]]
+        files = trainings.export(start, end, query.get("athlete"), strokes, query.get("what"), known)
+        first = next(files, None)
+        if first is None:
+            self.send_json({"error": "no training with this file"}, 404)
+            return
+        try:
+            zipstream.send(self, name, itertools.chain([first], files))
+        except OSError as e:
+            logger.info("The download of the trainings was broken off: %s", e)
 
     def send_live(self):
         """Push the live values to the page as they change, until the page goes away."""
@@ -815,6 +915,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/":
             self.send_static("index.html")
+        elif path == "/rowing":
+            self.send_static("index.html")
+        elif path == "/api/rowing":
+            query = urllib.parse.parse_qs(self.path.partition("?")[2])
+            self.send_json(rowing_data(query.get("training", [None])[0]))
         elif path == "/api/status":
             self.send_json(status())
         elif path == "/api/live":
@@ -823,29 +928,79 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(log_view())
         elif path == "/api/trainings":
             self.send_json(trainings.listing())
+        elif path == "/api/trainings/export":
+            self.send_export()
+        elif path == "/api/backup":
+            self.send_json(backup.info())
+        elif path == "/api/backup/file":
+            try:
+                with backup.downloading():
+                    zipstream.send(self, backup.filename(), backup.entries(VERSION))
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 409)
+            except OSError as e:
+                logger.info("The backup download was broken off: %s", e)
         elif path == "/api/maintenance":
             self.send_json(maintenance_view())
         elif path.startswith("/api/trainings/"):
             tid = path[len("/api/trainings/"):]
+            if tid.endswith(".rowing.fit"):
+                self.send_fit(tid[:-len(".rowing.fit")], strokes=True)
+                return
             if tid.endswith(".fit"):
                 self.send_fit(tid[:-4])
+                return
+            if tid.endswith("/graphs"):
+                data = graphs.lines(trainings.records(tid[:-len("/graphs")]))
+                self.send_json(data or {"error": "its seconds were not saved"}, 200 if data else 404)
                 return
             data = trainings.load(tid)
             if data is None:
                 self.send_json({"error": "not found"}, 404)
             else:
-                self.send_json(data)
+                self.send_json(dict(data, rowing_fit=trainings.has_rowing_fit(tid)))
         else:
             self.send_static(path.lstrip("/"))
 
+    def receive_backup(self):
+        """The backup file as the body, as it is: it can be several GB, so it never is in memory."""
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = 0
+        try:
+            check_restore()
+            self.connection.settimeout(60)             # a tablet that left the Wi-Fi
+            self.send_json({"ok": True, "found": backup.receive(self.rfile, length)})
+        except (ValueError, OSError) as e:
+            self.close_connection = True
+            self.send_json({"error": str(e)}, 400)
+            self.drop_body()
+
+    def drop_body(self):
+        """Read what the browser still sends for a moment, or it never sees the answer."""
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(2)
+            until = time.monotonic() + 30
+            while time.monotonic() < until and self.rfile.read1(65536):
+                pass
+        except OSError:
+            pass
+
     def do_POST(self):
+        # another site can't send this type without asking first either, see below
+        if self.path == "/api/backup/upload" and self.headers.get("Content-Type") == "application/zip":
+            self.receive_backup()
+            return
         # Only JSON bodies: a browser can't send one from another site without asking first,
         # so a web page elsewhere can't start or shut down the Pi behind the user's back.
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             self.send_json({"error": "JSON body required"}, 415)
             return
         try:
-            length = min(int(self.headers.get("Content-Length", 0)), 10000)
+            length = min(int(self.headers.get("Content-Length", 0)), 20000)
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             self.send_json({"error": "bad JSON"}, 400)
@@ -854,6 +1009,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path == "/api/start":
                 if scan_running():
                     raise ValueError("Wait for the scan to finish.")
+                if backup.busy():
+                    raise ValueError("Wait for the restore or reset to finish.")
                 name = start_program(body.get("input"), body.get("outputs") or [])
                 self.send_json({"ok": True, "program": name})
             elif self.path == "/api/choice":
@@ -864,6 +1021,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
             elif self.path == "/api/end-workout":
                 self.send_json({"ok": True, "program": end_workout(supervisor())})
+            elif self.path == "/api/ready":
+                self.send_json({"ok": True, "program": rower_ready(supervisor(), read_live())})
+            elif self.path == "/api/rowing/start":
+                self.send_json({"ok": True, "plan": rowing_start(body)})
+            elif self.path == "/api/rowing/progress":
+                self.send_json({"ok": rowing.progress(body)})
+            elif self.path == "/api/rowing/cancel":
+                rowing.forget_plan()
+                self.send_json({"ok": True})
+            elif self.path == "/api/backup/restore":
+                check_restore()
+                backup.start_restore(body.get("key"), body.get("settings"))
+                self.send_json({"ok": True})
+            elif self.path == "/api/backup/cancel":
+                backup.cancel(body.get("key"))
+                self.send_json({"ok": True})
+            elif self.path == "/api/reset":
+                if body.get("confirm") is not True:
+                    raise ValueError("A reset has to be confirmed.")
+                try:
+                    full_reset()
+                except OSError as e:
+                    self.send_json({"error": "not everything could be deleted: %s" % e}, 500)
+                    return
+                self.send_json({"ok": True})
+            elif self.path in ("/api/update", "/api/shutdown") and backup.busy():
+                raise ValueError("Wait for the restore or reset to finish.")
             elif self.path == "/api/update":
                 run_once(UPDATE_PROGRAM)
                 self.send_json({"ok": True})
@@ -881,6 +1065,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_json({"error": "could not delete the training: %s" % e}, 500)
                     return
                 self.send_json({"ok": True})
+            elif self.path == "/api/trainings/protect":
+                trainings.set_protect(body.get("on"))
+                self.send_json({"ok": True, "protect": trainings.protect()})
             elif self.path == "/api/trainings/reset-totals":
                 try:
                     totals = trainings.reset_totals(athlete=body.get("athlete") or None)
@@ -946,6 +1133,8 @@ def main():
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
     VERSION = git_version()
+    backup.clean_up()
+    threading.Thread(target=recorder.recover, name="Recover", daemon=True).start()
     server = Server((args.host, args.port), Handler)
     logger.info("PiRowFlo web interface on http://%s:%d", args.host, args.port)
     try:

@@ -25,7 +25,7 @@ def tmp():
     return os.path.join(tempfile.mkdtemp(), "athletes.json")
 
 
-ALEX = {"name": "Alex", "max_hr": 190, "ftp": 200, "hr_strap": 20817}
+ALEX = {"name": "Alex", "max_hr": 190, "ftp": 200, "hr_strap": 12345}
 
 
 # --- athletes store ------------------------------------------------------------------------
@@ -54,7 +54,7 @@ def test_bad_settings_are_refused():
                  {"name": "x", "max_hr": 190, "hr_zones": [100, 90, 140, 160, 175]},
                  {"name": "x", "hr_zones": [100, 120, 140, 160, 175]},          # zones need the max
                  {"name": "x", "max_hr": 170, "hr_zones": [100, 120, 140, 160, 175]},
-                 {"name": "x", "hr_strap": 20817}):                              # Alex's strap
+                 {"name": "x", "hr_strap": 12345}):                              # Alex's strap
         try:
             athletes.add(body, p)
         except ValueError:
@@ -76,15 +76,27 @@ def test_broken_file_is_empty():
     assert athletes.load(p) == athletes.empty()
 
 
-def test_resolve_by_strap_then_pick():
+def test_strap_picks_its_athlete_once():
     p = tmp()
     athletes.add(ALEX, p)
     athletes.add({"name": "Sam"}, p)                       # Sam picked
-    assert athletes.resolve(None, p)["name"] == "Sam"
-    assert athletes.resolve(20817, p)["name"] == "Alex"     # Alex's strap wins
-    assert athletes.resolve(111, p)["name"] == "Sam"
+    strap = athletes.StrapFollower(p)
+    strap.follow(None)
+    strap.follow(111)                                      # nobody's strap
+    assert athletes.picked(p)["name"] == "Sam"
+    strap.follow(12345)
+    assert athletes.picked(p)["name"] == "Alex"            # and that is what the pages show
+    athletes.set_current("a2", p)                          # picked by hand while the strap is paired
+    strap.follow(12345)
+    assert athletes.picked(p)["name"] == "Sam"
+    athletes.update("a1", ALEX, p)                         # another change doesn't pick Alex again
+    strap.follow(12345)
+    assert athletes.picked(p)["name"] == "Sam"
     athletes.set_current("guest", p)
-    assert athletes.resolve(None, p)["id"] == "guest"
+    assert athletes.picked(p)["id"] == "guest"
+    athletes.StrapFollower(p).follow(12345)                # the next start of PiRowFlo
+    assert athletes.picked(p)["name"] == "Alex"
+    athletes.StrapFollower(p + ".none").follow(12345)      # no athletes: no file, no error
 
 
 def test_zones():
@@ -179,7 +191,7 @@ def test_recorder_tags_the_strap_owner():
     d, p = tempfile.mkdtemp(), tmp()
     athletes.add(ALEX, p)
     athletes.add({"name": "Sam"}, p)
-    connstatus.ant_hr(hr_number=20817)
+    connstatus.ant_hr(hr_number=12345)
     try:
         q = LatestDeque(maxlen=1)
         rec = recorder.Recorder([q], "s4", [], path=d, athletes_path=p, live=lambda: True,
