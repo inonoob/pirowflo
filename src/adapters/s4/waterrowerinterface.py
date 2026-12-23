@@ -36,8 +36,18 @@ MEMORY_MAP = {'055': {'type': 'total_distance_m', 'size': 'double', 'base': 16},
               '142': {'type': 'avg_time_stroke_whole', 'size': 'single', 'base': 16},
               '143': {'type': 'avg_time_stroke_pull', 'size': 'single', 'base': 16},
               #other
+              # which kind of workout is programmed on the S4 (see WORKOUTS), asked for at Ready
+              '03E': {'type': 'workout_flags', 'size': 'single', 'base': 16, 'not_in_loop': True},
               '0A9': {'type': 'tank_volume', 'size': 'single', 'base': 16, 'not_in_loop': True},
              }
+
+# The bits of workout_flags ("fextended") that are set while a workout is programmed
+WORKOUTS = {0x10: "distance", 0x20: "time", 0x40: "distance intervals", 0x80: "time intervals"}
+
+
+def programmed_workout(flags):
+    """The workout programmed on the S4, e.g. "distance", or None."""
+    return next((name for bit, name in WORKOUTS.items() if flags & bit), None)
 
 
 # ACH values = Ascii coded hexadecimal

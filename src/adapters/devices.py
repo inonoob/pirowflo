@@ -8,8 +8,8 @@ updates). The rower process reads it when it starts, so changes apply at the nex
                 "match": "name", "name": "Android Tablet", "nick": "My tablet", "default": true},
                {"id": "sr-cc1122334455", "kind": "sr", "address": "CC:11:22:33:44:55",
                 "match": "address", "name": "SmartRow", "nick": "SmartRow", "default": true},
-               {"id": "hr-20817", "kind": "hr", "ant_number": 20817, "name": "HR strap #20817",
-                "nick": "My H9", "default": true}]}
+               {"id": "hr-12345", "kind": "hr", "ant_number": 12345, "name": "HR strap #12345",
+                "nick": "My strap", "default": true}]}
 
 kind: "ftms" or "sr" (Bluetooth), "hr" (ANT+ heart rate, by device number) or
 "s4" (WaterRower S4 on USB, by its USB serial number, or "USB" without one).

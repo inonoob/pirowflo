@@ -3,6 +3,7 @@
 Run with: python -m pytest src/testing/test_trainings.py
 """
 
+import io
 import json
 import os
 import struct
@@ -11,6 +12,8 @@ import tempfile
 import threading
 import urllib.request
 import urllib.error
+import zipfile
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -19,7 +22,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "adapters", "web"))
 from adapters.livestatus import LatestDeque  # noqa: E402
 from adapters.trainings import fitfile, recorder, session, store  # noqa: E402
 
-T0 = 1797148320  # wall clock at the end of the fake sessions below (2026-12-13)
+T0 = 1797000000  # wall clock at the end of the fake sessions below (2026-12-11)
 
 
 # --- a small FIT reader, enough to check what we write -------------------------------------
@@ -192,12 +195,12 @@ def test_short_pulls_are_not_kept():
 
 
 def test_baseline_is_the_first_real_reading():
-    # PiRowFlo connected to the SmartRow app's rebroadcast while the app already showed 172 m.
+    # PiRowFlo connected to the SmartRow app's rebroadcast while the app already showed 150 m.
     # Before the rower connects the adapter sends placeholder zeros; the recorder hands those
-    # in as None. The 172 m already shown must not count as rowed.
+    # in as None. The 150 m already shown must not count as rowed.
     tr = session.Tracker(wall=lambda: T0)
     data = [(990 + i, None) for i in range(5)]
-    data += [(t, dict(v, total_distance_m=v["total_distance_m"] + 172, total_strokes=v["total_strokes"] + 20))
+    data += [(t, dict(v, total_distance_m=v["total_distance_m"] + 150, total_strokes=v["total_strokes"] + 15))
              for t, v in rows(seconds=300)]
     run(tr, data)
     s = tr.finish()["summary"]
@@ -206,7 +209,7 @@ def test_baseline_is_the_first_real_reading():
 
 def test_app_showing_a_distance_without_rowing_is_no_session():
     tr = session.Tracker(wall=lambda: T0)
-    still = dict(rows(seconds=1)[0][1], total_distance_m=172, total_strokes=20)
+    still = dict(rows(seconds=1)[0][1], total_distance_m=150, total_strokes=15)
     run(tr, [(1000, None), (1001, None)] + [(1002 + i, still) for i in range(400)])
     assert not tr.active and tr.finish() is None
 
@@ -215,8 +218,8 @@ def test_ftms_totals_not_arrived_yet_are_not_a_baseline():
     # Rower Data split over two messages: strokes first, the distance a moment later.
     tr = session.Tracker(wall=lambda: T0)
     v = rows(seconds=1)[0][1]
-    first = dict(v, total_distance_m=0, total_strokes=20, totals_known=False)
-    still = dict(v, total_distance_m=172, total_strokes=20, totals_known=True)
+    first = dict(v, total_distance_m=0, total_strokes=15, totals_known=False)
+    still = dict(v, total_distance_m=150, total_strokes=15, totals_known=True)
     run(tr, [(1000, first)] + [(1001 + i, still) for i in range(400)])
     assert not tr.active and tr.finish() is None
 
@@ -230,7 +233,7 @@ def test_recorder_ignores_values_while_no_rower_is_connected():
     rec.tick(now=999)
     live[0] = True
     for t, v in rows(seconds=200):
-        q.append(dict(v, total_distance_m=v["total_distance_m"] + 172))
+        q.append(dict(v, total_distance_m=v["total_distance_m"] + 150))
         rec.tick(now=t)
     rec.stop()
     assert store.load(store.ids(d)[0], d)["distance_m"] == 4 * 194
@@ -257,7 +260,7 @@ def test_ftms_values_say_when_the_distance_has_arrived():
     from adapters.ftms import ftmstobleant
     dl = ftmstobleant.DataLogger()
     assert dl.values()["totals_known"] is False
-    dl.fields.update(total_distance=172)
+    dl.fields.update(total_distance=150)
     assert dl.values()["totals_known"] is True
 
 
@@ -288,6 +291,7 @@ def test_save_list_load_delete():
     lst = store.listing(d)
     assert lst["max_bytes"] == store.MAX_BYTES and lst["used_bytes"] > 0 and lst["trainings"][0]["interface"] == "sr"
     assert "tss" in lst["trainings"][0]          # the list can be sorted by TSS
+    assert lst["trainings"][0]["kind"] == "free" and lst["trainings"][0]["target"] is None   # "Just row"
     full = store.load(tid, d)
     assert len(full["splits"]) == 11 and full["splits"][0]["pace_s"] == 125.0 and full["outputs"] == ["ble", "ant"]
     read_fit(open(store.fit_path(tid, d), "rb").read())
@@ -324,7 +328,7 @@ def test_only_the_newest_are_kept():
             made.append(store.save(tr.finish(), "s4", [], path=d))
         assert store.ids(d) == sorted(made, reverse=True)[:3]    # 3 fit in 3.5 sessions' size
         assert store.used_bytes(d) <= store.MAX_BYTES
-        assert len(os.listdir(d)) == 7                       # 3 x (.fit + .json) + totals.json
+        assert len(os.listdir(d)) == 10                      # 3 x (.fit + .json + .data.gz) + totals.json
         t = store.totals(d)                                   # the odometer keeps all 5
         assert t["sessions"] == 5 and t["distance_m"] == 5 * 4 * 94
     finally:
@@ -341,6 +345,29 @@ def test_the_newest_is_kept_even_if_too_big():
         assert store.ids(d) == [tid]
     finally:
         store.MAX_BYTES = old
+
+
+def test_the_limit_follows_the_free_space():
+    d = tempfile.mkdtemp()
+    real, gb = store.shutil.disk_usage, 1000 ** 3
+    mb = gb // 1000
+
+    def card(free):
+        store.shutil.disk_usage = lambda _d: SimpleNamespace(free=free)
+    try:
+        card(20 * gb)
+        assert store.limit(0, d) == store.MAX_BYTES == 5 * gb
+        card(1 * gb)
+        assert store.limit(2 * gb, d) == 2500 * mb     # half a GB stays free
+        card(200 * mb)
+        assert store.limit(2 * gb, d) == 1700 * mb     # too full: the oldest go
+        card(0)
+        assert store.limit(50 * mb, d) == store.ALWAYS_BYTES   # filled by something else
+        with open(os.path.join(d, store.UPLOAD), "wb") as f:        # a backup being restored
+            f.truncate(gb)
+        assert store.limit(2 * gb, d) == 2500 * mb
+    finally:
+        store.shutil.disk_usage = real
 
 
 def test_totals_odometer():
@@ -398,6 +425,50 @@ def test_recorder_never_raises_on_save_errors():
     rec.stop()                          # logs a warning, no exception
 
 
+def test_export():
+    d = tempfile.mkdtemp()
+    alex = {"id": "a1", "name": "Alex"}
+    first = 1_790_000_000
+    made = []
+    for n, who in enumerate((alex, None, alex)):
+        s = a_session()
+        length = s["summary"]["end"] - s["summary"]["start"]
+        s["summary"].update(start=first + n * 86400, end=first + n * 86400 + length)
+        made.append(store.save(s, "s4", ["ble"], path=d, athlete=who))
+
+    def names(*args, **kw):
+        return [name for name, _when, _data in store.export(*args, path=d, **kw)]
+
+    def fits(*which):
+        return ["pirowflo-%s.fit" % made[n] for n in which]
+
+    assert names() == fits(0, 1, 2)                                      # oldest first
+    assert names(first + 86400, first + 2 * 86400) == fits(1)            # the end is not in it
+    assert names(athlete="a1") == fits(0, 2) and names(athlete="guest") == fits(1)
+    assert names(athlete="guest", known=["a2"]) == fits(0, 1, 2)         # Alex was removed
+    kinds = [{"type": "distance", "target": 1000}, None, {"type": "time", "target": 1800}]
+    for tid, kind in zip(made, kinds):                                   # one kind of training
+        with open(os.path.join(d, tid + ".json")) as f:
+            s = json.load(f)
+        if kind:
+            s["rowing"] = kind
+        else:
+            s.update(distance_m=4321, splits=[])
+        with open(os.path.join(d, tid + ".json"), "w") as f:
+            json.dump(s, f)
+    assert [t["what"] for t in store.listing(d)["trainings"]] == ["time-1800", "rower", "distance-1000"]
+    assert names(rowed="distance-1000") == fits(0) and names(rowed="rower") == fits(1)
+    assert store.what({"type": "free", "target": None, "planned": True}) == "free"
+    assert names(athlete="a1", rowed="rower") == [] and names(rowed="distance-100") == []
+    os.remove(os.path.join(d, made[0] + ".data.gz"))                     # an older one: no strokes
+    assert names(strokes=True) == ["pirowflo-%s-rowing.fit" % t for t in made[1:]]
+    assert [t["rowing_fit"] for t in store.listing(d)["trainings"]] == [True, True, False]
+    files = store.export(path=d)
+    next(files)
+    store.delete(made[1], d)                                             # deleted during the download
+    assert [f[0] for f in files] == fits(2)
+
+
 # --- web API -------------------------------------------------------------------------------
 
 def test_web_api():
@@ -426,6 +497,26 @@ def test_web_api():
         assert r.headers["Content-Type"] == "application/vnd.ant.fit"
         assert 'filename="pirowflo-%s.fit"' % tid in r.headers["Content-Disposition"]
         read_fit(r.read())
+        r = get("/api/trainings/%s.rowing.fit" % tid)         # the one with a record per stroke
+        assert r.headers["Content-Type"] == "application/vnd.ant.fit" and r.read()[8:12] == b".FIT"
+        assert 'filename="pirowflo-%s-rowing.fit"' % tid in r.headers["Content-Disposition"]
+        assert json.loads(get("/api/trainings/" + tid).read())["rowing_fit"] is True
+        r = get("/api/trainings/export?kind=fit&period=2026-12")
+        assert 'filename="pirowflo-2026-12.zip"' in r.headers["Content-Disposition"]
+        z = zipfile.ZipFile(io.BytesIO(r.read()))
+        assert z.testzip() is None and z.namelist() == ["pirowflo-%s.fit" % tid]
+        assert z.read(z.namelist()[0]) == get("/api/trainings/%s.fit" % tid).read()
+        r = get("/api/trainings/export?kind=rowing&period=..%2F%22x")
+        assert 'filename="pirowflo-trainings-rowing.zip"' in r.headers["Content-Disposition"]
+        assert zipfile.ZipFile(io.BytesIO(r.read())).namelist() == ["pirowflo-%s-rowing.fit" % tid]
+        for query, code in (("from=x", 400), ("to=5", 404), ("athlete=a9", 404), ("what=distance-100", 404)):
+            try:
+                get("/api/trainings/export?" + query)
+                raise AssertionError(query)
+            except urllib.error.HTTPError as e:
+                assert e.code == code
+        g = json.load(get("/api/trainings/%s/graphs" % tid))
+        assert len(g["watts"]) == -(-g["seconds"] // g["step"]) <= 600 and max(g["watts"]) > 0
         for bad in ("/api/trainings/nope", "/api/trainings/..%2Fdevices.fit"):
             try:
                 get(bad)

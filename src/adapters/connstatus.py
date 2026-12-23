@@ -5,7 +5,7 @@ ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
 "connections":
 
     "input": {"kind": "ftms", "state": "connected", "name": "WRX-1234",
-              "address": "AA:BB:CC:DD:EE:FF", "port": null, "since": 1797082898.3,
+              "address": "AA:BB:CC:DD:EE:FF", "port": null, "since": 1797000000.0,
               "drops": 0, "data_age_s": 0.4}
         state: "searching" (looking for the rower), "connecting", "connected", "lost"
         (connection dropped, searching again shortly) or "resting" (SmartRow let go after a

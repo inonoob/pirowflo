@@ -15,7 +15,7 @@ import threading
 import time
 from collections import deque
 
-from adapters import connstatus, workout
+from adapters import connstatus, ready, workout
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,13 @@ def snapshot(values):
         "stroke_length_cm": values.get("stroke_length", 0),  # SmartRow only, 0 = unknown
         "work_j": values.get("work", 0),                     # per stroke, SmartRow only
         "force_n": values.get("force", 0),                   # peak force of the last stroke, N
+        "force_curve": values.get("force_curve") or [],      # its 24 points in N, SmartRow only
     }
+
+
+def rower_state():
+    """Whether rowing can start: the connection and the tap on Ready (adapters/ready.py)."""
+    return dict(ready.current.snapshot(), state=connstatus.input_info().get("state"))
 
 
 def in_memory(path, mounts="/proc/mounts"):
@@ -93,6 +99,7 @@ class LiveStatus(threading.Thread):
         data = {"time": time.time(), "interface": self.interface, "outputs": self.outputs,
                 "values": snapshot(values),
                 "workout": workout.current.snapshot(),
+                "rower": rower_state(),
                 "connections": connstatus.snapshot(self.interface, "BLE" in self.outputs,
                                                    "ANT+" in self.outputs, self.ble_clients)}
         tmp = self.path + ".tmp"
@@ -109,7 +116,7 @@ class LiveStatus(threading.Thread):
         while not self.stop_event.wait(FAST_S if fast else INTERVAL_S):
             try:
                 now = time.monotonic()
-                state = (snapshot(self.latest()), workout.current.snapshot())
+                state = (snapshot(self.latest()), workout.current.snapshot(), rower_state())
                 if state != written or now - written_at >= INTERVAL_S:
                     self.write_once()
                     written, written_at = state, now

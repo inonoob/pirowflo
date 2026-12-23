@@ -9,7 +9,7 @@ import datetime
 import logging
 from copy import deepcopy
 
-from adapters import connstatus, devices
+from adapters import connstatus, devices, ready
 from . import waterrowerinterface
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ We create 3 differnt dict with 3 different value sets.
 Depeding on thoses cases send to the bluetooth module only the value dict with the correct numbers. 
 '''
 
-IGNORE_LIST = ['graph', 'tank_volume', 'display_sec_dec']
+IGNORE_LIST = ['graph', 'tank_volume', 'display_sec_dec', 'workout_flags']
 POWER_AVG_STROKES = 4
 # The S4 stroke timers (avg_time_stroke_whole / _pull) count in 25 ms steps.
 S4_TIMER_S = 0.025
@@ -71,6 +71,7 @@ class DataLogger(object):
         self.elapsetime = None
         self.elapsetimeprevious = None
 
+        self.heard = {}           # the last value of each kind since the last heard.clear()
         self._reset_state()
 
     def _reset_state(self):
@@ -118,6 +119,7 @@ class DataLogger(object):
 
     def on_rower_event(self, event):
         connstatus.input_data()
+        self.heard[event['type']] = event['value']
         if event['type'] in IGNORE_LIST:
             return
         if event['type'] == 'stroke_start':
@@ -170,12 +172,13 @@ class DataLogger(object):
         self.Lastcheckforpulse = int(round(time.time() * 1000))
         if event['type'] == 'pulse':
             self.PulseEventTime = event['at']
-            self.rowerreset = False
         elif event['type'] == 'stroke_start':
             # Only a new stroke ends a standstill. The paddle wheel keeps turning for a while
             # after the last stroke; its pulses alone used to switch back to the S4 values,
             # which still hold the stroke rate and pace from before the stop, so apps kept
             # showing those.
+            # The same after a reset: the water still turns from before it, only a pull counts.
+            self.rowerreset = False
             self.PulseEventTime = event['at']
             self.StrokeStartTime = event['at']
             if self.Standstill:
@@ -201,6 +204,10 @@ class DataLogger(object):
         if event['type'] == 'reset':
             self._reset_state()
             logger.info("value reseted")
+
+    def keep_totals(self):
+        """Show what is on the S4 without a reset (it has a workout of its own)."""
+        self.rowerreset = False
 
     def TimeElapsedcreator(self):
         self.elapsetime = datetime.timedelta(seconds=self.secondsWR, minutes=self.minutesWR, hours=self.hoursWR)
@@ -282,19 +289,88 @@ class DataLogger(object):
         return values
 
     def SendToBLE(self):
-        self.BLEvalues = self.get_WRValues()
+        self.BLEvalues = ready.hide(self.get_WRValues(), deepcopy(self.WRValues_rst))
         #logger.debug("Watts: %4.1f Strokes: %5d Strokes/s: %5f Dist: %5g", self.BLEvalues['watts'], self.BLEvalues['total_strokes'], self.BLEvalues['stroke_rate'], self.BLEvalues['total_distance_m'])
 
     def SendToANT(self):
-        self.ANTvalues = self.get_WRValues()
+        self.ANTvalues = ready.hide(self.get_WRValues(), deepcopy(self.WRValues_rst))
+
+class Reset:
+    """Resets the S4, unless a workout is programmed on it: a reset does the same as its power
+    button and would wipe the workout. start_ready() is the user's tap on Ready, start() an app
+    that asks for a reset. step() is called all the time and never waits."""
+
+    ASK_S = 1.0        # for the answer whether a workout is programmed; asked twice
+    ZERO_S = 3.0       # for the 0 after the reset: some keep the old numbers until the first stroke
+
+    def __init__(self, s4, data, rower, clock=time.monotonic):
+        self.s4, self.data, self.rower, self.clock = s4, data, rower, clock
+        self.phase = None      # None, "ask" or "zero"
+        self.tap = False
+        self.tries = 0
+
+    def start_ready(self):
+        self.rower.resetting()
+        self._ask(True)
+
+    def start(self):
+        if not self.rower.holds() and self.phase is None:     # it goes back to 0 at Ready anyway
+            self._ask(False)
+
+    def _ask(self, tap):
+        self.tap, self.phase, self.tries, self.since = tap, "ask", 1, self.clock()
+        self.data.heard.clear()
+        self.s4.request_address('03E')
+
+    def _heard(self):
+        return self.data.heard.get('total_distance_m'), self.data.heard.get('total_strokes')
+
+    def step(self):
+        waited = self.clock() - self.since if self.phase else 0
+        if self.phase == "ask":
+            flags = self.data.heard.get('workout_flags')
+            workout = waterrowerinterface.programmed_workout(flags) if flags is not None else None
+            if workout:
+                if not self.tap:
+                    logger.info("No reset: a workout is programmed on the S4 (%s)", workout)
+                    self.phase = None
+                elif None not in self._heard():
+                    logger.info("No reset: a workout is programmed on the S4 (%s)", workout)
+                    self.data.keep_totals()
+                    self._open(workout)
+            elif flags is not None or waited >= self.ASK_S and self.tries > 1:
+                if flags is None:
+                    logger.warning("The S4 doesn't say whether a workout is programmed: resetting it")
+                self._reset()
+            elif waited >= self.ASK_S:
+                self.tries, self.since = 2, self.clock()
+                self.s4.request_address('03E')
+        elif self.phase == "zero":
+            if self._heard() == (0, 0):
+                self._open()
+            elif waited >= self.ZERO_S:
+                logger.info("The S4 still sends its old numbers after the reset (%s m, %s strokes)", *self._heard())
+                self._open()
+
+    def _reset(self):
+        self.s4.reset_request()
+        self.data.heard.clear()
+        self.phase, self.since = "zero" if self.tap else None, self.clock()
+
+    def _open(self, workout=None):
+        self.phase = None
+        self.rower.open(workout)
+
 
 def main(in_q, ble_out_q,ant_out_q):
     global ext_hr
     global ext_hr_time
     S4 = waterrowerinterface.Rower()
+    rower = ready.current
+    rower.arm()
     S4.open()
-    S4.reset_request()
     WRtoBLEANT = DataLogger(S4)
+    s4_reset = Reset(S4, WRtoBLEANT, rower)
     logger.info("Waterrower Ready and sending data to BLE and ANT Thread")
     while True:
         if not in_q.empty():
@@ -303,7 +379,7 @@ def main(in_q, ble_out_q,ant_out_q):
             parts = ResetRequest_ble.split()
             cmd = parts[0]
             if cmd == "reset_ble":
-                S4.reset_request()
+                s4_reset.start()
             elif cmd == "hr":
                 new_hr = int(parts[1])
                 # Refresh the time on every message, not only on a change: a steady
@@ -314,6 +390,9 @@ def main(in_q, ble_out_q,ant_out_q):
                     print("ext_hr", ext_hr)
         else:
             pass
+        if rower.take_request():
+            s4_reset.start_ready()
+        s4_reset.step()
         WRtoBLEANT.SendToBLE()
         WRtoBLEANT.SendToANT()
         ble_out_q.append(WRtoBLEANT.BLEvalues)

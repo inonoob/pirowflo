@@ -2,8 +2,8 @@ import gatt
 
 class AnyDeviceManager(gatt.DeviceManager):
     def device_discovered(self, device):
-        if device.alias() == "FAKE SmartRow":
-            print("found Fakre rower")
+        if device.alias() == "SmartRow":
+            print("found SmartRow")
             print(device.mac_address)
             self.smartrowmac = device.mac_address
             self.stop()

@@ -7,6 +7,8 @@ Every way to end a workout fires the same event, and every output reacts to it:
   - Stop on the web page / KEY2 (SIGTERM)   - FTMS: Fitness Machine Status "stopped by the user"
   - 5 min without rowing                      and Training Status "post-workout"
   - the monitor's totals reset              - ANT+ FE: FE state FINISHED
+  - the set training is done (its last
+    metre or second, trainings/rowing.py)
   - request_end() from a future button
 
 The training recorder owns the session: it decides when one starts (the first stroke) and ends
@@ -36,6 +38,7 @@ REASONS = {
     "stop": "PiRowFlo stopped",
     "idle": "no rowing for 5 minutes",
     "reset": "the monitor was reset",
+    "done": "the training is done",
 }
 
 
@@ -47,6 +50,7 @@ class Workout:
         self.state = IDLE
         self.reason = None
         self.since = None
+        self.short = False   # the session has not reached the metres it needs to be saved
         self.listeners = []
         self.end_requested = threading.Event()
         self.requested_reason = None
@@ -76,9 +80,12 @@ class Workout:
     # --- the recorder ---
 
     def started(self):
+        self.short = True
         self._set(ACTIVE, None)
 
-    def ended(self, reason):
+    def ended(self, reason, short=False):
+        """short: too short to be saved, so the web page doesn't say that it was."""
+        self.short = short
         self._set(ENDED, reason)
 
     def _set(self, state, reason):
@@ -97,7 +104,7 @@ class Workout:
                 logger.warning("Workout listener failed: %s", e)
 
     def snapshot(self):
-        return {"state": self.state, "reason": self.reason, "since": self.since}
+        return {"state": self.state, "reason": self.reason, "since": self.since, "short": self.short}
 
 
 # The one workout of this rower program

@@ -1,0 +1,355 @@
+// The rowing page's screens as HTML text. Every function gets plain values and returns a string;
+// nothing here keeps state or touches the page. Buttons carry data-do="action:argument", which
+// rowing.js handles. Sizes that differ between tablet and phone are arguments.
+(function (root) {
+  "use strict";
+  var E = root.RowingEngine, strokePath = root.strokePath, dots = E.dots, metres = E.metres, clock = E.clock;
+  var HR_COLORS = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--z4)", "var(--z5)"];
+  var POWER_COLORS = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--p4)", "var(--p5)", "var(--p6)", "var(--p7)"];
+  var PART_COLORS = { work: "var(--accent)", rest: "var(--part-rest)", warm: "var(--part-easy)", cool: "var(--part-easy)" };
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function n1(x) { return Number(x).toFixed(1); }
+  function each(list, fn) { return list.map(fn).join(""); }
+  function btn(act, text, fs, mh, pad, more) {
+    return `<button type="button" data-do="${act}" style="font-size: ${fs}px; min-height: ${mh}px; padding: 0 ${pad}px" ${more || ""}>${text}</button>`;
+  }
+  function pressed(on) { return `aria-pressed="${!!on}"`; }
+  function title(text, fs) { return `<h2 style="font-size: ${fs}px">${text}</h2>`; }
+  function para(text, fs) { return `<div class="soft" style="font-size: ${fs}px; line-height: 1.35">${text}</div>`; }
+  // label above a large number, with an optional line below
+  function stat(label, value, unit, size, fs, below, gap) {
+    return `<div class="col" style="gap: ${gap || 12}px"><div class="lab nw" style="font-size: ${fs}px">${label}</div>` +
+      `<div class="num" style="font-size: ${size}px">${value}${unit ? `<i style="font-size: ${Math.round(size * (size > 90 ? 0.3 : 0.45))}px; margin-left: 6px">${unit}</i>` : ""}</div>${below || ""}</div>`;
+  }
+
+  function full(size, more) {
+    return `<button type="button" class="full" data-full aria-label="Full screen on or off" style="width: ${size}px; height: ${size}px" ${more || ""}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="off" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/><path class="on" d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>`;
+  }
+
+  // a list to pick one from; options: [{id, name}]
+  function choose(what, label, options, value, p, width) {
+    return `<select data-pick="${what}" data-value="${esc(value)}" aria-label="${label}" class="fix" style="font-size: ${p ? 17 : 20}px; height: ${p ? 44 : 50}px; max-width: ${width}px">` +
+      each(options, function (o) { return `<option value="${esc(o.id)}"${o.id === value ? " selected" : ""}>${esc(o.name)}</option>`; }) + `</select>`;
+  }
+
+  // --- setup -------------------------------------------------------------------------------
+
+  function steppers(list, set, vs, ls, bs, gap) {
+    return each(list, function (st, i) {
+      var b = function (way, sign, word) {
+        return `<button type="button" data-do="step:${set}:${i}:${way}" aria-label="${esc(st.label)}, ${word}" style="width: ${bs}px; height: ${bs}px">${sign}</button>`;
+      };
+      return `<div class="col stepper" style="gap: ${gap}px"><div class="lab" style="font-size: ${ls}px">${st.label}</div>` +
+        `<div class="row" style="justify-content: space-between; gap: 6px">${b(-1, "−", st.less || "less")}<div class="num" style="font-size: ${vs}px">${st.text}</div>${b(1, "+", st.more || "more")}</div></div>`;
+    });
+  }
+
+  // The blocks are numbered; where they are too narrow for that, only every 2nd, 5th or 10th.
+  function blockNumbers(v, tag) {
+    var wide = tag ? 880 : 350, digit = tag ? 9 : 7, n = 0, all = 0, least = wide;
+    v.parts.forEach(function (p) { all += p.est; if (p.k === "work") n++; });
+    v.parts.forEach(function (p) { if (p.k === "work") least = Math.min(least, p.est / all * (wide - 3 * v.parts.length)); });
+    var every = [1, 2, 5, 10].filter(function (e) { return least * e >= String(n).length * digit + (e > 1 ? 4 : 0); })[0] || 20, i = 0;
+    return v.parts.map(function (p) { return p.k === "work" && ++i % every === 0 ? i : ""; });
+  }
+
+  function planChart(v, tag) {
+    var numbers = blockNumbers(v, tag);
+    return `<div class="plan fill">` + each(v.parts, function (p, i) {
+      var on = i === v.sel, text = tag && (p.k === "work" && v.parted && v.parts.length < 26 || on && v.type === "pyramid") ? E.amount(p) : "";
+      return `<button type="button" data-do="part:${i}" ${v.parted ? "" : "disabled"} aria-label="${esc(v.partTitle(i))}, ${E.amount(p)}" style="flex: ${p.est.toFixed(1)} 1 0px">` +
+        `<span class="tag nw" style="font-size: ${tag}px">${text}</span><span class="bar" style="height: calc(${p.h.toFixed(1)}% * ${tag ? 0.86 : 1}); background: ${on ? "var(--now)" : PART_COLORS[p.k]}; font-size: ${tag ? 16 : 12}px">${numbers[i]}</span></button>`;
+    }) + `</div>`;
+  }
+
+  function onePart(v, p) {
+    var bs = p ? 48 : 56, fs = p ? 16 : 18;
+    var arrow = function (way, sign, word) { return `<button type="button" data-do="part-by:${way}" aria-label="${word}" class="fix" style="width: ${bs - 4}px; height: ${bs - 4}px; font-size: ${fs + 8}px">${sign}</button>`; };
+    return `<div class="row" style="gap: 12px"><h2 class="fill" style="font-size: ${p ? 20 : 28}px">${esc(v.partTitle(v.sel))}</h2>${arrow(-1, "‹", "Part before")}${arrow(1, "›", "Next part")}</div>` +
+      `<div style="display: grid; grid-template-columns: repeat(${p ? 2 : 3}, minmax(0, 1fr)); column-gap: ${p ? 12 : 48}px">${steppers(v.partSteps, "part", p ? 28 : 42, p ? 15 : 18, bs, 8)}</div>` +
+      `<div class="row" style="flex-wrap: wrap; gap: 10px">${v.isPause ? btn("part-all", "Use for all pauses", fs, bs - 4, 20) : ""}${v.isOwn ? btn("part-undo", "Undo this change", fs, bs - 4, 20) : ""}${btn("part-close", "Back to all settings", fs, bs - 4, 20)}</div>`;
+  }
+
+  function setup(v, p) {
+    var grid = function (gap, body) { return `<div style="display: grid; grid-template-columns: repeat(${p ? 2 : 3}, minmax(0, 1fr)); column-gap: ${p ? 12 : 48}px; row-gap: ${gap}px">${body}</div>`; };
+    var st = function (list, set) { return steppers(list, set, p ? 23 : 42, p ? 15 : 18, p ? 44 : 56, p ? 2 : 8); };
+    var types = each(v.types, function (t) { return btn("type:" + t[0], t[1], p ? 17 : 22, p ? 46 : 64, p ? 14 : 20, pressed(t[0] === v.type)); });
+    var presets = each(v.presets, function (x, i) {
+      return `<button type="button" class="preset" data-do="preset:${i}" ${pressed(i === v.preset)} style="font-size: ${p ? 16 : 19}px; min-height: ${p ? 46 : 52}px; padding: 0 ${p ? 8 : 16}px">${x.name}${x.record ? `<small style="font-size: ${p ? 14 : 17}px">Record ${x.record}</small>` : ""}</button>`;
+    });
+    var rules = `<div class="col" style="gap: ${p ? 6 : 8}px"><div class="lab" style="font-size: ${p ? 15 : 18}px">Pause after each step</div><div class="row" style="gap: ${p ? 6 : 8}px; align-items: stretch">` +
+      each([["half", "Half the step"], ["same", "As long as the step"], ["fixed", "Always the same"]], function (x) {
+        return btn("rule:" + x[0], x[1], p ? 15 : 19, p ? 46 : 54, p ? 10 : 24, pressed(v.rule === x[0]) + (p ? ' class="wrap"' : ""));
+      }) + `</div></div>`;
+    var body = v.type === "free" ? para("Row as long as you like. The session ends when you save it, or after 5 minutes without rowing.", p ? 20 : 26) :
+      (p ? grid(8, presets).replace("column-gap: 12px", "column-gap: 8px") : `<div class="row" style="gap: 12px">${presets}</div>`) +
+      (v.sel >= 0 ? onePart(v, p) : grid(p ? 10 : 34, st(v.steps, "main")) + (v.type === "pyramid" ? rules + grid(10, st(v.steps2, "extra")) : "")) +
+      (v.aim ? `<div style="font-size: ${p ? 19 : 26}px; line-height: 1.4; max-width: 760px">${v.aim}</div>` : "");
+    var note = v.error ? `<div class="note" role="alert" style="font-size: ${p ? 16 : 19}px">${esc(v.error)}</div>` : "";
+    var start = `<button type="button" class="go" data-do="${v.rower === "off" ? "connect" : "start"}" ${v.busy || v.rower === "wait" ? "disabled" : ""} style="font-size: ${p ? 20 : 26}px; min-height: ${p ? 56 : 76}px">${v.busy ? "One moment…" : v.rower === "off" ? "Start connection" : "Ready"}</button>`;
+    if (p) return `<div class="row fix" style="padding: 8px 20px 0; flex-wrap: wrap; gap: 8px"><div class="types" style="display: contents">${types}</div></div>` +
+      `<div class="col fill" style="padding: 14px 20px 0; gap: 12px">${note}${body}</div>` +
+      `<div class="band col fix" style="height: 222px; padding: 12px 20px 16px; justify-content: flex-end; gap: 10px">` +
+      (v.type === "free" ? para(esc(v.status), 15) : `<div class="row fix" style="gap: 12px; min-height: 44px"><div class="num" style="font-size: 30px">${v.total}</div><div class="fill soft" style="font-size: 15px; line-height: 1.2">${v.totalM}</div>${v.parted && v.sel < 0 ? btn("part-open", "Change parts", 15, 44, 12) : ""}</div>${planChart(v, 0)}` + (v.rower === "ok" ? "" : para(esc(v.status), 15))) +
+      `${start}</div>`;
+    return `<div class="fix" style="height: 420px; padding: 24px ${v.side}px 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); column-gap: 56px"><div class="col types left" style="gap: 10px">${types}</div><div class="col" style="gap: 24px">${note}${body}</div></div>` +
+      `<div class="band fill" style="padding: 26px ${v.side}px 22px; display: grid; grid-template-columns: minmax(0, 1fr) 280px; column-gap: 48px"><div class="col" style="gap: 8px; min-height: 0; padding-bottom: 28px">` +
+      (v.type === "free" ? "" : (v.parted && v.sel < 0 ? `<div class="soft" style="font-size: 18px; line-height: 22px">Tap a step or a pause to change only that one</div>` : "") + planChart(v, 16)) +
+      `</div><div class="col" style="justify-content: space-between"><span></span>${v.type === "free" ? "" : `<div class="col" style="gap: 10px"><div class="num" style="font-size: 50px">${v.total}</div><div class="soft" style="font-size: 20px; line-height: 1.2">${v.totalM}</div></div>`}` +
+      `<div class="col" style="gap: 8px">${start}<div class="soft nw" style="font-size: 17px; line-height: 20px; overflow: hidden; text-overflow: ellipsis">${esc(v.status)}</div></div></div></div>`;
+  }
+
+  // --- rowing ------------------------------------------------------------------------------
+
+  function forceCurve(strokes, w, h, p, waiting) {
+    var g = p ? { x0: 22, perM: 205, y0: h - 34, perN: 0.24, gap: 12, t: 13, s: 4, l: 15, n: 27, wy: 32, ly: 56, dx: -4 } :
+      { x0: 48, perM: 370, y0: h - 34, perN: 0.205, gap: 14, t: 16, s: 6, l: 18, n: 38, wy: 36, ly: 42, dx: 20 };
+    var top = strokes.reduce(function (a, s) { return Math.max(a, s.peak); }, 1);
+    var perN = Math.min(g.perN, (g.y0 - g.gap - g.n - (p ? 60 : 0)) / top);
+    var X = function (m) { return g.x0 + m * g.perM; }, Y = function (f) { return g.y0 - f * perN; };
+    var axis = `<line x1="${g.x0}" x2="${X(1.5)}" y1="${g.y0}" y2="${g.y0}" stroke="var(--axis)" stroke-width="2"/>` + each([0, 0.5, 1, 1.5], function (m) {
+      return `<line x1="${X(m)}" x2="${X(m)}" y1="${g.y0}" y2="${g.y0 + 8}" stroke="var(--axis)" stroke-width="2"/><text x="${X(m)}" y="${g.y0 + 10 + g.t}" text-anchor="middle" font-size="${g.t}" fill="var(--band-muted)">${m * 100}${m === 1.5 ? " cm" : ""}</text>`;
+    });
+    var cur = strokes[strokes.length - 1], svg = function (body) { return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Force curve of the last stroke over the five before it">${axis}${body}</svg>`; };
+    if (!cur) return svg(`<text x="${g.x0}" y="${g.y0 - 60}" font-size="${g.l}" fill="var(--soft)">${waiting ? "Your force curve appears with the first stroke." : "The force curve needs a SmartRow pulley."}</text>`);
+    var d = strokePath(cur, X, Y), px = X(cur.f.indexOf(cur.peak) * 0.0625), py = Y(cur.peak), ex = X(cur.len), mx = X(cur.len * 0.47);
+    var big = function (x, y, text, more) { return `<text class="num" x="${n1(x)}" y="${n1(y)}" fill="var(--text)" font-size="${g.n}" ${more}>${text}</text>`; };
+    var small = function (x, y, text, more) { return `<text x="${n1(x)}" y="${n1(y)}" fill="var(--soft)" font-size="${g.l}" ${more}>${text}</text>`; };
+    return svg(`<path d="${d}Z" fill="var(--accent)" fill-opacity="0.26"/>` + each(strokes.slice(0, -1), function (s, i) {
+      return `<path d="${strokePath(s, X, Y)}" fill="none" stroke="var(--soft)" stroke-width="2" stroke-opacity="${(0.14 + i * 0.09).toFixed(2)}"/>`;
+    }) + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="${g.s}" stroke-linejoin="round" stroke-linecap="round"/>` +
+      `<circle cx="${n1(px)}" cy="${n1(py)}" r="${g.s + 3}" fill="var(--text)"/><circle cx="${n1(ex)}" cy="${g.y0}" r="${g.s + 3}" fill="var(--text)"/>` +
+      `<text x="${n1(px)}" y="${n1(py - g.gap)}" text-anchor="middle" fill="var(--text)" font-size="${g.l}">Peak <tspan class="num" font-size="${g.n}">${Math.round(cur.peak)} N</tspan></text>` +
+      big(mx, g.y0 - g.wy, Math.round(cur.work) + " J", 'text-anchor="middle"') + small(mx, g.y0 - g.wy + g.l + 6, "work", 'text-anchor="middle"') +
+      big(ex + g.dx, g.y0 - g.ly, cur.len.toFixed(2) + " m", "") + small(ex + g.dx, g.y0 - g.ly + g.l + 4, "length", ""));
+  }
+
+  // Heart rate over the session, on the zones. starts: where zones 1 to 5 begin (null without a
+  // max heart rate); zone: the one to light up, -1 for none; peak: mark the highest value.
+  function heartGraph(o) {
+    var w = o.w, h = o.h, l = o.l, r = o.r, f = o.f, t0 = 2, b = h - f - 10, pts = o.points;
+    var end = Math.max(60, o.seconds), z = o.starts;
+    var lo = z ? z[0] - 25 : 60, hi = z ? Math.max(o.max || 0, z[4] + 8) : 190;
+    pts.forEach(function (p) { hi = Math.max(hi, p[1] + 2); });
+    var X = function (t) { return l + t / end * (w - l - r); }, Y = function (v) { return b - (Math.max(lo, v) - lo) / (hi - lo) * (b - t0); };
+    var back = z ? each(z, function (from, i) {
+      var y = Y(i === 4 ? hi : z[i + 1]), y2 = Y(i ? from : lo), on = i === o.zone;
+      return `<rect x="${l}" y="${n1(y + 1)}" width="${w - l}" height="${n1(Math.max(1, y2 - y - 2))}" rx="2" fill="${HR_COLORS[i]}" fill-opacity="${on ? 0.5 : o.zone < 0 ? 0.3 : 0.2}"/>` +
+        `<text x="${w - 8}" y="${n1((y + y2) / 2 + f * 0.35)}" text-anchor="end" font-size="${f}" font-weight="${on ? 600 : 400}" fill="${on ? "var(--text)" : "var(--soft)"}">Zone ${i + 1}</text>` +
+        (i ? `<text x="${l - 8}" y="${n1(y2 + f * 0.35)}" text-anchor="end" font-size="${f}" fill="var(--band-muted)">${from}</text>` : "");
+    }) : each([75, 100, 125, 150, 175], function (v) {
+      return `<line x1="${l}" x2="${w}" y1="${n1(Y(v))}" y2="${n1(Y(v))}" stroke="var(--grid)"/><text x="${l - 8}" y="${n1(Y(v) + f * 0.35)}" text-anchor="end" font-size="${f}" fill="var(--band-muted)">${v}</text>`;
+    });
+    var line = "";
+    if (pts.length) {
+      var step = Math.ceil(pts.length / 240);
+      var few = pts.filter(function (p, i) { return i % step === 0 || i === pts.length - 1; });
+      var d = "M" + few.map(function (p) { return n1(X(Math.min(p[0], end))) + "," + n1(Y(p[1])); }).join("L");
+      var dot = pts[pts.length - 1];
+      if (o.peak) dot = pts.reduce(function (a, p) { return p[1] > a[1] ? p : a; }, pts[0]);
+      var dx = X(Math.min(dot[0], end)), dy = Y(dot[1]);
+      line = `<path d="${d}" fill="none" stroke="var(--band)" stroke-width="7" stroke-linejoin="round" stroke-opacity="0.6"/><path d="${d}" fill="none" stroke="var(--text)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+        `<circle cx="${n1(dx)}" cy="${n1(dy)}" r="6" fill="var(--text)" stroke="var(--band)" stroke-width="2"/>` +
+        (o.peak ? `<text x="${n1(Math.min(w - r - 30, Math.max(l + 36, dx)))}" y="${n1(dy < t0 + f + 18 ? dy + f + 14 : dy - 14)}" text-anchor="middle" font-size="${f + 1}" font-weight="600" fill="var(--text)" stroke="var(--band)" stroke-width="4" paint-order="stroke">Peak ${o.top || dot[1]}</text>` : "");
+    }
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Heart rate over the session" class="fix">${back}${line}` +
+      `<text x="${l}" y="${b + f + 6}" font-size="${f}" fill="var(--band-muted)">0:00</text><text x="${w - r}" y="${b + f + 6}" text-anchor="end" font-size="${f}" fill="var(--band-muted)">${clock(end)}</text></svg>`;
+  }
+
+  function marks(v, h, h2) {
+    var b = v.band, run = v.run, on = b.hard;
+    var bar = function (grow, bg, share, height) { return `<span style="flex: ${grow} 1 0px; height: ${height}px; background: ${bg}"><span style="width: ${(share * 100).toFixed(1)}%; background: ${on ? "var(--on-fill)" : "var(--accent)"}"></span></span>`; };
+    var rest = on ? "var(--on-mark)" : "var(--mark)";
+    if (!run.parts.length) return `<div style="height: ${h2}px"></div>`;
+    return `<div class="marks" aria-hidden="true" style="height: ${h2}px">` + (b.parts ? bar(1, rest, b.part, h2) : each(run.parts, function (p, i) {
+      return bar(p.est.toFixed(1), rest, i < run.i ? 1 : i === run.i ? b.part : 0, i === run.i ? h2 : h);
+    })) + `</div>`;
+  }
+  function profile(v, h) {
+    return `<div class="profile fill" role="img" aria-label="The whole training, with the current part in white" style="height: ${h}px">` + each(v.run.parts, function (p, i) {
+      var c = i === v.run.i ? (v.band.hard ? "#FFFFFF" : "var(--now)") : v.band.hard ? (i < v.run.i ? "var(--on-fill)" : "var(--on-mark)") : (i < v.run.i ? "var(--accent)" : "var(--part-next)");
+      return `<span style="flex: ${p.est.toFixed(1)} 1 0px; height: ${p.h.toFixed(1)}%; background: ${c}"></span>`;
+    }) + `</div>`;
+  }
+
+  function rowing(v, p) {
+    var b = v.band, long = v.run.t >= 3600, wide = v.W;
+    var colors = `background: ${b.hard ? "var(--fill)" : "var(--track)"}; color: ${b.hard ? "var(--on-fill)" : "var(--text)"}`;
+    var fs = p ? 17 : 26, bigSize = p ? 60 : 188;
+    var sideSize = long ? (p ? 49 : 154) : p ? 60 : 188, sideW = p ? (long ? 136 : 124) : (long ? 430 : 392);
+    if (b.big.length > 7) bigSize = Math.round(bigSize * 7 / b.big.length);
+    var three = b.three ? `<div role="status" class="col" style="position: absolute; left: ${p ? 47 : 46}%; top: 0; bottom: 0; transform: translateX(-50%); align-items: center; justify-content: space-between"><div style="font-size: ${fs}px; font-weight: 600; line-height: 1">${b.countName}</div>` +
+      `<div class="count num" style="width: ${p ? 50 : 160}px; height: ${p ? 50 : 160}px; font-size: ${p ? 40 : 132}px; background: ${b.hard ? "var(--on-fill)" : "var(--fill)"}; color: ${b.hard ? "var(--fill)" : "var(--on-fill)"}">${b.count}</div></div>` : "";
+    var head = `<div class="spread nw" style="position: relative">${three}<div class="col" style="gap: ${p ? 9 : 14}px"><div style="font-size: ${fs}px; font-weight: 600; line-height: 1">${b.head}</div><div class="num" style="font-size: ${bigSize}px; height: ${p ? 52 : 162}px; display: flex; align-items: flex-end; margin-left: ${p ? -2 : -6}px">${b.big}</div></div>` +
+      `<div class="col fix" style="width: ${sideW}px; justify-content: space-between"><div style="font-size: ${fs}px; font-weight: 600; line-height: 1">${b.sideName}</div><div class="num" style="font-size: ${sideSize}px; margin-left: ${p ? -1 : -4}px">${b.side}</div></div></div>`;
+    var below = p ? `<div class="col" style="gap: 3px; line-height: 1.2"><span style="font-size: 17px; font-weight: 600">${v.line}</span>${b.line2 ? `<span style="font-size: 16px">${b.line2}</span>` : ""}${b.parts ? `<div class="row" style="align-items: flex-end; gap: 12px"><span style="font-size: 15px">${b.totalLeft}</span>${profile(v, 22)}</div>` : ""}</div>` :
+      `<div class="spread nw" style="align-items: baseline; gap: 32px; line-height: 1.1"><div style="font-size: 32px; font-weight: 600">${v.line}</div>${b.line2 ? `<div style="font-size: 28px; font-weight: 600">${b.line2}</div>` : ""}${b.parts ? `<div class="row" style="width: ${wide - 520}px; align-items: flex-end; gap: 24px"><div style="font-size: 24px">${b.totalLeft}</div>${profile(v, 34)}</div>` : ""}</div>`;
+    var zone = v.zone >= 0 ? `, zone ${v.zone + 1}` : "";
+    var zoneLine = v.zone >= 0 ? `<div class="zoneline" aria-hidden="true">${each(HR_COLORS, function (c, i) { return `<span style="background: ${i === v.zone ? c : "var(--zone-off)"}"></span>`; })}</div>` : "";
+    var top = `<h1 class="fill nw" style="font-size: ${p ? 18 : 22}px; overflow: hidden; text-overflow: ellipsis">${esc(p ? v.titleShort : v.title)}</h1>` +
+      (b.parts && v.run.started ? btn("skip", "Skip", p ? 16 : 18, p ? 44 : 46, p ? 12 : 22) : "") +
+      (v.run.started ? btn("drop", v.sure ? (p ? "Really?" : "Really dismiss?") : p ? "Dismiss" : "Dismiss session", p ? 16 : 18, p ? 44 : 46, p ? 9 : 22, `aria-label="${v.sure ? "Really dismiss the session, without saving" : "Dismiss session"}" aria-pressed="${v.sure}"`) : "") +
+      (v.tap ? btn("ready", "Ready", p ? 16 : 18, p ? 44 : 46, p ? 14 : 22) : "") +
+      btn(v.run.started ? "save" : "cancel", "Stop session", p ? 16 : 18, p ? 44 : 46, p ? 14 : 22, 'class="stop"') + (p ? "" : full(46));
+    var diff = `<div class="nw" style="font-size: ${p ? 16 : 20}px; color: var(--muted)">${v.hint}</div>`;
+    var graph = function (w, h) { return heartGraph({ w: w, h: h, l: p ? 32 : 40, r: p ? 52 : 66, f: p ? 13 : 15, points: v.run.hrs, seconds: v.run.t, starts: v.zoneStarts, max: v.maxHr, zone: v.zone }); };
+    if (p) return `<div class="row fix" style="height: 60px; padding: 0 16px 0 22px; gap: 8px">${top}</div>` +
+      `<div class="col fix nw" style="height: 178px; padding: 14px 22px 0; gap: 10px; ${colors}">${head}${marks(v, 8, 14)}${below}</div>` +
+      `<div class="fix" style="padding: 14px 22px 0">${stat("Pace per 500 m", v.pace, "", 84, 16, diff)}</div>` +
+      `<div class="fix spread" style="padding: 18px 22px">${stat("Stroke rate", v.spm, "spm", 55, 15)}${stat("Power", v.watts, "W", 55, 15)}${stat("Heart" + zone, v.hr, "bpm", 55, 15)}</div>` +
+      `<div class="band fix" style="position: relative; height: 270px"><div class="row" style="position: absolute; left: 20px; top: 10px; gap: 6px">${btn("view:force", "Force curve", 15, 44, 14, pressed(v.view === "force"))}${btn("view:hr", "Heart rate", 15, 44, 14, pressed(v.view === "hr"))}</div>` +
+      (v.view === "hr" ? `<div style="padding: 62px 20px 0">${graph(wide - 40, 206)}</div>` : forceCurve(v.run.strokes, wide, 270, true, v.waiting)) + `</div>` +
+      `<div class="fill spread" style="padding: 0 22px; align-items: center">${stat("Distance", dots(Math.floor(v.run.d)), "m", 32, 14, "", 8)}${stat("Average", v.average, "", 32, 14, "", 8)}${stat("Last 500 m", v.split, "", 32, 14, "", 8)}</div>`;
+    var foot = function (label, value, unit) { return `<div class="row nw" style="align-items: baseline; gap: 12px"><span class="lab" style="font-size: 18px">${label}</span><span class="num" style="font-size: 38px">${value}</span>${unit ? `<span class="lab" style="font-size: 17px; margin-left: -6px">${unit}</span>` : ""}</div>`; };
+    return `<div class="row fix" style="height: 60px; padding: 0 48px; gap: 12px">${top}</div>` +
+      `<div class="col fix" style="height: 296px; padding: 0 48px; justify-content: center; gap: 11px; ${colors}">${head}${marks(v, 12, 20)}${below}</div>` +
+      `<div class="fix" style="height: 170px; padding: 12px 48px 0; display: grid; grid-template-columns: 240px 160px 180px 219px; justify-content: space-between">${stat("Pace per 500 m", v.pace, "", 100, 20, diff, 8)}${stat("Stroke rate", v.spm, "spm", 100, 20, "", 8)}${stat("Power", v.watts, "W", 100, 20, "", 8)}${stat("Heart rate" + zone, v.hr, "bpm", 100, 20, zoneLine, 8)}</div>` +
+      `<div class="band fix row" style="height: 222px; align-items: flex-start">${forceCurve(v.run.strokes, 690, 222, false, v.waiting)}<div class="col" style="padding-top: 8px; gap: 4px"><div class="soft" style="font-size: 17px; line-height: 20px">Heart rate</div>${v.run.hrs.length ? graph(wide - 738, 188) : para(v.hr === "–" ? "No heart rate. Wear an ANT+ strap to see it here." : "The graph starts with your first stroke.", 18)}</div></div>` +
+      `<div class="fill spread" style="padding: 0 48px; align-items: center">${foot("Distance", dots(Math.floor(v.run.d)), "m")}${foot("Average pace", v.average, "")}${foot("Last 500 m", v.split, "")}</div>`;
+  }
+
+  // --- summary -----------------------------------------------------------------------------
+
+  // A small line chart, 360 x 106. up: more is higher (VO2max), otherwise lower values are higher (pace)
+  function spark(values, up, label, text) {
+    var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values), r = hi - lo || 1, n = values.length;
+    var pts = values.map(function (v, i) { return [n < 2 ? 180 : 14 + i * 332 / (n - 1), up ? 92 - (v - lo) / r * 56 : 36 + (v - lo) / r * 56]; });
+    var word = function (x, y, t, anchor, c) { return `<text x="${n1(x)}" y="${n1(y)}" text-anchor="${anchor}" fill="${c || "var(--text)"}" font-size="19" font-weight="600">${t}</text>`; };
+    var mark = up ? n - 1 : values.indexOf(lo), m = pts[mark];
+    var words = up ? (n > 1 ? word(4, pts[0][1] - 14, text(values[0]), "start", "var(--band-muted)") : "") + word(356, m[1] - 14, text(values[mark]), "end") :
+      word(Math.min(328, Math.max(32, m[0])), m[1] - 14, text(values[mark]), "middle");
+    return `<svg viewBox="0 0 360 106" role="img" aria-label="${label}" width="100%" style="max-width: 460px"><path d="M${pts.map(function (q) { return n1(q[0]) + "," + n1(q[1]); }).join("L")}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+      `<circle cx="${n1(m[0])}" cy="${n1(m[1])}" r="7" fill="var(--text)" stroke="var(--band)" stroke-width="2"/>${words}</svg>`;
+  }
+
+  function zoneRows(times, highs, colors, fs, gap) {
+    var total = times.reduce(function (a, b) { return a + b; }, 0) || 1, most = Math.max.apply(null, times) || 1;
+    var exact = times.map(function (t) { return t / total * 100; }), whole = exact.map(Math.floor);
+    // whole percents that add up to 100
+    exact.map(function (x, i) { return [x - whole[i], i]; }).sort(function (a, b) { return b[0] - a[0]; })
+      .slice(0, 100 - whole.reduce(function (a, b) { return a + b; }, 0)).forEach(function (x) { whole[x[1]]++; });
+    var rows = times.map(function (t, i) {
+      var from = i ? highs[i - 1] + 1 : 0, last = i === times.length - 1;
+      return `<div class="zrow ${t ? "" : "none"}" style="font-size: ${fs}px"><b style="font-weight: 600">Zone ${i + 1}</b><span style="color: var(--band-muted)">${!i ? "up to " + highs[0] : last ? "from " + from : from + " to " + highs[i]}</span>` +
+        `<span class="track"><span style="width: ${(t / most * 100).toFixed(1)}%; background: ${colors[i]}"></span></span><b style="font-weight: 600">${t && !whole[i] ? "&lt;1" : whole[i]} %</b><span>${clock(t)}</span></div>`;
+    });
+    return `<div class="col" style="gap: ${gap}px">${rows.reverse().join("")}</div>`;
+  }
+
+  function powerCurve(r, f, w, h) {
+    var best = root.bestPowers(r);
+    if (best.length < 2) return para("Too short for a power curve.", f + 2);
+    return root.powerGraph(r.curve || [], best, w, h, f);
+  }
+
+  function twoCurves(force, w, h, l, f) {
+    var a = force.avg, s = force.best, b = h - f - 10, max = Math.max(a.peak, s.peak) * 1.16, long = Math.max(1.5, a.len, s.len);
+    var X = function (m) { return l + m / long * (w - l - 12); }, Y = function (n) { return b - n / max * (b - 4); }, grid = "", n;
+    for (n = 0; n < max * 0.96; n += 200) grid += `<line x1="${l}" x2="${w - 12}" y1="${n1(Y(n))}" y2="${n1(Y(n))}" stroke="var(--grid)"/><text x="${l - 8}" y="${n1(Y(n) + 5)}" text-anchor="end" font-size="${f}" fill="var(--band-muted)">${n}</text>`;
+    var top = function (st) { return [X(st.f.indexOf(st.peak) * 0.0625), Y(st.peak)]; }, at = top(a), st = top(s);
+    var dot = function (q, c) { return `<circle cx="${n1(q[0])}" cy="${n1(q[1])}" r="6" fill="${c}" stroke="var(--band)" stroke-width="2"/>`; };
+    var word = function (x, y, t) { return `<text x="${n1(x)}" y="${n1(y)}" text-anchor="middle" font-size="${f + 1}" font-weight="600" fill="var(--text)">${t}</text>`; };
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Average force curve and strongest stroke" class="fix">${grid}` +
+      `<path d="${strokePath(a, X, Y)}" fill="var(--accent)" fill-opacity="0.28" stroke="var(--accent)" stroke-width="4" stroke-linejoin="round"/><path d="${strokePath(s, X, Y)}" fill="none" stroke="var(--text)" stroke-width="2.5" stroke-linejoin="round"/>` +
+      dot(at, "var(--accent)") + dot(st, "var(--text)") + word(st[0], st[1] - 12, "Strongest stroke") + word(at[0], at[1] + 26, "Average") +
+      each([0, 50, 100, 150], function (x) { return `<text x="${n1(X(x / 100))}" y="${b + f + 6}" text-anchor="${x === 150 ? "end" : "middle"}" font-size="${f}" fill="var(--band-muted)">${x}${x === 150 ? " cm" : ""}</text>`; }) + `</svg>`;
+  }
+  function strokeTable(force, fs, size, gap) {
+    var a = force.avg, b = force.best, cols = `display: grid; grid-template-columns: minmax(0, 1fr) ${size * 3 + 12}px ${size * 3 + 12}px; column-gap: 12px; align-items: baseline; font-size: ${fs}px; line-height: 1.25`;
+    var key = function (t, c) { return `<span class="row" style="justify-content: flex-end; gap: 7px"><span aria-hidden="true" style="width: 14px; height: 4px; border-radius: 2px; background: ${c}"></span>${t}</span>`; };
+    return `<div class="col nw" style="gap: ${gap}px"><div style="${cols}; color: var(--band-muted)"><span></span>${key("Average", "var(--accent)")}${key("Strongest", "var(--text)")}</div>` +
+      each([["Peak force", a.peak + " N", b.peak + " N"], ["Work per stroke", a.work + " J", b.work + " J"], ["Stroke length", a.len.toFixed(2) + " m", b.len.toFixed(2) + " m"], ["Peak comes at", a.at + " %", b.at + " %"]], function (x) {
+        return `<div class="soft" style="${cols}"><span>${x[0]}</span><span class="num" style="font-size: ${size}px; text-align: right; color: var(--text)">${x[1]}</span><span class="num" style="font-size: ${size}px; text-align: right">${x[2]}</span></div>`;
+      }) + `</div>`;
+  }
+
+  function summary(v, p) {
+    var r = v.r, h = p ? 18 : 22, fs = p ? 16 : 18, wide = v.W, graphW = v.W - 440 - 2 * v.side, gap = `gap: ${p ? 12 : 14}px`;
+    var buttons = `<div class="row" style="gap: ${p ? 8 : 12}px">${btn("done", "Done", p ? 17 : 20, p ? 44 : 50, p ? 20 : 34, 'class="go"')}</div>`;
+    var colors = `background: ${v.record ? "var(--fill)" : "var(--track)"}; color: ${v.record ? "var(--on-fill)" : "var(--text)"}`;
+    var tabs = `<div class="row fix" style="gap: 8px">` + each([["fit", "Fitness"], ["hr", "Heart rate"], ["pw", "Power"], ["st", "Stroke"]], function (t) { return btn("tab:" + t[0], t[1], p ? 16 : 19, p ? 46 : 48, p ? 11 : 24, pressed(v.tab === t[0])); }) + `</div>`;
+    var section = function (name, body, small) { return `<div class="col" style="${gap}; min-width: 0">${title(name, h)}${body}</div>`; };
+    var none = function (text) { return para(text, fs); };
+    var body;
+    if (v.tab === "fit") {
+      var vo = section(v.vo.isNew ? "VO2max" : "VO2max, last value", v.vo.value ? `<div class="row" style="align-items: baseline; gap: 10px"><span class="num" style="font-size: ${p ? 72 : 76}px">${v.vo.value}</span><span class="nw" style="font-size: ${fs}px; color: var(--band-muted)">ml per kg per min</span></div>${v.vo.line.length > 1 ? spark(v.vo.line, true, "VO2max over the last rows", function (x) { return String(Math.round(x)); }) : ""}` +
+        none(v.vo.isNew ? "Estimated from your best row of the last 90 days." : "Needs 4 minutes or more, rowed flat out.") : none(v.vo.why));
+      var pc = r.paces.length < 2 ? "" : section(v.pacesName, spark(r.paces, false, "Pace over the session, faster is higher", clock) + `<div class="spread" style="font-size: ${p ? 15 : 17}px; color: var(--band-muted)"><span>start</span><span>end</span></div>`);
+      body = p ? `<div class="col" style="gap: 34px">${vo}${pc}</div>` : `<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 380px)); column-gap: 96px">${vo}${pc}</div>`;
+    } else if (v.tab === "hr") {
+      if (!r.hr_line.length) body = none("No heart rate in this session. Wear an ANT+ strap to see it here.");
+      else {
+        var z = r.hr_zones, starts = z ? v.zoneStarts(z) : null;
+        var graph = heartGraph({ w: p ? wide - 44 : graphW, h: p ? 230 : 262, l: p ? 32 : 40, r: p ? 54 : 70, f: p ? 14 : 16, points: r.hr_line, seconds: r.time_s, starts: starts, max: z && z.max_hr, zone: -1, peak: true, top: r.max_hr });
+        var rows = z ? title("Time in heart rate zones", h) + zoneRows(z.time_s, z.highs, HR_COLORS, p ? 15 : 18, p ? 9 : 13) + para(`Average is ${Math.round(r.hr / z.max_hr * 100)} % of your maximum, ${z.max_hr} bpm`, p ? 15 : 18) : none("Add your max heart rate to your athlete settings to see the zones.");
+        body = p ? `<div class="col" style="${gap}">${rows}${graph}</div>` : `<div style="display: grid; grid-template-columns: ${graphW}px minmax(0, 1fr); column-gap: 48px">${graph}<div class="col" style="gap: 16px">${rows}</div></div>`;
+      }
+    } else if (v.tab === "pw") {
+      if (!r.max_watts) body = none("No power in this session.");
+      else {
+        var q = r.power_zones, zones = section("Time in power zones (FTP)", q ? zoneRows(q.time_s, q.highs, POWER_COLORS, p ? 15 : 17, p ? 6 : 5) + para(`Average is ${Math.round(r.watts / q.ftp * 100)} % of your FTP, ${q.ftp} W`, p ? 15 : 17) : none("Add your FTP to your athlete settings to see the zones."));
+        var curve = section("Power curve, best average (W)", p ? powerCurve(r, 15, 360, 165) : powerCurve(r, 17, 660, 225));
+        body = p ? `<div class="col" style="gap: 26px">${zones}${curve}</div>` : `<div style="display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 56px">${curve}${zones}</div>`;
+      }
+    } else {
+      var note = r.force && para(dots(r.strokes) + (r.type === "pyramid" || r.type === "hiit" ? " strokes, average of the hard blocks" : " strokes in this session"), p ? 15 : 18);
+      body = !r.force ? none("The force curve needs a SmartRow pulley.") : p ? `<div class="col" style="gap: 12px">${title("Force curve", h)}${twoCurves(r.force, wide - 44, 230, 36, 14)}${strokeTable(r.force, 15, 24, 10)}${note}</div>` :
+        `<div style="display: grid; grid-template-columns: ${graphW}px minmax(0, 1fr); column-gap: 48px">${twoCurves(r.force, graphW, 262, 44, 16)}<div class="col" style="gap: 14px">${title("Force curve", h)}${strokeTable(r.force, 18, 30, 14)}${note}</div></div>`;
+    }
+    var sub = function (text, s) { return `<div class="soft nw" style="font-size: ${s}px; line-height: 1.2">${text}</div>`; };
+    var dash = "–";
+    if (p) return `<div class="spread fix" style="height: 60px; padding: 0 16px 0 22px; align-items: center"><h1 style="font-size: 20px">${v.heading}</h1>${buttons}</div>` +
+      `<div class="col fix" style="height: 148px; padding: 0 22px; justify-content: center; gap: 10px; ${colors}"><div style="font-size: 18px; font-weight: 600; line-height: 1.1">${v.short}</div><div class="spread" style="align-items: center; gap: 12px"><div class="num" style="font-size: ${v.big.length > 7 ? 58 : 76}px; margin-left: -2px">${v.big}</div><div class="col" style="gap: 5px">` +
+      each(v.last3, function (w) { return `<div class="spread nw" style="align-items: baseline; gap: 10px; line-height: 1"><span style="font-size: 14px">${w.day}</span><span class="num" style="font-size: 22px">${w.value}</span></div>`; }) + `</div></div><div style="font-size: 17px; line-height: 1.15; font-weight: 600">${v.push}</div></div>` +
+      `<div class="fix spread" style="height: 100px; padding: 12px 22px 0; align-items: flex-start">${stat("Pace", clock(r.pace_s), "", 32, 14, "", 8)}${stat("Rate", r.spm || dash, "spm", 32, 14, "", 8)}${stat("Avg power", r.watts || dash, "W", 32, 14, r.max_watts ? sub("Peak " + r.max_watts, 14) : "", 8)}${stat("Avg heart", r.hr || dash, "bpm", 32, 14, r.max_hr ? sub("Peak " + r.max_hr, 14) : "", 8)}</div>` +
+      `<div class="band fix" style="padding: 14px 22px 0">${tabs}</div><div class="band fill scroll" tabindex="0" aria-label="More results" style="padding: 18px 22px 24px">${body}</div>`;
+    return `<div class="spread fix" style="height: 62px; padding: 0 ${v.side}px; align-items: center"><h1 style="font-size: 26px">${v.heading}</h1>${buttons}</div>` +
+      `<div class="fix spread" style="height: 184px; padding: 0 ${v.side}px; align-items: center; gap: 40px; ${colors}"><div class="col nw" style="gap: 16px"><div style="font-size: 26px; font-weight: 600; line-height: 1.1">${v.long}</div><div class="num" style="font-size: 132px; margin-left: -5px">${v.big}</div></div><div class="fix" style="width: 500px; line-height: 1.15">` +
+      (v.last3.length ? `<div class="col" style="gap: 10px">${title(v.lastName, 22)}` + each(v.last3, function (w) { return `<div class="nw" style="display: grid; grid-template-columns: 110px 170px minmax(0, 1fr); align-items: baseline; font-size: 22px"><span>${w.day}</span><span class="num" style="font-size: 38px">${w.value}</span><span>${w.diff}</span></div>`; }) + `</div>` :
+        `<div class="col" style="gap: 12px"><div style="font-size: 40px; font-weight: 600">${v.push}</div><div style="font-size: 25px">${v.pushLine}</div></div>`) + `</div></div>` +
+      `<div class="fix" style="height: 142px; padding: 16px ${v.side}px 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 32px; align-items: start">${stat("Average pace", clock(r.pace_s), "", 56, 19, "", 8)}${stat("Stroke rate", r.spm || dash, "spm", 56, 19, "", 8)}${stat("Average power", r.watts || dash, "W", 56, 19, r.max_watts ? sub("Peak " + r.max_watts + " W", 19) : "", 8)}${stat("Average heart rate", r.hr || dash, "bpm", 56, 19, r.max_hr ? sub("Peak " + r.max_hr + " bpm", 19) : "", 8)}${stat("Calories", dots(r.kcal), "kcal", 56, 19, "", 8)}</div>` +
+      `<div class="band col fill" style="padding: 16px ${v.side}px 0; gap: 18px">${tabs}${body}</div>`;
+  }
+
+  // --- progress ----------------------------------------------------------------------------
+
+  function progressChart(c, g) {
+    var f = g.f, slot = (g.w - g.l - g.r) / c.slots, X = function (j) { return g.l + (j + 0.5) * slot; };
+    var Y = function (v) { var q = (v - c.lo) / (c.hi - c.lo); return c.down ? g.t + q * (g.b - g.t) : g.b - q * (g.b - g.t); };
+    var out = each(c.grid, function (v) { return `<line x1="${g.l}" x2="${g.w - g.r}" y1="${n1(Y(v))}" y2="${n1(Y(v))}" stroke="var(--grid)"/><text x="${g.l - 10}" y="${n1(Y(v) + 5)}" text-anchor="end" font-size="${f - 1}" fill="var(--band-muted)">${c.text(v)}</text>`; }) +
+      each(c.labels, function (t, i) { return `<text x="${i === 0 ? g.l : i === 2 ? g.w - g.r : (g.l + g.w - g.r) / 2}" y="${g.h - 4}" text-anchor="${["start", "middle", "end"][i]}" font-size="${f - 1}" fill="var(--band-muted)">${t}</text>`; });
+    var cur = c.points[c.pick], x = X(cur.j);
+    if (c.bars) out += each(c.points, function (q, i) { var w = Math.min(44, slot * 0.72); return `<rect x="${n1(X(q.j) - w / 2)}" y="${n1(Y(q.v))}" width="${n1(w)}" height="${n1(Math.max(0, g.b - Y(q.v)))}" rx="2" fill="${i === c.pick ? "var(--text)" : "var(--accent)"}"/>`; });
+    else out += `<line x1="${n1(x)}" x2="${n1(x)}" y1="${g.t - 10}" y2="${g.b}" stroke="var(--axis)"/><path d="M${c.points.map(function (q) { return n1(X(q.j)) + "," + n1(Y(q.v)); }).join("L")}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${n1(x)}" cy="${n1(Y(cur.v))}" r="7" fill="var(--text)" stroke="var(--band)" stroke-width="2"/>`;
+    var half = c.tip.length * f * 0.27;
+    return `<svg viewBox="0 0 ${g.w} ${g.h}" width="${g.w}" height="${g.h}" role="group" aria-label="${c.name} over the period">${out}` +
+      `<text x="${n1(Math.min(g.w - half - 2, Math.max(g.l + half, x)))}" y="${g.t - 18}" text-anchor="middle" font-size="${f}" font-weight="600" fill="var(--text)" stroke="var(--band)" stroke-width="5" paint-order="stroke">${c.tip}</text>` +
+      each(c.points, function (q, i) { return `<rect class="hit" data-do="pick:${i}" x="${n1(X(q.j) - slot / 2)}" y="0" width="${n1(slot)}" height="${g.b}" fill="transparent"><title>${c.text(q.v)}, ${q.when}</title></rect>`; }) + `</svg>`;
+  }
+
+  function progress(v, p) {
+    var c = v.chart, ranges = `<div role="group" aria-label="Period" class="row${p ? " fill" : ""}" style="gap: ${p ? 5 : 6}px">` + each(v.ranges, function (t, i) { return btn("range:" + i, t, p ? 14 : 19, p ? 44 : 50, p ? 4 : 16, pressed(i === v.range) + (p ? ' class="wide"' : "")); }) + `</div>`;
+    var lists = choose("cat", "Which trainings", v.cats, v.cat, p, p ? 172 : 180) + (v.targets.length ? choose("cat", v.cat === "time" ? "Which time" : "Which distance", v.targets, v.target, p, p ? 150 : 170) : "");
+    var vs = p ? 29 : 46, ls = p ? 14 : 18;
+    var kpis = each(v.kpis, function (k) {
+      return `<button type="button" class="kpi" data-do="kpi:${k.key}" ${pressed(k.key === v.kpi)} style="padding: 0 ${p ? 12 : 18}px; gap: ${p ? 5 : 7}px"><span style="font-size: ${ls}px; color: var(--muted)">${k.name}</span><span class="num" style="font-size: ${vs}px">${k.value}<i style="font-size: ${Math.round(vs * 0.45)}px; margin-left: 6px">${k.unit}</i></span><span class="soft" style="font-size: ${p ? 14 : 17}px">${k.sub}</span></button>`;
+    });
+    var g = p ? { w: v.W - 40, h: 186, l: 46, r: 6, t: 34, b: 160, f: 13 } : { w: v.W - 324 - 2 * v.side, h: 340, l: 76, r: 8, t: 44, b: 304, f: 17 };
+    var size = Math.round((p ? 60 : 116) * Math.min(1, 5.6 / Math.max(1, v.value.length)));
+    var graph = c ? progressChart(c, g) : `<div class="soft" style="width: ${g.w}px; height: ${g.h}px; display: grid; place-items: center; font-size: ${p ? 16 : 22}px; text-align: center">${v.empty}</div>`;
+    var unit = `<span style="color: var(--band-muted)">${v.under}</span>`;
+    if (p) return `<div class="row fix" style="padding: 8px 20px 8px; gap: 8px">${lists}</div><div class="row fix" style="padding: 0 20px 12px">${ranges}</div>` +
+      `<div class="band col fix" style="padding: 16px 20px 10px; gap: 10px">${title(v.name, 18)}<div class="row" style="height: 54px; gap: 16px"><div class="num" style="font-size: ${size}px">${v.value}<i style="font-size: 24px; margin-left: 5px">${v.unit}</i></div><div class="col" style="font-size: 15px; line-height: 1.3">${v.under ? unit : ""}<span>${v.sub}</span></div></div>${graph}</div>` +
+      `<div class="fill" style="padding: 12px 20px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 8px">${kpis}</div>`;
+    return `<div class="spread fix" style="height: 76px; padding: 0 ${v.side}px; gap: 24px; align-items: center"><div class="row" style="gap: 8px">${lists}</div>${ranges}</div>` +
+      `<div class="band spread fix" style="height: 376px; padding: 0 ${v.side}px; align-items: center"><div class="col fix" style="width: 300px; gap: 18px">${title(v.name, 26)}<div class="num" style="font-size: ${size}px; margin-left: -3px">${v.value}<i style="font-size: 32px; margin-left: 8px">${v.unit}</i></div>${v.under ? `<div style="font-size: 19px">${unit}</div>` : ""}<div style="font-size: 22px; line-height: 1.35">${v.sub}</div><div style="font-size: 17px; color: var(--band-muted)">${v.note}</div></div>${graph}</div>` +
+      `<div class="fill" style="padding: 18px ${v.side}px 22px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px">${kpis}</div>`;
+  }
+
+  function message(v, p) {
+    return `<div class="col fill" style="align-items: center; justify-content: center; gap: 28px; padding: 40px; text-align: center"><div style="font-size: ${p ? 24 : 40}px; font-weight: 600; max-width: 900px; line-height: 1.25">${esc(v.text)}</div>${v.watch ? `<div role="alert" style="font-size: ${p ? 40 : 76}px; font-weight: 600; line-height: 1.1; color: var(--red)">Stop your watch<div class="soft" style="margin-top: ${p ? 10 : 16}px; font-size: ${p ? 17 : 26}px; font-weight: 400; line-height: 1.35">Garmin watches ignore the ANT+ stop signal</div></div>` : ""}${v.button ? btn("done", "Back to the training setup", p ? 18 : 24, p ? 56 : 72, 32, 'class="go"') : ""}</div>`;
+  }
+
+  root.RowingViews = { esc: esc, setup: setup, rowing: rowing, summary: summary, progress: progress, message: message };
+})(window);

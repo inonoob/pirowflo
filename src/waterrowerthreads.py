@@ -26,7 +26,6 @@ import logging.config
 import threading
 import argparse
 from queue import Queue
-from collections import deque
 
 from adapters.ble import waterrowerble
 from adapters.s4 import wrtobleant
@@ -36,6 +35,7 @@ from adapters.ftms import ftmstobleant
 from adapters.livestatus import LatestDeque, LiveStatus
 from adapters.trainings.recorder import Recorder
 from adapters import workout
+from adapters import ready
 import pathlib
 import signal
 import sys
@@ -60,9 +60,16 @@ class Graceful:
         # End workout without stopping PiRowFlo: the web page's button, or any hardware button
         # (supervisorctl signal USR1 <program>). See adapters/workout.py.
         signal.signal(signal.SIGUSR1, self.end_workout)
+        # The user is ready to row (adapters/ready.py): the rower goes back to 0.
+        signal.signal(signal.SIGUSR2, self.ready)
 
     def end_workout(self, signum, frame):
         workout.current.request_end("end")
+
+    def ready(self, signum, frame):
+        ready.current.request()
+        if workout.current.state == workout.ACTIVE:
+            workout.current.request_end("end")     # saved before the rower goes back to 0
 
     def exit_gracefully(self,signum, frame):
         Mainlock.acquire()

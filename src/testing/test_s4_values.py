@@ -137,9 +137,9 @@ def _with_checksum(body):
 
 def test_smartrow_checksum():
     d = _smartrow_logger()
-    good = _with_checksum("b00012 1603 44")
+    good = _with_checksum("b00010 1500 40")
     assert d.checksum_ok(good)
-    assert not d.checksum_ok("b80012 1603 44" + good[14:16])
+    assert not d.checksum_ok("b80010 1500 40" + good[14:16])
 
 
 def test_smartrow_stroke_rate_keeps_tenths():

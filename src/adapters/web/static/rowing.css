@@ -1,0 +1,77 @@
+/* Rowing and Progress. Below the header (top.css) they are drawn at a fixed size, 1280 wide (tablet)
+   or 390 (phone), and scaled to the screen by rowing.js, so sizes are plain pixels of that drawing. */
+html, body { margin: 0; background: var(--bg); }
+body { overflow-x: hidden; -webkit-text-size-adjust: 100%; }
+.stage { transform-origin: 0 0; background: var(--bg); color: var(--text); font-family: Barlow, system-ui, sans-serif;
+  display: flex; flex-direction: column; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+h1, h2 { margin: 0; font-weight: 600; }
+/* :where keeps these weaker than the classes below */
+:where(.stage) button, :where(.stage) select { border: 2px solid var(--key-line); border-radius: 10px; background: var(--key); color: var(--text);
+  font: 600 18px Barlow, system-ui, sans-serif; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+select { padding: 0 12px; text-overflow: ellipsis; }
+.stage :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+:where(.stage) button[aria-pressed="true"] { background: var(--sel); border-color: var(--accent); }
+.band button, .band select { background: transparent; border-color: var(--band-line); }
+.band select { background: var(--band); }
+.band button[aria-pressed="true"] { background: var(--bg); border-color: var(--accent); }
+button.go, .band button.go { background: var(--fill); border-color: var(--fill); color: var(--on-fill); }
+button.stop { color: var(--danger); border-color: var(--danger); }
+button:disabled { opacity: 0.5; }
+.num, svg .num { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+.num { line-height: 0.86; white-space: nowrap; }
+.num i { font-style: normal; font-weight: 500; color: var(--muted); }
+.lab { color: var(--muted); }
+.soft { color: var(--soft); }
+.row { display: flex; align-items: center; }
+.col { display: flex; flex-direction: column; }
+.spread { display: flex; justify-content: space-between; }
+.fill { flex: 1; min-width: 0; min-height: 0; }
+.wide { flex: 1 1 auto; }
+.fix { flex: none; }
+.nw { white-space: nowrap; }
+.band { background: var(--band); }
+.preset { font-weight: 500; }
+.preset small { display: block; margin-top: 2px; font-weight: 400; color: var(--muted); }
+.stepper button { font-size: 28px; font-weight: 500; padding: 0; flex: none; }
+.plan { display: flex; align-items: stretch; border-bottom: 2px solid var(--axis); }
+.band .plan button { border: 0; min-width: 0; padding: 0 1.5px; background: transparent; border-radius: 0; display: flex; flex-direction: column;
+  justify-content: flex-end; align-items: stretch; }
+.plan button:disabled { opacity: 1; cursor: default; }
+.plan .tag { align-self: center; width: 0; display: flex; justify-content: center; line-height: 1.5; font-weight: 500; }
+.plan .bar { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; line-height: 1; font-weight: 600; color: var(--on-accent);
+  border-radius: 3px 3px 0 0; }
+.marks { display: flex; align-items: center; gap: 3px; }
+.marks > span { border-radius: 2px; overflow: hidden; }
+.marks > span > span { display: block; height: 100%; }
+.profile { display: flex; align-items: flex-end; gap: 3px; }
+.profile span { border-radius: 2px 2px 0 0; }
+.zoneline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.zoneline span { height: 8px; border-radius: 2px; }
+.zrow { display: grid; grid-template-columns: 56px 86px minmax(0, 1fr) 48px 54px; column-gap: 8px; align-items: center; white-space: nowrap; line-height: 1.25; }
+.zrow.none { color: var(--band-muted); }
+.zrow > :nth-child(n+4) { text-align: right; }
+.track { height: 14px; border-radius: 3px; background: var(--grid); overflow: hidden; }
+.track span { display: block; height: 100%; }
+.scroll { overflow-y: auto; }
+.count { border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.kpi { text-align: left; min-width: 0; font-weight: 400; display: flex; flex-direction: column; justify-content: center; }
+.note { padding: 10px 16px; border-radius: 10px; background: var(--note); color: var(--note-text); }
+svg { display: block; } .stage svg { font-family: Barlow, system-ui, sans-serif; }
+svg .hit { cursor: pointer; }
+.types.left button { text-align: left; }
+.types button { flex: 1 0 28%; }
+.types.left button { flex: none; }
+button.wrap { white-space: normal; line-height: 1.15; flex: 0 1 auto; }
+/* Buttons grow under the mouse and give way when pressed, as on the other pages (not the bars of a plan) */
+button, select { transition: transform .12s ease-out; }
+@media (hover: hover) {
+  .stage button:hover:not(:disabled), select:hover { transform: scale(1.06); }
+  .stage .go:hover:not(:disabled):not(:active), .stage button.kpi:hover:not(:active) { transform: scale(1.03); }  /* large ones: less */
+}
+.stage button:active:not(:disabled) { transform: scale(0.94); }
+.stage .plan button:not(:disabled) { transform: none; }
+.plan button:hover:not(:disabled) .bar { opacity: 0.8; }
+@media (prefers-reduced-motion: reduce) { button, select { transition: none; } }
+
+.stage .full { flex: none; padding: 0; display: grid; place-items: center; }
+.stage .full svg { width: 24px; height: 24px; }

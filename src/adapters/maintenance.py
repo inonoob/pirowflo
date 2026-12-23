@@ -189,7 +189,7 @@ DEVICES_PATH = None   # devices.json (tests point this elsewhere)
 
 def saved_rowers(prefer_kind=None):
     """The rowers saved on the Devices tab, preferred first: [(id, kind, nick)]. Preferred = the
-    kind of rower chosen on the Session page (prefer_kind), then the default (★) of each kind.
+    kind of rower chosen on the Connections page (prefer_kind), then the default (★) of each kind.
     The S4 is one rower whatever its USB serial."""
     try:
         from adapters import devices
@@ -478,7 +478,7 @@ def view(path=None, now=None, prefer_kind=None):
 
 
 def due_note(path=None, now=None):
-    """The Session page's note: what is due on the current rower, [] when nothing is (or off)."""
+    """The Connections page's note: what is due on the current rower, [] when nothing is (or off)."""
     data = _with_saved(load(path), now)
     if not data["enabled"] or not data["note"] or not data["current"]:
         return []

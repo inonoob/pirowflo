@@ -10,6 +10,8 @@ from copy import deepcopy
 
 from adapters import btadapters
 from adapters import connstatus
+from adapters import ready
+from adapters import workout
 from . import smartrowreader
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,8 @@ class DataLogger():
         self.bad_events = 0
         self.kcal = None
         self.last_elapsed = None
+
+        self.heard = set()        # which messages came since the last reset (see BackToZero)
 
         self._reset_state()
 
@@ -90,6 +94,14 @@ class DataLogger():
         if time.time() - self.last_stroke_time >= STANDSTILL_S:
             values.update({'stroke_rate': 0, 'instantaneous pace': 0, 'speed': 0, 'watts': 0})
         return values
+
+    def forget_strokes(self):
+        """Clear what the pull that woke the SmartRow left behind; a reset doesn't send it again."""
+        self._curve = None
+        self.kcal = 0.0
+        self.WRValues.update({k: self.WRValues_rst[k] for k in (
+            'stroke_rate', 'instantaneous pace', 'speed', 'watts', 'watts_avg', 'pace_avg', 'work',
+            'stroke_length', 'force', 'force_curve', 'total_kcal')})
 
     def update_time_and_kcal(self, elapsed):
         # The SmartRow's own timer: it starts at the first stroke after a reset and runs on at
@@ -203,6 +215,7 @@ class DataLogger():
         strokes = self.WRValues['total_strokes']
         try:
             self.parse_event(event)
+            self.heard.add(event[0])
             if self.WRValues['total_distance_m'] != distance:
                 self.last_active = time.time()
             if self.WRValues['total_strokes'] != strokes:
@@ -214,7 +227,7 @@ class DataLogger():
 
     def parse_event(self, event):
         if event[0] == self.DISTANCE_TIME_MESSAGE:
-            # "a0015800306": 158 m, 3:06 (minutes [6:9], seconds [9:11])
+            # "a0010000200": 100 m, 2:00 (minutes [6:9], seconds [9:11])
             event = event.replace(" ", "0")
             self.WRValues.update({'total_distance_m': int((event[1:6]))})
             self.update_time_and_kcal(int(event[6:9]) * 60 + int(event[9:11]))
@@ -284,6 +297,47 @@ def reset(smartrow):
     sleep(0.002)
     smartrow.characteristic_write_value(struct.pack("<b", 13))
 
+class BackToZero:
+    """Resets the SmartRow and waits until it shows that itself: 0 metres and 0 strokes. The reset
+    is sent again every AGAIN_S until it does, as one can get lost."""
+
+    AGAIN_S = 3
+    DROP_S = 2
+
+    def __init__(self, data, send, clock=time.monotonic):
+        self.data = data
+        self.send = send
+        self.clock = clock
+        self.tries = 0
+        self.reset()
+
+    def totals(self):
+        return self.data.WRValues['total_distance_m'], self.data.WRValues['total_strokes']
+
+    def reset(self):
+        self.before = self.totals()
+        self.data.heard.clear()
+        self.send()
+        self.sent = self.clock()
+        self.tries += 1
+        if self.tries > 1:
+            logger.info("The SmartRow doesn't show 0 yet (%d m, %d strokes): reset sent again", *self.before)
+
+    def done(self):
+        heard, now, waited = self.data.heard, self.totals(), self.clock() - self.sent
+        # the distance is in every message, the strokes only in "d"
+        if heard and now[0] == 0 and (now[1] == 0 and "d" in heard or self.tries > 2):
+            self.data.WRValues['total_strokes'] = 0
+            return True
+        # rowed during the reset: it never shows 0, but the numbers went down
+        if "d" in heard and waited >= self.DROP_S and now != self.before \
+                and now[0] <= self.before[0] and now[1] <= self.before[1]:
+            return True
+        if waited >= self.AGAIN_S:
+            self.reset()
+        return False
+
+
 def heartbeat(sr, stop):
     while not stop.is_set():
         try:
@@ -339,8 +393,8 @@ class Publisher():
             connstatus.hr_source(None)
         # Hand out copies: the BLE thread converts the values it gets in place (to int), which
         # changed this thread's own values while it was still updating them.
-        self.ble_out_q.append(self.data.values())
-        self.ant_out_q.append(self.data.values())
+        self.ble_out_q.append(ready.hide(self.data.values(), deepcopy(self.data.WRValues_rst)))
+        self.ant_out_q.append(ready.hide(self.data.values(), deepcopy(self.data.WRValues_rst)))
 
     def wait(self, condition=lambda: False, timeout=None):
         """Keep publishing until condition() is true (True) or timeout seconds have passed (False)."""
@@ -366,11 +420,13 @@ def main(in_q, ble_out_q, ant_out_q):
     adapter_name = btadapters.smartrow_adapter()
     SRtoBLEANT = DataLogger()
     publisher = Publisher(SRtoBLEANT, in_q, ble_out_q, ant_out_q)
-    # The SmartRow is reset once, at the first connection, to start a session at 0. Not after a
-    # reconnect: after a lost connection that would wipe the session, and after a rest the
-    # SmartRow has switched itself off and starts at 0 anyway (a reset would only wipe the
-    # first strokes rowed to wake it). An app can still ask for a reset.
-    first_connection = True
+    # The pull that wakes the SmartRow must not count: it is reset when the user taps Ready, and
+    # nothing counts before it shows 0. After a rest the user taps again. After a lost connection
+    # in the middle of a session there is no reset, that would wipe the session. An app can still
+    # ask for a reset.
+    rower = ready.current
+    rower.arm()
+    to_zero = None
 
     while True:
         # Search in a thread so the values keep going out meanwhile (the search only ends
@@ -409,15 +465,6 @@ def main(in_q, ble_out_q, ant_out_q):
         HB = threading.Thread(target=heartbeat, args=(smartrow, stop_heartbeat))
         HB.daemon = True
         HB.start()
-        if first_connection:
-            first_connection = False
-            # Give the user time to put back the handle after pulling it to wake the SmartRow:
-            # it is very sensitive to touches, which easily count 1 m right after the reset.
-            publisher.wait(timeout=3)
-            reset(smartrow)
-            publisher.wait(timeout=1)
-            publisher.reset_requested = False
-
         SRtoBLEANT.last_active = time.time()
         rest = False
         while True:
@@ -432,14 +479,31 @@ def main(in_q, ble_out_q, ant_out_q):
             if SRtoBLEANT.rest_due(REST_S):
                 rest = True
                 break
+            if rower.take_request():
+                rower.resetting()
+                to_zero = BackToZero(SRtoBLEANT, lambda: reset(smartrow))
+            if to_zero and to_zero.done():
+                to_zero = None
+                SRtoBLEANT.forget_strokes()
+                SRtoBLEANT.last_active = time.time()
+                rower.open()
             if publisher.reset_requested:
                 publisher.reset_requested = False
-                reset(smartrow)
+                if not rower.holds():      # it goes back to 0 at Ready anyway
+                    reset(smartrow)
             publisher.step()
             sleep(0.1)
 
         stop_heartbeat.set()
         close(manager, smartrow)
+        to_zero = None
+        if workout.current.state != workout.ACTIVE:
+            if rest:
+                rower.arm()
+            elif rower.state != ready.TAP:
+                # it may have to be pulled to wake up again: that pull doesn't count either
+                rower.resetting()
+                rower.request()
         connstatus.set_input("resting" if rest else "lost")
         if rest:
             logger.info("No rowing for %d min: let go of the SmartRow so it switches itself off. "

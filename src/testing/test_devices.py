@@ -51,9 +51,9 @@ def test_save_rename_default_remove():
 def test_one_default_per_kind():
     path = tmpfile()
     devices.add("ftms", A, path=path)
-    data = devices.add("hr", ant_number=20817, path=path)
+    data = devices.add("hr", ant_number=12345, path=path)
     assert all(d["default"] for d in data["saved"])
-    assert data["saved"][1]["name"] == "HR strap #20817"
+    assert data["saved"][1]["name"] == "HR strap #12345"
 
 
 def test_bad_input():
@@ -130,9 +130,9 @@ def test_chooser_manual_without_default_is_auto():
 
 
 def test_hr_plan():
-    assert devices.hr_plan(store("fav", ("hr", 20817))) == ("fav", 20817)
-    assert devices.hr_plan(store("manual", ("hr", 20817))) == ("manual", 20817)
-    assert devices.hr_plan(store("auto", ("hr", 20817))) == ("auto", 0)
+    assert devices.hr_plan(store("fav", ("hr", 12345))) == ("fav", 12345)
+    assert devices.hr_plan(store("manual", ("hr", 12345))) == ("manual", 12345)
+    assert devices.hr_plan(store("auto", ("hr", 12345))) == ("auto", 0)
     assert devices.hr_plan(store("manual")) == ("manual", 0)
 
 
@@ -165,12 +165,12 @@ def hr_channel(data):
 
 
 def test_hr_favourites_falls_back_to_any_strap():
-    hr, dongle, clock = hr_channel(store("fav", ("hr", 20817)))
-    assert dongle.opened == [20817]
+    hr, dongle, clock = hr_channel(store("fav", ("hr", 12345)))
+    assert dongle.opened == [12345]
     hr.tick()
     clock.t = devices.HR_FALLBACK_S + 1
     hr.tick()
-    assert dongle.opened == [20817, 0]
+    assert dongle.opened == [12345, 0]
     assert ("unassign", 1) in dongle.written
 
 
@@ -181,9 +181,9 @@ def test_hr_reads_paired_number_and_maker():
     assert hr.message(0x4E, 1, 0x82, page2)
     hr.tick()
     assert ("request", 0x51) in dongle.written
-    assert not hr.message(0x51, 1, 0, bytes([1, 0x51, 0x51, 0x78, 0x01]))  # #20817
+    assert not hr.message(0x51, 1, 0, bytes([1, 0x39, 0x30, 0x78, 0x01]))  # #12345
     snap = connstatus.snapshot("ftms", False, True)["ant"]
-    assert snap["hr_number"] == 20817 and snap["hr_maker"] == "Polar"
+    assert snap["hr_number"] == 12345 and snap["hr_maker"] == "Polar"
     clock.t = 1000
     hr.tick()
     assert dongle.opened == [0]  # Auto never reopens
@@ -260,14 +260,14 @@ def test_old_file_is_migrated():
              "nick": "Android Tablet", "default": True},
             {"id": "sr-cc1122334455", "kind": "sr", "address": PULLEY, "name": "SmartRow",
              "nick": "SmartRow", "default": True},
-            {"id": "hr-20817", "kind": "hr", "ant_number": 20817, "name": "HR strap #20817",
-             "nick": "My H9", "default": True}]}, f)
+            {"id": "hr-12345", "kind": "hr", "ant_number": 12345, "name": "HR strap #12345",
+             "nick": "My strap", "default": True}]}, f)
     data = devices.load(path)
     tabs = [d for d in data["saved"] if d["kind"] == "ftms"]
     assert len(tabs) == 1 and tabs[0]["match"] == "name" and tabs[0]["default"]
     sr = [d for d in data["saved"] if d["kind"] == "sr"][0]
     assert sr["match"] == "address" and sr["id"] == "sr-cc1122334455"
-    assert [d["nick"] for d in data["saved"] if d["kind"] == "hr"] == ["My H9"]
+    assert [d["nick"] for d in data["saved"] if d["kind"] == "hr"] == ["My strap"]
     assert devices.RowerChooser("ftms", data).offer("77:00:00:00:00:01", "Android Tablet")
 
 
@@ -295,10 +295,10 @@ def test_scan_lists_a_tablet_once():
 def test_parse_ant_scan_message():
     from adapters import scan
     # channel 0, HR page 2 (manufacturer 123 = Polar), 70 bpm, flag channel id + rssi,
-    # device #20817 type 120 trans 1, rssi -60
-    info = bytes([0, 0x82, 123, 0, 0, 0, 0, 0, 70, 0xC0, 0x51, 0x51, 120, 1, 0x20, 0xC4, 0x80])
+    # device #12345 type 120 trans 1, rssi -60
+    info = bytes([0, 0x82, 123, 0, 0, 0, 0, 0, 70, 0xC0, 0x39, 0x30, 120, 1, 0x20, 0xC4, 0x80])
     number, dev_type, data, rssi = scan.parse_scan_message(info)
-    assert (number, dev_type, data[7], rssi) == (20817, 120, 70, -60)
+    assert (number, dev_type, data[7], rssi) == (12345, 120, 70, -60)
     assert scan.parse_scan_message(info[:9]) is None
 
 

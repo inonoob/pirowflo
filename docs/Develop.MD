@@ -1,5 +1,131 @@
 # For developers
 
+How to install and use PiRowFlo is in the [README](../README.MD). This file is about running it by hand, its settings and
+the code.
+
+- [How it works](#how-it-works)
+- [Running and debugging](#running-and-debugging)
+- [Settings](#settings)
+- [How a session starts and ends](#how-a-session-starts-and-ends)
+- [Notes on the code](#notes-on-the-code)
+
+## How it works
+
+```mermaid
+flowchart LR
+    S4["WaterRower S4 monitor"] -- USB --> Pi
+    CM["WaterRower ComModule"] -- "BLE (FTMS)" --> Pi
+    SR["SmartRow pulley"] -- BLE --> Pi
+    FTMS["Any other FTMS rower"] -- "BLE (FTMS)" --> Pi
+    SRA["SmartRow pulley"] -- SmartRow --> APP["SmartRow app<br/>FTMS rebroadcast"] -- "BLE (FTMS)" --> Pi
+    Pi["Raspberry Pi<br/>running PiRowFlo"] -- BLE --> Apps["Apps<br/>Kinomap, CityRow Go,<br/>Coxswain, Holofit, ..."]
+    Pi -- ANT+ --> Watch["Garmin watch"]
+```
+
+You only need the following for debugging or development. Log in to the Pi over SSH (`ssh <user>@<hostname>.local`).
+
+## Running and debugging
+
+**Supervisor page.** The web page starts and stops the supervisord programs. Their own page (each program
+there is one combination of input and output) only listens on the Pi itself, so others on your network cannot
+control it. Open it through an SSH tunnel:
+
+    ssh -L 9001:localhost:9001 <user>@<hostname>.local
+
+and then `http://localhost:9001` in the browser on your computer. From the console:
+
+    cd ~/pirowflo
+    sudo venv/bin/supervisorctl status
+
+**Run PiRowFlo by hand.** Stop it on the web page first, so two copies do not compete for the radios, then run
+it inside the venv:
+
+    cd ~/pirowflo
+    venv/bin/python3 src/waterrowerthreads.py -i {s4,sr,ftms} [-b] [-a]
+
+| Option | Meaning |
+|---|---|
+| `-i s4` / `-i sr` / `-i ftms` | input: S4 monitor over USB, SmartRow pulley, or FTMS rower over Bluetooth |
+| `-b` | send the data over BLE |
+| `-a` | send the data over ANT+ |
+| `-h` | show the help |
+
+Example, S4 monitor sent over BLE and ANT+: `venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a`
+
+**Services.** `pirowflo-web` (web page on port 80, `src/adapters/web/server.py`, Python standard library only),
+`supervisord` (the rower programs, and their page on port 9001 on the Pi itself) and `screen` (OLED). Check them with
+`systemctl status pirowflo-web supervisord screen`.
+
+**Logs.** `src/pirowflo.log`, and for more console output set `level=DEBUG` under `[handler_consoleHandler]`
+in `src/logging.conf`.
+
+**Update by hand.**
+
+    cd ~/pirowflo
+    git pull
+    sudo ./install.sh
+
+
+**Tests.** `python3 -m pytest src/testing/test_*.py`
+
+## Settings
+
+Settings are environment variables. Add them to the `[supervisord]` section of `services/supervisord.conf`,
+for example `environment=PIROWFLO_BLE_ADAPTER="hci0",PIROWFLO_SMARTROW_ADAPTER="hci1"`, and restart supervisord
+(`sudo systemctl restart supervisord`). `install.sh`, and so the update from the web interface, writes this file
+again from `services/supervisord.conf.orig`, so add your settings again after an update, or put them in the
+`.orig` file.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PIROWFLO_BLE_ADAPTER` | built-in radio (first USB dongle if there are two) | Bluetooth adapter for the BLE output (`bluetoothctl list` shows the adapters) |
+| `PIROWFLO_SMARTROW_ADAPTER` | USB dongle (the second one if there are two) | adapter for the SmartRow connection |
+| `PIROWFLO_FTMS_ADAPTER` | USB dongle (the second one if there are two) | adapter for the FTMS connection |
+| `PIROWFLO_FTMS_DEVICE` | first FTMS rower found | MAC address or name of the FTMS rower to use |
+| `PIROWFLO_FTMS_SERVICE` | the one that sends data | which FTMS service to use if the device has several |
+| `PIROWFLO_SMARTROW_REST_S` | `600` | seconds without rowing before PiRowFlo lets go of the SmartRow so it can switch off; `0` keeps it connected |
+| `PIROWFLO_ANT_DEVICE_NUMBER` | from `/etc/machine-id` | ANT+ device number of the rower, stable per Pi. Watches paired with the old fixed number 57591 have to pair again |
+| `PIROWFLO_ANT_HRM_DEVICE` | `0` (first strap found) | device number of the ANT+ heart rate strap to use |
+
+Without a USB dongle, the built-in radio does both the BLE output and the rower connection.
+With two USB dongles, they do the BLE output and the rower connection and the built-in radio is left free
+(it shares its antenna with the Wi-Fi). "First" and "second" go by USB port, so they stay the same when the
+hci numbers change after a reboot.
+
+Other settings:
+
+- **Heart rate:** with FTMS input it comes from the rower (or its Heart Rate service), otherwise from an ANT+ strap.
+- **FTMS connection:** nothing is written to the rower. If the connection is lost, PiRowFlo searches again
+  while the apps stay connected.
+- **iOS connection parameters:** `services/update-bt-cfg.sh` sets them on the BLE output radio. For another
+  radio, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (e.g.
+  `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.
+- **More log output:** in `src/logging.conf`, set `level=DEBUG` under `[handler_consoleHandler]`.
+
+## How a session starts and ends
+
+- ANT+ follows the FE state machine of the ANT+ Fitness Equipment profile (Rev 5.0, section 6.1). The
+  state is sent in every General FE Data and Rower Data page:
+
+  | FE state | When PiRowFlo sends it |
+  |---|---|
+  | READY (2) | PiRowFlo runs, no stroke yet |
+  | IN_USE (3) | from the first stroke; again on the next stroke after a saved session |
+  | FINISHED (4) | after Stop session, the end of a set training, 5 min without rowing, a monitor reset, or Stop connection (2 s before the signal goes) |
+
+  The profile (section 6.3) says a watch *should* start its timer on IN_USE and stop it on FINISHED. It
+  is a recommendation, and nothing in it saves an activity.
+- Tested December 2026 with a Garmin Forerunner 970 (Row Indoor activity): the watch ignores these FE
+  states. It neither starts nor pauses its timer; start, stop and save the activity on the watch
+  yourself. How apps react to the FTMS status depends on the app.
+- For your own button (GPIO, Bluetooth remote): `supervisorctl signal USR1 <program>` on the Pi, or a
+  POST with a JSON body to `/api/end-workout` of the web server, saves the session the same way
+  (see `src/adapters/workout.py`).
+
+## Notes on the code
+
+Older notes from the first versions.
+
 ### Hardware
 
 It only works with a linux system which uses the Bluez Official Linux Bluetooth protocol stack. Therefore, a raspberry 
