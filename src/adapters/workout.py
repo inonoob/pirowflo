@@ -51,6 +51,8 @@ class Workout:
         self.reason = None
         self.since = None
         self.short = False   # the session has not reached the metres it needs to be saved
+        self.result = None   # of the last session, as it was saved: the small screen shows it
+        self.limit_m = None  # the rower's total at the end of a set distance: the outputs stop there
         self.listeners = []
         self.end_requested = threading.Event()
         self.requested_reason = None
@@ -79,14 +81,26 @@ class Workout:
 
     # --- the recorder ---
 
-    def started(self):
+    def started(self, limit_m=None):
         self.short = True
+        self.limit_m = limit_m
+        self.result = None
         self._set(ACTIVE, None)
 
     def ended(self, reason, short=False):
         """short: too short to be saved, so the web page doesn't say that it was."""
         self.short = short
+        if reason != "done":
+            self.limit_m = None
         self._set(ENDED, reason)
+
+    def limited(self, values):
+        """The values for the watch and the apps. A set 200 m stops at 200 m, although the rower's
+        value goes on to 201 or 203 m; until the next session starts it stays there."""
+        limit = self.limit_m
+        if limit is None or not values or (values.get("total_distance_m") or 0) <= limit:
+            return values
+        return dict(values, total_distance_m=limit)
 
     def _set(self, state, reason):
         with self.lock:
@@ -104,7 +118,8 @@ class Workout:
                 logger.warning("Workout listener failed: %s", e)
 
     def snapshot(self):
-        return {"state": self.state, "reason": self.reason, "since": self.since, "short": self.short}
+        return {"state": self.state, "reason": self.reason, "since": self.since, "short": self.short,
+                "result": self.result}
 
 
 # The one workout of this rower program

@@ -174,6 +174,179 @@ def test_chlorine_tablets_water_change_and_dye(path):
     assert "chlorine" not in [n["id"] for n in m.due_note(path, now=later)]
 
 
+def days(c):
+    return [x["at"] for x in c["log"]]
+
+
+def bolts(path, now):
+    return [c for c in m.view(path, now=now)["rowers"][0]["checks"] if c["id"] == "bolts"][0]
+
+
+def test_done_dates_are_logged_changed_and_removed(path):
+    setup_waterrower(path)                                     # 3000 m, checks count from here
+    m.count_session("s4", None, None, 5000, 0, 0, path=path, now=T0 + 2 * DAY)
+    m.done("s4", "bolts", path=path, now=T0 + 3 * DAY)
+    m.count_session("s4", None, None, 2000, 0, 0, path=path, now=T0 + 6 * DAY)
+    m.done("s4", "bolts", path=path, now=T0 + 7 * DAY)
+    c = bolts(path, T0 + 7 * DAY)
+    assert c["log"] == [{"at": T0 + 7 * DAY, "m": 10000}, {"at": T0 + 3 * DAY, "m": 8000}] and c["since_m"] == 0
+    # the second one was a mistake: back to the first one, with its metres
+    m.remove_done("s4", "bolts", T0 + 7 * DAY, path=path)
+    c = bolts(path, T0 + 7 * DAY)
+    assert c["done_at"] == T0 + 3 * DAY and c["since_m"] == 2000 and days(c) == [T0 + 3 * DAY]
+    # the first one was really a day before the first training: its metres count too
+    m.change_done("s4", "bolts", T0 + 3 * DAY, T0 + DAY, path=path, now=T0 + 7 * DAY)
+    c = bolts(path, T0 + 7 * DAY)
+    assert days(c) == [T0 + DAY] and c["since_m"] == 7000 and c["since_s"] == 6 * DAY
+    # none left: it counts from the day it was set up
+    m.remove_done("s4", "bolts", T0 + DAY, path=path)
+    c = bolts(path, T0 + 7 * DAY)
+    assert c["log"] == [] and c["done_at"] == T0 and c["since_m"] == 7000
+    for was, at in ((T0 + DAY, T0), (None, T0)):
+        with pytest.raises(ValueError):
+            m.change_done("s4", "bolts", was, at, path=path)
+    with pytest.raises(ValueError):
+        m.remove_done("s4", "fan", T0, path=path)
+
+
+def test_done_before_pirowflo(path):
+    """New parts years ago: the date and the metres are filled in by hand."""
+    setup_waterrower(path)
+    m.set_rower("s4", {"start_km": 497}, path=path, now=T0)                 # 500.000 m now
+    then = T0 - 3 * 365 * DAY
+    m.done("s4", "strap", at=then, m=100000, path=path, now=T0)
+    c = [c for c in m.view(path, now=T0)["rowers"][0]["checks"] if c["id"] == "strap"][0]
+    assert c["log"] == [{"at": then, "m": 100000}] and c["done_at"] == then and c["since_m"] == 400000
+    assert m.metres_on("s4", then - 9 * 365 * DAY, path=path, now=T0) is None
+    with pytest.raises(ValueError):
+        m.done("s4", "strap", at=then - DAY, path=path, now=T0)             # not known: must be filled in
+
+
+def test_two_dates_on_one_day_and_the_future(path):
+    setup_waterrower(path)
+    m.done("s4", "bolts", at=T0 + DAY, path=path, now=T0 + 2 * DAY)
+    m.done("s4", "bolts", at=T0 + DAY, path=path, now=T0 + 2 * DAY)
+    assert days(bolts(path, T0 + 2 * DAY)) == [T0 + DAY, T0 + DAY - 1]
+    m.change_done("s4", "bolts", T0 + DAY, T0 + 99 * DAY, path=path, now=T0 + 2 * DAY)
+    assert days(bolts(path, T0 + 2 * DAY)) == [T0 + 2 * DAY, T0 + DAY - 1]
+
+
+def test_metres_on_a_day_come_from_the_odometer(path):
+    setup_waterrower(path)                                                  # 3000 m on T0
+    data = m.load(path)
+    data["rowers"]["rower-1"]["readings"] = []                              # a file from before the readings
+    m.save(data, path)
+    m.count_session("s4", None, None, 1000, 600, 0, path=path, now=T0 + 10 * DAY)
+    m.count_session("s4", None, None, 500, 100, 0, path=path, now=T0 + 10 * DAY + 900)
+    m.count_session("s4", None, None, 2000, 600, 0, path=path, now=T0 + 12 * DAY)
+    assert [x["m"] for x in rower_of(path, "s4")["readings"]] == [3000, 4500, 6500]     # the last one of each day
+    now = T0 + 13 * DAY
+    assert [m.metres_on("s4", T0 + d * DAY, path=path, now=now) for d in (-5, 5, 11, 12.5, 99)] == [None, 3000, 4500, 6500, 6500]
+    # not known, but between two known values: in between them
+    data = m.load(path)
+    data["rowers"]["rower-1"]["readings"] = []
+    m.save(data, path)
+    assert m.metres_on("s4", T0 + 13 * DAY / 2, path=path, now=now) == 4750
+    assert "readings" not in m.view(path, now=now)["rowers"][0]
+    # by hand, also without another date
+    m.done("s4", "bolts", path=path, now=now)
+    m.change_done("s4", "bolts", now, now, 5000, path=path, now=now)
+    c = bolts(path, now)
+    assert c["log"] == [{"at": now, "m": 5000}] and c["since_m"] == 1500
+    for wrong in (7000, -1, "lots"):
+        with pytest.raises(ValueError):
+            m.change_done("s4", "bolts", now, now, wrong, path=path, now=now)
+    assert bolts(path, now)["log"] == [{"at": now, "m": 5000}]
+
+
+def test_log_keeps_its_distance_when_the_lifetime_changes(path):
+    setup_waterrower(path)
+    m.done("s4", "bolts", path=path, now=T0 + DAY)
+    m.count_session("s4", None, None, 700, 0, 0, path=path, now=T0 + 2 * DAY)
+    m.done("s4", "bolts", path=path, now=T0 + 3 * DAY)
+    m.set_rower("s4", {"start_km": 1000}, path=path, now=T0 + 3 * DAY)
+    m.reset_odometer("s4", path=path, now=T0 + 4 * DAY)
+    m.remove_done("s4", "bolts", T0 + 3 * DAY, path=path)
+    assert bolts(path, T0 + 4 * DAY)["since_m"] == 700
+    m.remove_done("s4", "bolts", T0 + DAY, path=path)
+    assert bolts(path, T0 + 4 * DAY)["since_m"] == 700
+
+
+def test_chlorine_dates_and_tablets(path):
+    setup_waterrower(path)
+    m.done("s4", "chlorine", path=path, now=T0 + 5 * DAY)
+    m.done("s4", "chlorine", path=path, now=T0 + 20 * DAY)
+    m.remove_done("s4", "chlorine", T0 + 20 * DAY, path=path)
+    assert rower_of(path, "s4")["tablets"] == 1
+    m.done("s4", "chlorine", path=path, now=T0 + 20 * DAY)
+    m.water_change("s4", at=T0 + 10 * DAY, path=path, now=T0 + 21 * DAY)     # noted later than the tablet
+    r = rower_of(path, "s4")
+    assert r["tablets"] == 1 and r["checks"]["chlorine"]["done_at"] == T0 + 20 * DAY
+    # moved to before the water change: that tablet is in the old water
+    m.change_done("s4", "chlorine", T0 + 20 * DAY, T0 + 8 * DAY, path=path, now=T0 + 21 * DAY)
+    r = rower_of(path, "s4")
+    assert r["tablets"] == 0 and r["checks"]["chlorine"]["done_at"] == T0 + 10 * DAY
+    assert [x["at"] for x in r["checks"]["chlorine"]["log"]] == [T0 + 5 * DAY, T0 + 8 * DAY]
+
+
+def test_water_dates_are_logged_changed_and_removed(path):
+    setup_waterrower(path)
+    m.water_change("s4", at=T0 + DAY, path=path, now=T0 + DAY)
+    m.done("s4", "chlorine", path=path, now=T0 + 4 * DAY)
+    m.water_change("s4", at=T0 + 10 * DAY, path=path, now=T0 + 10 * DAY)
+    r = rower_of(path, "s4")
+    assert r["water_log"] == [T0 + DAY, T0 + 10 * DAY] and r["tablets"] == 0
+    # a mistake: the water before it is still in the tank, with its tablet
+    m.change_water("s4", T0 + 10 * DAY, None, path=path, now=T0 + 11 * DAY)
+    r = rower_of(path, "s4")
+    assert r["water_changed"] == T0 + DAY and r["tablets"] == 1 and r["checks"]["chlorine"]["done_at"] == T0 + 4 * DAY
+    # the other one on another day, after the tablet
+    m.change_water("s4", T0 + DAY, T0 + 6 * DAY, path=path, now=T0 + 11 * DAY)
+    r = rower_of(path, "s4")
+    assert r["water_log"] == [T0 + 6 * DAY] and r["tablets"] == 0 and r["checks"]["chlorine"]["done_at"] == T0 + 6 * DAY
+    # an older one added afterwards changes nothing in the tank
+    m.water_change("s4", at=T0 - 900 * DAY, path=path, now=T0 + 11 * DAY)
+    assert m.view(path, now=T0 + 11 * DAY)["rowers"][0]["days_in_tank"] == 5
+    for was, at in ((T0, T0 + DAY), (T0 + 6 * DAY, "")):
+        with pytest.raises(ValueError):
+            m.change_water("s4", was, at, path=path)
+    m.change_water("s4", T0 + 6 * DAY, None, path=path, now=T0 + 11 * DAY)
+    m.change_water("s4", T0 - 900 * DAY, None, path=path, now=T0 + 11 * DAY)
+    r = rower_of(path, "s4")
+    assert r["water_changed"] is None and r["water_log"] == [] and r["tablets"] == 1
+
+
+def test_water_date_from_before_the_list(path):
+    setup_waterrower(path)
+    data = m.load(path)
+    r = data["rowers"]["rower-1"]
+    r.update(water_changed=T0 - 9 * DAY, tablets=2)       # two tablets counted, their dates not kept
+    del r["water_log"]
+    m.save(data, path)
+    assert rower_of(path, "s4")["water_log"] == [T0 - 9 * DAY]
+    m.change_water("s4", T0 - 9 * DAY, T0 - 20 * DAY, path=path, now=T0)
+    assert rower_of(path, "s4")["tablets"] == 2 and rower_of(path, "s4")["water_changed"] == T0 - 20 * DAY
+
+
+def test_file_from_before_the_log(path):
+    """The last Done of an older version is in the log, and can be taken back too."""
+    setup_waterrower(path)
+    data = m.load(path)
+    checks = data["rowers"]["rower-1"]["checks"]
+    for c in checks.values():
+        for k in ("log", "start_at", "start_m"):
+            del c[k]
+    checks["bolts"].update(done_at=T0 + 9 * DAY, done_m=8000)
+    data["rowers"]["rower-1"]["counted_m"] = 8000
+    m.save(data, path)
+    now = T0 + 10 * DAY
+    assert {c["id"]: days(c) for c in m.view(path, now=now)["rowers"][0]["checks"]} == {
+        "chlorine": [], "bolts": [T0 + 9 * DAY], "seat": [], "strap": [], "rail": []}
+    m.remove_done("s4", "bolts", T0 + 9 * DAY, path=path)
+    c = bolts(path, now)
+    assert c["done_at"] == T0 and c["since_m"] == 5000 and c["log"] == []
+
+
 def test_future_date_is_today(path):
     setup_waterrower(path)
     m.water_change("s4", at=T0 + 999 * DAY, path=path, now=T0)
@@ -263,6 +436,11 @@ def test_web_actions(path, monkeypatch):
     v = server.maintenance_action("rower", {"rower": "sr-aabbccddee01", "type": "magnetic", "evil": 1})
     assert [c["id"] for c in v["rowers"][0]["checks"]] == ["bolts", "seat", "strap", "rail"]
     v = server.maintenance_action("done", {"rower": "sr-aabbccddee01", "check": "bolts"})
+    was = [c["log"] for c in v["rowers"][0]["checks"] if c["id"] == "bolts"][0][0]["at"]
+    v = server.maintenance_action("change_done", {"rower": "rower-1", "check": "bolts", "was": was, "at": T0})
+    assert [days(c) for c in v["rowers"][0]["checks"] if c["id"] == "bolts"] == [[T0]]
+    v = server.maintenance_action("remove_done", {"rower": "rower-1", "check": "bolts", "was": T0})
+    assert [c["log"] for c in v["rowers"][0]["checks"] if c["id"] == "bolts"] == [[]]
     with pytest.raises(ValueError):
         server.maintenance_action("rower", {"rower": "sr-aabbccddee01", "type": "boat"})
     with pytest.raises(ValueError):

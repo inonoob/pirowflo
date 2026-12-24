@@ -574,6 +574,7 @@ def status():
         "athletes": athletes.load(),
         "scan": scan_status(),
         "choice": read_choice(),
+        "dates": trainings.dates(),
         "maintenance": maintenance_summary(),
     }
 
@@ -730,9 +731,17 @@ def maintenance_action(action, body):
     elif action == "check":
         maintenance.set_check(rid, body.get("check"), body.get("on"), body.get("km"), body.get("months"))
     elif action == "done":
-        maintenance.done(rid, body.get("check"), body.get("at"))
+        maintenance.done(rid, body.get("check"), body.get("at"), body.get("m"))
+    elif action == "change_done":
+        maintenance.change_done(rid, body.get("check"), body.get("was"), body.get("at"), body.get("m"))
+    elif action == "remove_done":
+        maintenance.remove_done(rid, body.get("check"), body.get("was"))
     elif action == "water":
         maintenance.water_change(rid, body.get("at"), body.get("water_l"), body.get("dyed"))
+    elif action == "change_water":
+        maintenance.change_water(rid, body.get("was"), body.get("at", ""))
+    elif action == "remove_water":
+        maintenance.change_water(rid, body.get("was"), None)
     elif action == "add_rower":
         maintenance.add_rower(body.get("name"))
     elif action == "add_sensor":
@@ -775,7 +784,8 @@ def found_inputs():
     return out
 
 
-MAINTENANCE_ACTIONS = ("settings", "select", "rower", "reset_odometer", "check", "done", "water", "add_rower", "add_sensor", "assign", "remove")
+MAINTENANCE_ACTIONS = ("settings", "select", "rower", "reset_odometer", "check", "done", "change_done",
+                       "remove_done", "water", "change_water", "remove_water", "add_rower", "add_sensor", "assign", "remove")
 
 
 def athletes_action(action, body):
@@ -819,6 +829,15 @@ def rowing_start(body):
     if live.get("rower"):
         rower_ready(supervisor(), live)
     return plan
+
+
+def training_data(tid):
+    """One saved training as its page shows it, or None."""
+    data = athletes.with_weight(trainings.load(tid))
+    return data and dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid))
+
+
+MANY = 20        # trainings in one answer, at most
 
 
 # --- HTTP ----------------------------------------------------------------------------------
@@ -930,6 +949,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(trainings.listing())
         elif path == "/api/trainings/export":
             self.send_export()
+        elif path == "/api/trainings/some":            # fetched ahead by the Trainings page
+            query = urllib.parse.parse_qs(self.path.partition("?")[2])
+            found = [training_data(tid) for tid in query.get("ids", [""])[0].split(",")[:MANY]]
+            self.send_json({"trainings": [t for t in found if t]})
         elif path == "/api/backup":
             self.send_json(backup.info())
         elif path == "/api/backup/file":
@@ -942,6 +965,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 logger.info("The backup download was broken off: %s", e)
         elif path == "/api/maintenance":
             self.send_json(maintenance_view())
+        elif path == "/api/maintenance/metres":         # the odometer on a day, for a changed date
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
+            try:
+                self.send_json({"m": maintenance.metres_on(query.get("rower"), query.get("at"))})
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 400)
         elif path.startswith("/api/trainings/"):
             tid = path[len("/api/trainings/"):]
             if tid.endswith(".rowing.fit"):
@@ -954,11 +983,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data = graphs.lines(trainings.records(tid[:-len("/graphs")]))
                 self.send_json(data or {"error": "its seconds were not saved"}, 200 if data else 404)
                 return
-            data = trainings.load(tid)
-            if data is None:
-                self.send_json({"error": "not found"}, 404)
-            else:
-                self.send_json(dict(data, rowing_fit=trainings.has_rowing_fit(tid)))
+            data = training_data(tid)
+            self.send_json(data or {"error": "not found"}, 200 if data else 404)
         else:
             self.send_static(path.lstrip("/"))
 
@@ -1068,6 +1094,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/trainings/protect":
                 trainings.set_protect(body.get("on"))
                 self.send_json({"ok": True, "protect": trainings.protect()})
+            elif self.path == "/api/dates":
+                trainings.set_dates(body.get("clock"), body.get("dates"))
+                self.send_json({"ok": True, "dates": trainings.dates()})
             elif self.path == "/api/trainings/reset-totals":
                 try:
                     totals = trainings.reset_totals(athlete=body.get("athlete") or None)

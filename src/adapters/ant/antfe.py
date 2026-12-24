@@ -17,6 +17,43 @@ def fe_state(state=None):
     return {workout.IDLE: 2, workout.ACTIVE: 3, workout.ENDED: 4}.get(state, 3)
 
 
+class FinishLast:
+    """Sends the last distance before FINISHED: a Garmin watch stops counting metres once it hears
+    FINISHED, so a distance that goes out together with it is lost. After the end of a session the
+    state stays IN_USE until the stick has transmitted the last distance TIMES times."""
+
+    TIMES = 3        # some messages don't reach the watch
+    MAX_S = 2.0      # a stick that doesn't report its transmissions, or a distance that keeps growing
+
+    def __init__(self, state=None):
+        self.workout = workout.current if state is None else state
+        self._clear()
+
+    def _clear(self):
+        self.since = self.metres = None
+        self.count = 0
+        self.holding = self.done = False
+
+    def fe_state(self, metres, now):
+        """The state for the next message, which has this distance."""
+        state = self.workout.state
+        if state != workout.ENDED:
+            self._clear()
+            return fe_state(state)
+        if self.since is None:
+            self.since = now
+        if metres != self.metres:
+            self.metres, self.count = metres, 0
+        self.done = self.done or self.count >= self.TIMES or now - self.since >= self.MAX_S
+        self.holding = not self.done
+        return fe_state(workout.ACTIVE if self.holding else state)
+
+    def transmitted(self):
+        """The stick reported that it transmitted the distance."""
+        if self.holding:
+            self.count += 1
+
+
 class antFE(object):
     def __init__(self, ant_dongle):
         self._ant_dongle = ant_dongle
@@ -32,7 +69,9 @@ class antFE(object):
         self.AccumlatedElapsedTime = 0
         self.AccumlatedDistanceTravelled = 0
 
-    def BroadcastTrainerDataMessage(self,WaterrowerValuesRaw):
+    def BroadcastTrainerDataMessage(self,WaterrowerValuesRaw, state=None, distance_only=False):
+        """state: the FE state, else that of the workout. distance_only: page 16 whatever its turn."""
+        state = fe_state() if state is None else state
         self.WaterrowerValueRaw = WaterrowerValuesRaw
         self.ElapsedTime = WaterrowerValuesRaw['elapsedtime'] * 4 # the unit for ant+ is 1 equals to 0.25 sec therfore I need to multipli the elapsedtime by 4.
         self.DistanceTravelled = WaterrowerValuesRaw['total_distance_m']
@@ -47,24 +86,24 @@ class antFE(object):
 
 
 
-        if self.EventCounter % 64 in (30, 31):  # After 10 blocks of three messages, then 2 = 32 messages
+        if not distance_only and self.EventCounter % 64 in (30, 31):  # After 10 blocks of three messages, then 2 = 32 messages
             self.info = self._ant_dongle.msgPage80_ManufacturerInfo(self._ant_dongle.channel_FE, 0xff, 0xff, self._ant_dongle.HWrevision_FE, self._ant_dongle.Manufacturer_waterrower, self._ant_dongle.ModelNumber_FE)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
-        elif self.EventCounter % 64 in (62, 63):  # After 10 blocks of three messages, then 2 = 32 messages
+        elif not distance_only and self.EventCounter % 64 in (62, 63):  # After 10 blocks of three messages, then 2 = 32 messages
             self.info = self._ant_dongle.msgPage81_ProductInformation(self._ant_dongle.channel_FE, 0xff, self._ant_dongle.SWrevisionSupp_FE, self._ant_dongle.SWrevisionMain_FE, self._ant_dongle.SerialNumber_FE)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
-        elif self.EventCounter % 3 == 0 or self.EventCounter % 4 == 0:
+        elif not distance_only and (self.EventCounter % 3 == 0 or self.EventCounter % 4 == 0):
 
             self.AccumlatedStrokecount = self.Rollovercalc(self.StrokeCount,256)
-            self.info = self._ant_dongle.msgPage22_RowingData(self._ant_dongle.channel_FE, self.AccumlatedStrokecount, self.Cadence, self.InstPower, fe_state())
+            self.info = self._ant_dongle.msgPage22_RowingData(self._ant_dongle.channel_FE, self.AccumlatedStrokecount, self.Cadence, self.InstPower, state)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
         else:
             self.AccumlatedElapsedTime = self.Rollovercalc(self.ElapsedTime,256)
             self.AccumlatedDistanceTravelled = self.Rollovercalc(self.DistanceTravelled,256)
-            self.info = self._ant_dongle.msgPage16_GeneralFEdata(self._ant_dongle.channel_FE, self.AccumlatedElapsedTime, self.AccumlatedDistanceTravelled, self.Speed, self.Heart, fe_state())
+            self.info = self._ant_dongle.msgPage16_GeneralFEdata(self._ant_dongle.channel_FE, self.AccumlatedElapsedTime, self.AccumlatedDistanceTravelled, self.Speed, self.Heart, state)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
 

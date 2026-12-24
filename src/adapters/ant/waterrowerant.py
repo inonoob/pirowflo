@@ -8,6 +8,7 @@ from time import sleep
 
 from . import antdongle as ant
 from . import antfe as fe
+from . import distancelog
 from adapters import connstatus, devices
 
 from collections import deque
@@ -35,6 +36,7 @@ def fe_device_number():
 
 # ANT+ manufacturer ids seen on heart rate straps (from the strap's manufacturer page 2)
 HR_MAKERS = {1: "Garmin", 15: "Garmin", 23: "Suunto", 32: "Wahoo", 123: "Polar"}
+ROUND_S = 0.27       # one message per round. The stick transmits every 0.25 s, so each one goes out
 ID_REQUEST_S = 5     # ask the stick for the paired strap's number this often until known
 MSG_CLOSE_CHANNEL = 0x4C
 
@@ -146,6 +148,8 @@ def main(out_q, ant_in_q):
 
     Waterrower = fe.antFE(Antdongle) # hand over the class to antfe to give acces to the dongle
     connstatus.ant_state("broadcasting")
+    distances = distancelog.DistanceLog()   # when the last metres left the stick
+    finish = fe.FinishLast()                # FINISHED only after the last distance
     fe_messages = (Antdongle.msgID_BroadcastData, Antdongle.msgID_AcknowledgedData, Antdongle.msgID_BurstData)
 
     while True:
@@ -153,18 +157,26 @@ def main(out_q, ant_in_q):
             WaterrowerValuesRaw = ant_in_q.pop() # remove it from the deque and put in variable
 
             Waterrower.EventCounter = EventCounter # set the eventcounter of the instance
-            Waterrower.BroadcastTrainerDataMessage(WaterrowerValuesRaw) # insert data into instance
+            state = finish.fe_state(WaterrowerValuesRaw['total_distance_m'], time.monotonic())
+            Waterrower.BroadcastTrainerDataMessage(WaterrowerValuesRaw, state, finish.holding) # insert data into instance
             messages.append(Waterrower.fedata) # depending on the event counter value load the message arrey with the either Fitness equipement, rowerdata, manu data or product data
+            # the rower's own distance can be past what is sent: a set distance can be held at its end
+            metres, came = getattr(ant_in_q, "distance_at", (None, None))
+            known = metres is not None and metres >= Waterrower.DistanceTravelled
+            distances.rower(Waterrower.DistanceTravelled, came if known else time.time())
             Antdongle.Write(messages, False, False)
+            distances.written(Waterrower.info[1] == 16, not Antdongle.WriteFailures, time.time())
             # Count 0-255 and start over without a gap. It used to skip a message at 255 and
             # restart at 0, which also broke the 64-message page rhythm once per cycle.
             EventCounter = (EventCounter + 1) % 256
             messages = []
         # Read the stick every round, also before the first stroke (no rower data yet), so the
         # heart rate strap pairs and its heart rate is known as soon as the session starts.
-        events = Antdongle.Read(False)
-        for evt in events:
+        for came, evt in Antdongle.Listen(ROUND_S):
             synch, length, id, info, checksum, _rest, Channel, DataPageNumber = Antdongle.DecomposeMessage(evt)
+            if Antdongle.IsTransmitted(Antdongle.channel_FE, id, info):
+                if distances.transmitted(came):
+                    finish.transmitted()
             if Channel == Antdongle.channel_FE and id in fe_messages:
                 # FE is a broadcast; only some watches send anything back (e.g. a page
                 # request). Seen: a device listens. Not seen: says nothing either way.
@@ -175,8 +187,7 @@ def main(out_q, ant_in_q):
                     Channel, DataPageNumber, Spec1, Spec2, Spec3, HeartBeatEventTime, HeartBeatCount, HRM_HeartRate = Antdongle.msgUnpage_Hrm(info)
                     out_q_hr.put("hr %d" % HRM_HeartRate)
         hr.tick()
-
-        sleep(0.25) # one message every 0.25 s (4 Hz, the ANT+ FE broadcast rate)
+        distances.tick(time.time())
 
 
 def FakeRower(WRValues_test):

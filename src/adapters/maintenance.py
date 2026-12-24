@@ -11,8 +11,11 @@ Stored in maintenance.json at the top of the repository (not in git, kept by upd
          "kind": "rower", "name": "My rower", "type": "waterrower", "model": "original",
          "start_m": 1850000, "counted_m": 2368000, "duration_s": 1123200, "strokes": 1060000,
          "sessions": 412, "since": 1709370000,
-         "water_l": 17, "dyed": false, "water_changed": 1773100000, "tablets": 1,
+         "readings": [{"at": 1773000000, "m": 4210000}, ...],
+         "water_l": 17, "dyed": false, "water_changed": 1773100000, "water_log": [1773100000], "tablets": 1,
          "checks": {"bolts": {"on": true, "km": 2000, "months": 12,
+                              "start_at": 1709370000, "start_m": 1850000,
+                              "log": [{"at": 1767400000, "m": 2158000}],
                               "done_at": 1767400000, "done_m": 2158000}, ...}},
                 "s4": {"kind": "s4", "name": "S4 Monitor", "same_as": "rower-1", ...},
                 "sr-aabbccddeeff": {"kind": "sr", "name": "SmartRow", "same_as": "rower-1", ...}}}
@@ -23,7 +26,12 @@ more can be added. Sensors are the inputs PiRowFlo reads: "s4" for the S4 Monito
 tablets whose address changes (the same ids as devices.json). Each sensor belongs to one
 rower (same_as); an S4, a SmartRow and a tablet's rebroadcast on the same WaterRower all
 belong to that one rower. New sensors and the Devices tab's favourites go to the current
-rower. The training recorder calls count_session() after each saved session; it never
+rower. Each check keeps a log of the times it was done (at) and the rower's metres then (m).
+It counts from the newest one (done_at, done_m), or from start_at, start_m when it was not done
+yet: the day it was set up, for chlorine the last water change. All of it goes by the odometer
+(start_m + counted_m); readings has its value after the last session of each day.
+
+The training recorder calls count_session() after each saved session; it never
 touches the rowing data.
 """
 
@@ -44,6 +52,8 @@ MONTH = 30.44 * DAY
 SOON = 0.9                 # "due soon" from 90 % of the interval
 MAX_ROWERS = 20
 MAX_TEXT = 40
+MAX_LOG = 100              # dates kept per check, the oldest go first
+MAX_READINGS = 400         # odometer values kept per rower, one a day
 
 TYPES = {
     "waterrower": "WaterRower",
@@ -108,7 +118,69 @@ def _clean_check(c):
             "km": int(_num(c.get("km"), 0, 100000)),
             "months": int(_num(c.get("months"), 0, 120)),
             "done_at": _num(c.get("done_at"), 0, 4e9, None),
-            "done_m": _num(c.get("done_m"), -1e10, 1e10, None)}  # below 0 after Reset lifetime
+            "done_m": _num(c.get("done_m"), -1e10, 1e10, None),  # below 0 after Reset lifetime
+            "start_at": _num(c.get("start_at"), 0, 4e9, None),
+            "start_m": _num(c.get("start_m"), -1e10, 1e10, None),
+            "log": _clean_log(c.get("log"))}
+
+
+def _clean_log(log, most=MAX_LOG):
+    """Times with the rower's metres then, oldest first, no two at the same second. None: a file
+    from before the log."""
+    if not isinstance(log, list):
+        return None
+    out = {}
+    for x in log:
+        x = x if isinstance(x, dict) else {}
+        at, m = _num(x.get("at"), 0, 4e9, None), _num(x.get("m"), -1e10, 1e10, None)
+        if at is not None and m is not None:
+            out[at] = {"at": at, "m": m}
+    return [out[at] for at in sorted(out)][-most:]
+
+
+def _clean_dates(dates, last):
+    """The days of new water, oldest first. A file from before this list only has the last one."""
+    dates = [_num(x, 0, 4e9, None) for x in (dates if isinstance(dates, list) else [last])]
+    return sorted({x for x in dates if x})[-MAX_LOG:]
+
+
+def _start_logs(r):
+    """Files from before the log only know when each check started or was last done. Checks that
+    share one time were set up together; any other time is a Done, and becomes the first one logged."""
+    old = [cid for cid, c in r["checks"].items() if c["log"] is None]
+    times = [r["checks"][cid]["done_at"] for cid in old]
+    setup = min((c for c in r["checks"].values() if c["done_at"] and times.count(c["done_at"]) > 1),
+                key=lambda c: c["done_at"], default=None)
+    for cid in old:
+        c = r["checks"][cid]
+        at, m = c["done_at"], c["done_m"]
+        c["log"] = []
+        water = r["water_changed"] if cid == "chlorine" else None
+        if at is None or m is None or at == water or times.count(at) > 1:
+            c.update(start_at=at, start_m=m)
+            continue
+        c["log"].append({"at": at, "m": m})
+        if water and water < at:
+            c.update(start_at=water, start_m=m)
+        elif setup and setup["done_at"] < at:
+            c.update(start_at=setup["done_at"], start_m=setup["done_m"])
+        else:
+            c.update(start_at=min(r["since"], at), start_m=min(r["start_m"], m))
+
+
+def _settle(r, cid):
+    """done_at and done_m, which a check counts from: the last time it was done, else its start. A
+    chlorine tablet from before the last water change went out with the old water."""
+    c = r["checks"][cid]
+    log = [x for x in c["log"] if cid != "chlorine" or _in_tank(r, x["at"])]
+    if log:
+        c.update(done_at=log[-1]["at"], done_m=log[-1]["m"])
+    else:
+        c.update(done_at=c["start_at"], done_m=c["start_m"])
+
+
+def _in_tank(r, at):
+    return not r["water_changed"] or at >= r["water_changed"]
 
 
 def _clean_rower(r):
@@ -127,7 +199,9 @@ def _clean_rower(r):
         "water_l": _num(r.get("water_l"), WATER_L_MIN, WATER_L_MAX, None),
         "dyed": bool(r.get("dyed")),
         "water_changed": _num(r.get("water_changed"), 0, 4e9, None),
+        "water_log": _clean_dates(r.get("water_log"), r.get("water_changed")),
         "tablets": int(_num(r.get("tablets"), 0, 1000)),
+        "readings": _clean_log(r.get("readings"), MAX_READINGS) or [],
         "checks": {},
         "same_as": r.get("same_as") if valid_id(r.get("same_as")) else None,
     }
@@ -135,6 +209,7 @@ def _clean_rower(r):
     for cid in CHECKS:
         if cid in checks:
             out["checks"][cid] = _clean_check(checks[cid])
+    _start_logs(out)
     return out
 
 
@@ -365,9 +440,9 @@ def _init_checks(r, now):
     """Give the rower the checks of its type (new ones start counting now)."""
     for cid, (_label, types, km, months) in CHECKS.items():
         if r["type"] in types and cid not in r["checks"]:
-            r["checks"][cid] = {"on": True, "km": km, "months": months,
-                                "done_at": r["water_changed"] if cid == "chlorine" and r["water_changed"] else now,
-                                "done_m": odometer_m(r)}
+            at = r["water_changed"] if cid == "chlorine" and r["water_changed"] else now
+            r["checks"][cid] = {"on": True, "km": km, "months": months, "log": [],
+                                "start_at": at, "start_m": odometer_m(r), "done_at": at, "done_m": odometer_m(r)}
 
 
 def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, strokes=0, path=None, now=None,
@@ -389,11 +464,13 @@ def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, str
         if not is_rower(data["rowers"][target]):
             return
         r = data["rowers"][target]
+        before = odometer_m(r)
         r["counted_m"] += float(distance_m)
         r["duration_s"] += float(duration_s or 0)
         r["strokes"] += int(strokes or 0)
         r["sessions"] += 1
         r["since"] = min(r["since"], now)
+        _read(r, before, now - float(duration_s or 0) - 1, now)
         data["current"] = target
         if r["type"] in WATER_TYPES and r["water_l"]:
             tags["water_l"] = r["water_l"]
@@ -429,7 +506,7 @@ def check_state(r, cid, now=None):
     return {"id": cid, "label": label, "on": c["on"], "km": c["km"], "months": c["months"],
             "done_at": c["done_at"], "done_m": c["done_m"], "since_m": round(since_m),
             "since_s": round(since_s), "frac": round(min(frac, 9.99), 3), "state": state,
-            "progress": progress}
+            "progress": progress, "log": c["log"][::-1]}   # newest first
 
 
 def _thousands(x):
@@ -466,7 +543,7 @@ def view(path=None, now=None, prefer_kind=None):
         mine = [x for x in sensors if x["rower"] == rid]
         checks = [check_state(r, cid, now) for cid in CHECKS if cid in r["checks"] and r["type"] in CHECKS[cid][1]]
         model = MODELS.get(r["model"]) if r["type"] == "waterrower" else None
-        rowers.append(dict(r, id=rid, sensors=[{"id": x["id"], "name": x["name"]} for x in mine],
+        rowers.append(dict({k: v for k, v in r.items() if k != "readings"}, id=rid, sensors=[{"id": x["id"], "name": x["name"]} for x in mine],
                            checks=checks, odometer_m=round(odometer_m(r)),
                            suggested=next((t for t in (suggest_type(x["kind"], x["name"]) for x in mine) if t), None),
                            has_s4=any(x["kind"] == "s4" for x in mine),
@@ -512,6 +589,71 @@ def _date(v, now):
     if t is None:
         raise ValueError("bad date")
     return min(t, now)
+
+
+def _shift(r, delta):
+    """The rower's lifetime metres change by delta: the checks keep their own distance since last time."""
+    for x in r["readings"]:
+        x["m"] += delta
+    for c in r["checks"].values():
+        for x in c["log"]:
+            x["m"] += delta
+        for k in ("start_m", "done_m"):
+            if c[k] is not None:
+                c[k] += delta
+
+
+def odometer_at(r, at, now=None):
+    """The odometer's value at a time in the past: the reading before it. From before the readings
+    were kept, a value in between those that are known; None from before the first one."""
+    now = now or time.time()
+    points = [(r["since"], r["start_m"]), (now, odometer_m(r))] + [(x["at"], x["m"]) for x in r["readings"]]
+    points += [(c["start_at"], c["start_m"]) for cid, c in r["checks"].items()
+               if cid != "chlorine" and c["start_at"] and c["start_m"] is not None]
+    points.sort()
+    before = [p for p in points if p[0] <= at]
+    if not before:
+        return None
+    (t0, m0), later = before[-1], points[len(before):]
+    if not later or (r["readings"] and at >= r["readings"][0]["at"]):
+        return m0
+    t1, m1 = later[0]
+    return m0 + (m1 - m0) * (at - t0) / (t1 - t0)
+
+
+def _read(r, before_m, start, now):
+    """Keep the odometer's value after a session, the last one of each day (the first time also the
+    value before it), so a check can be put on another day."""
+    log = r["readings"] or [{"at": start, "m": before_m}]
+    if len(log) > 1 and time.localtime(log[-1]["at"])[:3] == time.localtime(now)[:3]:
+        log = log[:-1]
+    r["readings"] = (log + [{"at": now, "m": odometer_m(r)}])[-MAX_READINGS:]
+
+
+def _log(r, cid, at, m):
+    """Add a time the check was done. Two on one day are kept apart by a second."""
+    c = r["checks"][cid]
+    while any(x["at"] == at for x in c["log"]):
+        at -= 1
+    c["log"] = sorted(c["log"] + [{"at": at, "m": m}], key=lambda x: x["at"])[-MAX_LOG:]
+    if cid == "chlorine" and _in_tank(r, at):
+        r["tablets"] += 1
+    _settle(r, cid)
+
+
+def _unlog(r, cid, at):
+    """Take a time out of the log again; returns it."""
+    if cid not in r["checks"]:
+        raise ValueError("unknown check")
+    c = r["checks"][cid]
+    entry = next((x for x in c["log"] if x["at"] == at), None)
+    if entry is None:
+        raise ValueError("date not found, load the page again")
+    c["log"].remove(entry)
+    if cid == "chlorine" and _in_tank(r, at):
+        r["tablets"] = max(0, r["tablets"] - 1)
+    _settle(r, cid)
+    return entry
 
 
 def set_settings(enabled=None, note=None, path=None):
@@ -561,9 +703,7 @@ def set_rower(rid, body, path=None, now=None):
                 raise ValueError("bad starting distance")
             delta = km * 1000.0 - r["start_m"]
             r["start_m"] = km * 1000.0
-            for c in r["checks"].values():     # the checks keep their own distance since last time
-                if c["done_m"] is not None:
-                    c["done_m"] = max(0.0, c["done_m"] + delta)
+            _shift(r, delta)
         if r["type"]:
             _init_checks(r, now)
     return _change(fn, path)
@@ -576,10 +716,7 @@ def reset_odometer(rid, path=None, now=None):
 
     def fn(data):
         r = _rower(data, rid)
-        old = odometer_m(r)
-        for c in r["checks"].values():
-            if c["done_m"] is not None:
-                c["done_m"] -= old
+        _shift(r, -odometer_m(r))
         r.update(start_m=0.0, counted_m=0.0, duration_s=0.0, strokes=0, sessions=0, since=now)
     return _change(fn, path)
 
@@ -601,30 +738,92 @@ def set_check(rid, cid, on=None, km=None, months=None, path=None):
     return _change(fn, path)
 
 
-def done(rid, cid, at=None, path=None, now=None):
-    """Mark a check as done (for chlorine: a tablet was added)."""
+def _metres(r, m, day, now):
+    """The rower's metres when a check was done: m as filled in, else the odometer's value that day."""
+    if m in (None, ""):
+        metres = odometer_at(r, day, now)
+        if metres is None:
+            raise ValueError("fill in the metres, that day is from before PiRowFlo")
+        return metres
+    metres = _num(m, 0, 1e10, None)
+    if metres is None or metres > odometer_m(r) + 1:
+        raise ValueError("the metres can't be more than the rower has now")
+    return min(metres, odometer_m(r))
+
+
+def done(rid, cid, at=None, m=None, path=None, now=None):
+    """Log a check as done (for chlorine: a tablet was added), today or on the day at. m: the
+    rower's metres then, None: the odometer's value on that day."""
     now = now or time.time()
 
     def fn(data):
         r = _rower(data, rid)
         if cid not in r["checks"]:
             raise ValueError("unknown check")
-        c = r["checks"][cid]
-        c["done_at"] = _date(at, now)
-        c["done_m"] = odometer_m(r)
-        if cid == "chlorine":
-            r["tablets"] += 1
+        day = _date(at, now)
+        _log(r, cid, day, _metres(r, m, day, now))
     return _change(fn, path)
 
 
-def water_change(rid, at=None, water_l=None, dyed=None, path=None, now=None):
-    """New water in the tank: days in tank and tablets start again."""
+def change_done(rid, cid, was, at, m=None, path=None, now=None):
+    """Correct a date in the log: was becomes at. m: the rower's metres then, None: the odometer's
+    value on that day."""
     now = now or time.time()
 
     def fn(data):
         r = _rower(data, rid)
-        r["water_changed"] = _date(at, now)
-        r["tablets"] = 0
+        if at in (None, ""):
+            raise ValueError("choose a date")
+        day = _date(at, now)
+        metres = _metres(r, m, day, now)
+        _unlog(r, cid, was)
+        _log(r, cid, day, metres)
+    return _change(fn, path)
+
+
+def metres_on(rid, at, path=None, now=None):
+    """The odometer's value at a time, to fill in on the page; None when it is not known."""
+    now = now or time.time()
+    m = odometer_at(_rower(_with_saved(load(path), now), rid), _date(at, now), now)
+    return round(m) if m is not None and m >= 0 else None
+
+
+def remove_done(rid, cid, at, path=None):
+    """Remove a date from the log (Done by mistake): the check counts from the time before it again."""
+    return _change(lambda data: _unlog(_rower(data, rid), cid, at), path)
+
+
+def _set_water(r, dates, now, new=False):
+    """The days the water was changed. The newest one counts: the days in the tank and the chlorine
+    interval start there, and only the tablets since then are in the water. new: other water now."""
+    c = r["checks"].get("chlorine")
+    before = 0 if new else r["tablets"] - _tablets_logged(r)    # from before the dates were kept
+    r["water_log"] = sorted(set(dates))[-MAX_LOG:]
+    at = r["water_changed"] = r["water_log"][-1] if r["water_log"] else None
+    r["tablets"] = max(0, before + _tablets_logged(r))
+    if c:
+        m = odometer_at(r, at, now) if at else None
+        c.update(start_at=at or r["since"], start_m=r["start_m"] if m is None else m)
+        _settle(r, "chlorine")
+
+
+def _tablets_logged(r):
+    c = r["checks"].get("chlorine")
+    return sum(_in_tank(r, x["at"]) for x in c["log"]) if c else 0
+
+
+def _other_days(dates, day):
+    return [x for x in dates if time.localtime(x)[:3] != time.localtime(day)[:3]]
+
+
+def water_change(rid, at=None, water_l=None, dyed=None, path=None, now=None):
+    """New water in the tank: its date is logged; days in tank and tablets start again."""
+    now = now or time.time()
+
+    def fn(data):
+        r = _rower(data, rid)
+        day = _date(at, now)
+        _set_water(r, _other_days(r["water_log"], day) + [day], now, new=day >= (r["water_changed"] or 0))
         if water_l is not None:
             w = _num(water_l, WATER_L_MIN, WATER_L_MAX, None)
             if w is None:
@@ -632,10 +831,24 @@ def water_change(rid, at=None, water_l=None, dyed=None, path=None, now=None):
             r["water_l"] = round(w, 1)
         if dyed is not None:
             r["dyed"] = bool(dyed)
-        if "chlorine" in r["checks"]:
-            # the chlorine interval starts with the new water
-            r["checks"]["chlorine"]["done_at"] = r["water_changed"]
-            r["checks"]["chlorine"]["done_m"] = odometer_m(r)
+    return _change(fn, path)
+
+
+def change_water(rid, was, at, path=None, now=None):
+    """Correct the date of a water change: was becomes at, None: it was a mistake and goes."""
+    now = now or time.time()
+
+    def fn(data):
+        r = _rower(data, rid)
+        if was not in r["water_log"]:
+            raise ValueError("date not found, load the page again")
+        dates = [x for x in r["water_log"] if x != was]
+        if at is not None:
+            if at == "":
+                raise ValueError("choose a date")
+            day = _date(at, now)
+            dates = _other_days(dates, day) + [day]
+        _set_water(r, dates, now)
     return _change(fn, path)
 
 

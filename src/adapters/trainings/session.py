@@ -212,22 +212,40 @@ def _stats(rs):
 
 
 def laps(records, start, split_m=SPLIT_M):
-    """500 m laps: a lap closes on the first record at or past each 500 m mark; the rest is a last,
-    shorter lap."""
+    """500 m laps, each exactly 500 m: a rower sends its distance in steps, so the moment of each mark is
+    calculated from the records before and after it. The rest is a last, shorter lap."""
     out = []
-    prev = {"t": start, "distance_m": 0.0, "strokes": 0, "kcal": 0.0}
+    prev = before = {"t": start, "distance_m": 0.0, "strokes": 0, "kcal": 0.0}
     chunk = []
     mark = split_m
     for r in records:
-        chunk.append(r)
-        if r["distance_m"] >= mark:
-            out.append(_lap(prev, r, chunk, True))
-            prev, chunk = r, []
-            while mark <= r["distance_m"]:
-                mark += split_m
-    if chunk and (chunk[-1]["distance_m"] - prev["distance_m"] > 0 or chunk[-1]["t"] > prev["t"]):
-        out.append(_lap(prev, chunk[-1], chunk, False))
+        counted = False
+        while r["distance_m"] >= mark:
+            end = _at_mark(before, r, mark)
+            if end["t"] >= r["t"] and not counted:      # a record on the mark itself still belongs to this lap
+                chunk.append(r)
+                counted = True
+            out.append(_lap(prev, end, chunk or [r], True))
+            prev, chunk = end, []
+            mark += split_m
+        if not counted:
+            chunk.append(r)
+        before = r
+    last = records[-1] if records else prev
+    if last["distance_m"] > prev["distance_m"] or last["t"] > prev["t"]:
+        out.append(_lap(prev, last, chunk or [last], False))
     return out
+
+
+def _at_mark(a, b, metres):
+    """The totals at a distance between two records."""
+    step = b["distance_m"] - a["distance_m"]
+    part = (metres - a["distance_m"]) / step if step > 0 else 1
+    if part >= 1:
+        return dict(b, distance_m=metres)
+    return {"t": a["t"] + (b["t"] - a["t"]) * part, "distance_m": metres,
+            "strokes": a["strokes"] + int((b["strokes"] - a["strokes"]) * part),
+            "kcal": a["kcal"] + (b["kcal"] - a["kcal"]) * part}
 
 
 def part_laps(records, start, parts):
@@ -250,8 +268,10 @@ def part_laps(records, start, parts):
 def _lap(prev, end, rs, full):
     lap = _stats(rs)
     dist = end["distance_m"] - prev["distance_m"]
-    t = max(end["t"] - prev["t"], 1)
-    lap.update(start=prev["t"], end=end["t"], time_s=t, distance_m=round(dist, 1),
+    t = end["t"] - prev["t"]
+    if t <= 0:
+        t = 1
+    lap.update(start=prev["t"], end=end["t"], time_s=round(t, 2), distance_m=round(dist, 1),
                strokes=end["strokes"] - prev["strokes"], kcal=round(end["kcal"] - prev["kcal"]),
                avg_speed=dist / t, full=full, end_distance_m=round(end["distance_m"]),
                pace_s=round(t * 500 / dist, 1) if dist > 0 else 0)

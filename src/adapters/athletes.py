@@ -132,6 +132,15 @@ def get(data, aid):
     return None
 
 
+def with_weight(training, path=None):
+    """A saved training with the athlete's weight, for W/kg. Trainings saved before the weight was
+    kept with them get today's weight."""
+    if not training or training.get("weight_kg") or not training.get("athlete"):
+        return training
+    a = get(load(path), training["athlete"].get("id")) or {}
+    return dict(training, weight_kg=a.get("weight_kg"))
+
+
 def _change(fn, path=None):
     with _lock:
         data = load(path)

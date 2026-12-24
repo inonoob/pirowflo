@@ -13,7 +13,7 @@
     rowing = atRowing();
     root.classList.toggle("rowing", rowing);
     $("css-rowing").media = rowing ? "all" : "not all";
-    $("css-app").media = rowing ? "not all" : "all";
+    $("css-app").media = $("css-compare").media = rowing ? "not all" : "all";
     document.title = rowing ? "PiRowFlo rowing" : "PiRowFlo";
   }
   function show(y) {
@@ -30,11 +30,13 @@
   var kept = "";
   window.PiRowFloPages = {
     rowing: function () { return rowing; },
+    ahead: function () { return null; },      // what a summary needs, if app.js has it: {training, rowing}
     // a new answer of /api/status, from either script
     status: function (s) {
       newest = { at: Date.now(), status: s };
       version = s.system && s.system.version || version;
       loaded = loaded || version;
+      window.PiRowFloDates.use(s.dates);
       this.menu(s);
     },
     // what the menu shows of it, also after a tap that changed it

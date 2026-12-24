@@ -213,9 +213,11 @@ def test_killed_program():
 
 def test_graphs():
     def second(t, **more):
-        return dict({"t": t, "speed": 4.0, "watts": 180, "hr": 140, "spm": 24.0, "work": 420, "stroke_length": 120}, **more)
+        return dict({"t": t, "speed": 4.0, "watts": 180, "hr": 140, "spm": 24.0, "work": 420, "stroke_length": 120,
+                     "distance_m": t * 4.0}, **more)
     g = graphs.lines([second(t) for t in range(1, 11)])
     assert (g["step"], g["seconds"]) == (1, 10) and g["pace_s"] == [125.0] * 10 and g["watts"] == [180] * 10
+    assert g["metres"] == [t * 4.0 for t in range(1, 11)]
     assert g["stroke_m"] == [10.0] * 10 and g["spm"] == [24.0] * 10 and g["hr"] == [140] * 10
     assert g["force"] == [350] * 10 and graphs.lines([second(1, work=0, stroke_length=0)])["force"] == [None]
     assert g["curve"] == [[5, g["watts"][0]], [10, g["watts"][0]]]
@@ -223,6 +225,7 @@ def test_graphs():
     g = graphs.lines([second(1), second(3, speed=0, spm=0, watts=0, hr=0), second(20)])
     assert g["watts"][:3] == [180, 180, 0] and g["pace_s"][:3] == [125.0, 125.0, None] and g["hr"][2] is None
     assert g["watts"][7:19] == [None] * 12 and g["watts"][19] == 180
+    assert g["metres"][:3] == [4.0, 4.0, 12.0] and g["metres"][18:] == [12.0, 80.0]      # a hole keeps the distance
     g = graphs.lines([second(t) for t in range(1, 5401)])
     assert g["step"] == 9 and len(g["watts"]) == 600
     assert graphs.lines([]) is None and graphs.lines(None) is None

@@ -16,7 +16,8 @@ def _mean(values, digits):
 
 
 def lines(records):
-    """{"step": seconds per point, "pace_s": [...], ...}; None = nothing measured there."""
+    """{"step": seconds per point, "pace_s": [...], ...}; None = nothing measured there. "metres" is
+    the distance at the end of each point, to put two trainings side by side (static/compare.js)."""
     if not records:
         return None
     seconds = max(1, int(round(records[-1]["t"])))
@@ -27,7 +28,8 @@ def lines(records):
         end = min(seconds, int(round(after["t"])) - 1) if after else seconds
         for s in range(first, max(first + 1, min(end, first + HOLD_S))):
             pieces[s // step].append(r)
-    out = {"step": step, "seconds": seconds, "pace_s": [], "watts": [], "force": [], "hr": [], "spm": [], "stroke_m": []}
+    out = {"step": step, "seconds": seconds, "pace_s": [], "watts": [], "force": [], "hr": [], "spm": [], "stroke_m": [],
+           "metres": []}
     for piece in pieces:
         speed = _mean([r["speed"] for r in piece], 3)
         out["pace_s"].append(round(500 / speed, 1) if speed else None)
@@ -37,6 +39,7 @@ def lines(records):
         out["hr"].append(_mean([r["hr"] for r in piece], 0))
         out["spm"].append(_mean([r["spm"] for r in piece], 1))
         out["stroke_m"].append(_mean([r["speed"] * 60 / r["spm"] for r in piece if r["spm"] > 0], 2))
+        out["metres"].append(round(piece[-1]["distance_m"], 1) if piece else (out["metres"] or [0])[-1])
     watts = rowing.per_second(records, 0, "watts")
     lengths = [s for s in CURVE_S if s < len(watts)] + [len(watts)]
     # the power curve: [seconds, best average power over that time]

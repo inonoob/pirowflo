@@ -63,8 +63,11 @@ class Workout:
     def paused(self, now):
         return self.active and now - self.last_rowing >= PAUSED_AFTER_S
 
-    def finish(self):
-        """End the workout; keep a summary if any distance was rowed."""
+    def finish(self, newest=None):
+        """End the workout; keep a summary if any distance was rowed. newest: the values that came
+        with the news of the end, not seen by update() yet."""
+        if newest and (newest.get("distance_m") or 0) >= (self.last.get("distance_m") or 0):
+            self.last = dict(newest)
         v = self.last
         if self.active and (v.get("distance_m") or 0) > 0:
             dist = v.get("distance_m")
@@ -75,6 +78,11 @@ class Workout:
                             "avg_watts": round(avg_w)}
         self.active = False
         self.watts_sum = self.watts_n = 0
+
+    def saved(self, result):
+        """The training was saved: show its numbers, the same as on the web page."""
+        if self.summary and result:
+            self.summary = dict(result)
 
 
 class App:
@@ -157,10 +165,11 @@ class App:
         if self.running:
             told = self.rower().get("ready")
             if told == "tap" and self.workout.active:
-                self.workout.finish()       # the session was stopped: the summary, KEY1 goes on
+                self.workout.finish(self.live_values())    # the session has ended: the summary, KEY1 goes on
             elif told == "resetting":
                 self.workout.reset()
             self.workout.update(self.live_values(), now)
+            self.workout.saved(((self.status.live or {}).get("workout") or {}).get("result"))
             if self.workout.active and not self.workout.paused(now):
                 self.last_input = now   # the screensaver starts 5 min after the last stroke
         elif self.was_running:

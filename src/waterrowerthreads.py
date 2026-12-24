@@ -165,6 +165,7 @@ def main(args=None):
         # the outputs a moment to send that before the program and its radios go away.
         if recorder.stop() and outputs:
             time.sleep(END_LINGER_S)
+            recorder.add_ant()      # when the last metres left the ANT+ stick
         live.stop()
         if args.interface in ("sr", "ftms"):
             release_rower()

@@ -54,17 +54,18 @@ Either way every training is saved on your Pi. No account and no cloud.
 
 - 🚣 **[Rowing page](#rowing):** just row, or set a distance, a time, a pyramid or HIIT, with a target pace and your
   record to beat. With a SmartRow you see the force curve of every stroke.
+- 🆚 **[Compare](#compare-trainings)** two to four trainings side by side: who was in front, pace, power, heart rate and force.
 - 🏁 **Summary** after each training: new record or not, your last three, heart rate, power and an estimated VO2max.
 - 📈 **[Progress](#progress):** your fitness, times and distances, from the last week to two years.
 - 📊 **[Trainings](#trainings):** graphs of pace, power, force and heart rate, FIT files for Garmin Connect or Strava, and all
-  of them in one download.
+  of them in one download. New: watts per kg and watts per heartbeat.
 - 🗂️ **Prepared for the new rowing FIT files:** PiRowFlo already writes the open
   [Rowing Data Standard](https://github.com/Rowing-Industry-Trade-Association/rowing-data-standard) of the Rowing Industry
   Trade Association, with every single stroke. See [Rowing FIT](#trainings).
 - ✋ **[Ready](#connections):** nothing counts until you tap it, then your first pull starts the timer.
-- 🔧 **[Maintenance](#maintenance):** a drawing of your rower shows what needs care.
+- 🔧 **[Maintenance](#maintenance):** a drawing of your rower shows what needs care, and keeps the date of everything you did.
 - 💾 **[Backup](#system)** of everything in one file, and protection against power cuts while you row.
-- 🎨 **New look** for all pages: day or night, six colours, full screen.
+- 🎨 **New look** for all pages: day or night, eight colours, full screen, and your own way to write times and dates.
 
 ## Which rowers work
 
@@ -226,10 +227,10 @@ In a pyramid or HIIT training, tap a step or a pause to change only that one.
 heart rate, and when you will finish compared with your record. With a SmartRow you also see the **force curve**: how
 hard you pull from the start to the end of each stroke.
 
-- A set training stops and saves by itself at the end.
+- A set training stops and saves by itself at the end, exactly at the distance or time you set.
 - **Stop session** saves what you rowed so far. Sessions under 100 m are not kept.
 - **Dismiss session** ends it without keeping it.
-- **Stop your watch yourself.** Garmin watches ignore the stop signal that PiRowFlo sends over ANT+.
+- **Stop your watch yourself.** The page counts down to the finish so you can stop it in time. Garmin watches ignore the stop signal that PiRowFlo sends over ANT+.
 
 <p align="center">
   <img src="docs/webserver/web-summary.png" width="620" alt="Summary after rowing: result, record and VO2max">
@@ -251,7 +252,8 @@ without rowing.
 - **On top:** what you rowed in the last 7 days, in the last 30 days and in total.
 - **Find a training:** filter by kind and by week or month, and sort by newest, distance, pace or TSS.
 - **Click a training** to see it beside the list. **Details** opens the full page with graphs of pace, power, force and
-  heart rate, and the time in each zone. **Summary** opens the summary you saw after rowing.
+  heart rate, the time in each zone, watts per kg (with your weight under [Athletes](#athletes)) and watts per
+  heartbeat. **Summary** opens the summary you saw after rowing.
 - **FIT** downloads the training for Garmin Connect (**Import data**), Strava and other sites: indoor rowing with
   strokes, pace, power, heart rate and a lap every 500 m.
 - **Rowing FIT** is a second file for rowing programs that read the
@@ -263,6 +265,18 @@ without rowing.
 <p align="center">
   <img src="docs/webserver/web-details.png" width="720" alt="One training in full: pace, power, force and heart rate">
 </p>
+
+#### Compare trainings
+
+Tap **Compare**, tick two to four trainings in the list, and tap **Compare** again.
+
+<p align="center">
+  <img src="docs/webserver/web-compare.png" width="720" alt="Two trainings of 5.000 m side by side, with the gap between them">
+</p>
+
+- **One sentence** says which one was faster, and by how much. The numbers are listed below it, with the water level.
+- **The gap** shows who would have been in front at each moment if both had started together.
+- **The graphs** lie over each other: pace, power, heart rate, stroke rate and force, over distance or over time.
 
 PiRowFlo keeps up to 5 GB of trainings (an hour takes about 0.2 MB), less when the SD card is getting full. The oldest
 are then deleted first.
@@ -324,9 +338,12 @@ Off until you turn it on under **System**. It reminds you to look after the rowe
 
 - **Tap a part** in the drawing to see when it is due, and **Done** when you did it. **Change intervals** sets how often,
   or turns a check off.
+- **The date is saved** each time you tap **Done**, and listed under the part with the metres on the rower at that moment.
+  Tapped by mistake? **Change** or **Remove** puts it right. **Add a date** is for work done
+  before PiRowFlo: fill in the day and the metres.
 - **The checks follow your rower:** bolts, seat rollers, strap and rail for all of them, water and chlorine for water
   rowers, fan and chain for air rowers. Set the type under **My rower**, **Edit**.
-- **Water:** note a water change, the level and the chlorine tablets.
+- **Water:** note the date of each water change (it goes by date, not by metres), the level and the chlorine tablets.
 - **Lifetime:** everything rowed on this rower. You can add what was rowed before PiRowFlo.
 - **More than one rower:** add it, and say which connection belongs to which rower.
 
@@ -339,6 +356,8 @@ When something is due, the Connections page shows a short note.
 </p>
 
 - **Night or day** and **Colour** change the look, on this device only.
+- **Time** and **Date** set how all pages and the names of downloads write them, on all devices: 18:05 or 6:05 PM, and
+  31 Dec 2026 or Dec 31, 2026.
 - **Power cut protection** saves the running session every 30 seconds. After a power cut it is in your trainings when the
   Pi starts again.
 - **Backup:** **Download backup** saves everything in one ZIP file: trainings, athletes, devices, maintenance and
