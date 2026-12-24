@@ -17,6 +17,7 @@ import os
 import time
 
 from adapters import athletes
+from adapters.trainings import session as sessions
 
 logger = logging.getLogger(__name__)
 
@@ -365,6 +366,21 @@ def analyze(session, plan=None, athlete=None):
         if highs and any(watts):
             out["power_zones"] = {"highs": highs, "time_s": _zones(watts, highs), "ftp": athlete["ftp"]}
     return out
+
+
+def cut(session, details):
+    """The session without what was rowed after the end of a finished set distance or time, so its
+    file says 200 m for a set 200 m and not 202 m. details: from analyze()."""
+    if not details or not details["done"] or details["type"] not in ("distance", "time"):
+        return session
+    records, start = session["records"], session["summary"]["start"]
+    end, metres = start + max(int(round(details["time_s"])), 1), details["distance_m"]
+    if end > records[-1]["t"] + 5 or metres > records[-1]["distance_m"] + 25:
+        return session                      # the page's times make no sense
+    out = [dict(r, distance_m=min(r["distance_m"], metres)) for r in records if r["t"] < end]
+    # the finish itself, with the other values of the first second at or after it
+    last = next((r for r in records if r["t"] >= end), records[-1])
+    return sessions.build(out + [dict(last, t=end, distance_m=metres)], start)
 
 
 # --- VO2max --------------------------------------------------------------------------------

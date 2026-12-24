@@ -10,8 +10,10 @@
 <link rel="stylesheet" href="top.css">
 <link rel="stylesheet" href="colours.css">
 <link rel="stylesheet" href="app.css" id="css-app">
+<link rel="stylesheet" href="compare.css" id="css-compare">
 <link rel="stylesheet" href="rowing.css" id="css-rowing">
 <script src="theme.js"></script>
+<script src="dates.js"></script>
 <script src="pages.js"></script>
 </head>
 <body>
@@ -136,6 +138,7 @@
         <select id="t-sort" aria-label="Sort by">
           <option value="date">Newest first</option><option value="distance">Longest first</option><option value="pace">Fastest first</option><option value="tss">Hardest first (TSS)</option>
         </select>
+        <button type="button" class="key" id="t-compare" aria-pressed="false">Compare</button>
         <button type="button" class="key" id="t-get" aria-expanded="false" aria-controls="t-export"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg><span id="t-get-text">Download</span></button>
       </div>
     </div>
@@ -157,7 +160,8 @@
     </section>
   </div>
   <aside class="band" id="t-detail" aria-label="Training" hidden>
-    <div class="detail">
+    <div class="detail" id="t-pick" hidden></div>
+    <div class="detail" id="td-one">
       <div class="bar"><h2 id="td-title">–</h2><span id="td-when"></span></div>
       <div class="keys acts" id="td-acts"></div>
       <div class="huge num" id="td-huge"></div>
@@ -180,6 +184,23 @@
     <div class="tfcols two" id="tf-zones"></div>
     <div class="tfcols two" id="tf-numbers"></div>
     <div class="tfmore" id="tf-more" hidden><button type="button" class="key pri" id="tf-down">Zones and numbers<svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button></div>
+  </article>
+  <article class="tfull" id="t-cmp" aria-labelledby="c-title" hidden>
+    <div class="band">
+      <div class="tfbar">
+        <button type="button" class="key" id="c-back"><svg class="ic flip" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg>Trainings</button>
+        <h2 id="c-title"></h2>
+        <div class="keys acts"><button type="button" class="key" id="c-change">Add or change</button></div>
+      </div>
+      <p class="verdict" id="c-verdict"></p>
+      <p class="hint cwater" id="c-water" hidden></p>
+      <div class="krows" id="c-rows"></div><table class="ctab ktab" id="c-table"></table>
+    </div>
+    <div class="cbar"><div class="leg" id="c-legend"></div><div class="seg" role="group" aria-label="Graphs over" id="c-over"><button type="button" class="key" data-v="distance">Over distance</button><button type="button" class="key" data-v="time">Over time</button></div></div>
+    <div class="graphs" id="c-graphs"></div>
+    <div class="tfcols two" id="c-curves"></div>
+    <div class="tfcols two" id="c-zones"></div>
+    <div class="tfcols two" id="c-numbers"></div>
   </article>
 </main>
 
@@ -244,7 +265,15 @@
       </div>
       <div class="opt stack">
         <div><b>Colour</b><small>For all pages on this device.</small></div>
-        <div class="keys colours" role="group" aria-label="Colour" id="colour"><button type="button" class="key" data-c="blue"><i style="background: #1D6BC0"></i>Blue</button><button type="button" class="key" data-c="wood"><i style="background: #EBCB9A"></i>Wood</button><button type="button" class="key" data-c="graphite"><i style="background: #FFD84D"></i>Graphite</button><button type="button" class="key" data-c="raspberry"><i style="background: #FF8FB8"></i>Raspberry</button><button type="button" class="key" data-c="violet"><i style="background: #B9A5FF"></i>Violet</button><button type="button" class="key" data-c="lime"><i style="background: #C9E265"></i>Lime</button></div>
+        <div class="keys colours" role="group" aria-label="Colour" id="colour"><button type="button" class="key" data-c="blue"><i style="background: #1D6BC0"></i>Blue</button><button type="button" class="key" data-c="wood"><i style="background: #EBCB9A"></i>Wood</button><button type="button" class="key" data-c="graphite"><i style="background: #FFD84D"></i>Graphite</button><button type="button" class="key" data-c="raspberry"><i style="background: #FF8FB8"></i>Raspberry</button><button type="button" class="key" data-c="violet"><i style="background: #B9A5FF"></i>Violet</button><button type="button" class="key" data-c="lime"><i style="background: #C9E265"></i>Lime</button><button type="button" class="key" data-c="matrix"><i style="background: #00FF41"></i>Matrix</button><button type="button" class="key" data-c="red"><i style="background: #D0202E"></i>Red</button></div>
+      </div>
+      <div class="opt">
+        <div><b>Time</b><small>On all devices.</small></div>
+        <div class="keys" role="group" aria-label="Time" id="o-clock"><button type="button" class="key" data-v="24">18:05</button><button type="button" class="key" data-v="12">6:05 PM</button></div>
+      </div>
+      <div class="opt">
+        <div><b>Date</b><small>On all devices.</small></div>
+        <div class="keys" role="group" aria-label="Date" id="o-dates"><button type="button" class="key" data-v="dmy">31 Dec 2026</button><button type="button" class="key" data-v="mdy">Dec 31, 2026</button></div>
       </div>
       <div class="opt">
         <div><b>Power cut protection</b><small>Saves the session you are rowing every 30 seconds.</small></div>
@@ -307,6 +336,7 @@
 <script src="full.js"></script>
 <script src="awake.js"></script>
 <script src="shared.js"></script>
+<script src="compare.js"></script>
 <script src="app.js"></script>
 <script src="rowing-engine.js"></script>
 <script src="rowing-views.js"></script>

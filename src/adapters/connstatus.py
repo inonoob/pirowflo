@@ -48,6 +48,7 @@ _input = {"kind": None, "state": "searching", "name": None, "address": None, "po
 _last_data = None
 _ant = {"state": "starting", "hr_time": None, "watch_time": None, "hr_mode": "auto",
         "hr_number": None, "hr_maker": None, "hr_wanted": None}
+_ant_last = None      # when the last distance left the ANT+ stick, once the rower stands still
 _rower_mode = {"mode": "auto", "wanted": []}
 _hr = {"source": None, "choice": "auto"}   # where the heart rate comes from now: "rower", "ant" or None
 _seen = {}            # address (or kind+name) -> {"kind", "name", "address", "rssi", "changing", "time"}
@@ -114,6 +115,16 @@ def ant_heard(hr=False, watch=False):
             if not _ant["watch_time"] or now - _ant["watch_time"] > HEARD_S:
                 logger.info("ANT+: a device sent a message on the rower channel")
             _ant["watch_time"] = now
+
+
+def ant_last(result):
+    """Report when the last distance left the ANT+ stick (ant/distancelog.py); None: rowing on."""
+    global _ant_last
+    _ant_last = result
+
+
+def ant_last_distance():
+    return _ant_last
 
 
 def ant_hr(**info):

@@ -5,7 +5,7 @@
 # if no interface is given, the script uses the adapter that hosts the BLE server: the first
 # USB dongle if there are two or more, else the one that is not on USB (the Pi's built-in
 # radio), or hci0. Other defaults: 12, 12, 500
-# https://stackoverflow.com/questions/55189681/unable-to-maintain-ble-connection-bluez-linux-ios/55228279?fbclid=IwAR1Icm-sRfzDsBzFJzTp2KYzhIgM6FTyW0t-WbDdHh2DpGeQ9lhEUCgxu28#55228279
+# https://stackoverflow.com/questions/55189681/unable-to-maintain-ble-connection-bluez-linux-ios/55228279#55228279
 #
 print_bt_config() {
   conn_min_interval=$(cat ${bt_dir}/conn_min_interval)

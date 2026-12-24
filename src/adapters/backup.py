@@ -83,7 +83,7 @@ def _remember(when, ids):
 
 
 def filename():
-    return time.strftime("pirowflo-backup-%Y-%m-%d.zip")
+    return "pirowflo-backup-%s.zip" % store.file_date(time.strftime("%Y%m%d"))
 
 
 def entries(version=None):
@@ -399,9 +399,13 @@ def restore(path, settings=True, progress=lambda done, total: None):
                     with module._lock:
                         module.save(found[name])
             _restore_screen(b.bytes("screen.ini", MAX_JSON))
-            protect = b.json("trainings/settings.json")
-            if isinstance(protect, dict) and isinstance(protect.get("protect"), bool):
-                store.set_protect(protect["protect"])
+            chosen = b.json("trainings/settings.json")
+            if isinstance(chosen, dict):
+                if isinstance(chosen.get("protect"), bool):
+                    store.set_protect(chosen["protect"])
+                for key, known in (("clock", store.CLOCKS), ("dates", store.DATES)):
+                    if chosen.get(key) in known:
+                        store.set_dates(**{key: chosen[key]})
         kept = {}                                      # id in the backup -> id on this Pi
         for n, tid in enumerate(add):
             progress(n, len(add))

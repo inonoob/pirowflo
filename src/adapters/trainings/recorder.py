@@ -26,24 +26,34 @@ from adapters.trainings import journal, rowing, session, store
 logger = logging.getLogger(__name__)
 
 INTERVAL_S = 1.0
+RUN_ON_S = 30     # metres that come later than this after the end don't belong to the training
 
 
 def save(done, interface, outputs, info, athlete, plan, path=None, maintenance_path=None):
-    """Save a finished session; False if that failed. info: the rower's name, address and
+    """Save a finished session. Returns its numbers for the small screen, None if that failed. info: the rower's name, address and
     changing (whether the address changes)."""
     tags = _count(done, interface, info, maintenance_path)
     tags["input_name"] = info.get("name")        # e.g. "PM5 ..." for a Concept2
     try:
         details = rowing.analyze(done, plan, athlete)
+        done.update(rowing.cut(done, details))
     except Exception as e:  # the training is still saved, without the rowing page's summary
         logger.warning("Could not work out the rowing summary: %s", e)
         details = None
     try:
-        store.save(done, interface, outputs, path=path, tags=tags, athlete=athlete, rowing=details)
-        return True
+        done["id"] = store.save(done, interface, outputs, path=path, tags=tags, athlete=athlete, rowing=details)
+        return _result(done, details)
     except Exception as e:
         logger.warning("Could not save the training: %s", e)
-        return False
+        return None
+
+
+def _result(done, details):
+    """The same numbers as on the summary page: a finished 3.000 m is 3000 m, not where the wheel stopped."""
+    s = done["summary"]
+    r = details or {"time_s": s["duration_s"], "distance_m": s["distance_m"], "pace_s": s["pace_s"], "watts": s["avg_watts"]}
+    return {"elapsed_s": round(r["time_s"]), "distance_m": round(r["distance_m"]), "avg_pace_s": round(r["pace_s"]),
+            "avg_watts": round(r["watts"] or 0)}
 
 
 def _count(done, interface, info, maintenance_path):
@@ -106,6 +116,8 @@ class Recorder(threading.Thread):
         self.stop_event = threading.Event()
         self.lock = threading.Lock()
         self.errors = 0
+        self.saved = None         # (id, start, end) of the training saved last, see add_ant()
+        self.ant_added = None
         self.journal = journal.Journal(path or store.TRAININGS_DIR)
         self.journal_lock = threading.Lock()     # end() can come from another thread than tick()
 
@@ -116,6 +128,7 @@ class Recorder(threading.Thread):
 
     def tick(self, now=None):
         self.follow_strap()
+        self.add_ant()
         reason = self.workout.take_request()
         if reason:
             self.end(reason)
@@ -132,7 +145,7 @@ class Recorder(threading.Thread):
         if was_active and not is_active:
             self.workout.ended(self.tracker.end_reason, short=not done)
         elif is_active and not was_active:
-            self.workout.started()
+            self.workout.started(self.limit_m())
         if is_active:
             self.workout.short = short
         if done:
@@ -145,6 +158,19 @@ class Recorder(threading.Thread):
             self.write_journal(now)
         if is_active and self.plan_done():
             self.end("done")
+
+    def limit_m(self):
+        """The rower's total at which the set distance of the session that just started is done;
+        None for any other training."""
+        with self.lock:
+            t = self.tracker
+            if not t.active:
+                return None
+            plan = rowing.read_plan(t.start_t + t.wall() - t.last_t, self.plan_path)
+            if not plan or plan["type"] != "distance":
+                return None
+            limit = t.base["distance_m"] + sum(p.get("m", 0) for p in plan["parts"])
+            return int(round(max(limit, t.last["distance_m"])))      # what was sent never goes down
 
     def plan_done(self):
         """The training set on the rowing page is finished."""
@@ -196,11 +222,33 @@ class Recorder(threading.Thread):
     def save(self, done):
         with self.journal_lock:
             plan = rowing.take_plan(done["summary"]["start"], self.plan_path)
-            if save(done, self.interface, self.outputs, self.input(), self.athlete(), plan, self.path,
-                    self.maintenance_path):
+            result = save(done, self.interface, self.outputs, self.input(), self.athlete(), plan, self.path,
+                          self.maintenance_path)
+            if result:
+                self.saved = (done["id"], done["summary"]["start"], self.workout.since)
+                if not self.tracker.active:
+                    self.workout.result = result
                 self.journal.delete()
             else:
                 self.journal.close()             # recover() tries again when PiRowFlo starts
+
+    def add_ant(self):
+        """Add to the saved training when its last metres left the ANT+ stick. That is only known
+        once the rower stands still, often a few seconds after the training was saved."""
+        last = connstatus.ant_last_distance()
+        if not last or not self.saved or last is self.ant_added or self.workout.state != workout.ENDED:
+            return
+        self.ant_added = last
+        tid, start, end = self.saved
+        if end is None or not start <= last["from_rower"] <= end + RUN_ON_S:
+            return
+        value = dict(last)
+        if self.workout.reason == "done" and last["sent"] is not None:     # a set training: PiRowFlo knows the end
+            value["after_end_s"] = round(last["sent"] - end, 2)
+        try:
+            store.add(tid, "ant", value, self.path)
+        except (OSError, ValueError) as e:
+            logger.warning("Could not add the ANT+ times to the training: %s", e)
 
     @staticmethod
     def input():

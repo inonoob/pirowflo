@@ -25,12 +25,22 @@ FAST_S = 0.1       # how often a changed value is looked for (the adapters hand 
 
 
 class LatestDeque(deque):
-    """A deque that also keeps the last value appended, even after a reader popped it."""
+    """A deque that also keeps the last value appended, even after a reader popped it, and when
+    its distance came in (distance_at: metres, unix time)."""
 
     latest = None
+    distance_at = (None, None)
+
+    def pop(self):
+        """For the watch and the apps; latest keeps the rower's own distance (the finish time of a
+        set distance is worked out from it)."""
+        return workout.current.limited(super().pop())
 
     def append(self, value):
         self.latest = value
+        metres = value.get("total_distance_m") if isinstance(value, dict) else None
+        if metres != self.distance_at[0]:
+            self.distance_at = (metres, time.time())
         super().append(value)
 
 
@@ -94,8 +104,14 @@ class LiveStatus(threading.Thread):
     def latest(self):
         return next((s.latest for s in self.sources if s.latest is not None), None)
 
-    def write_once(self):
+    def shown(self):
+        """The latest values. Once a set distance is done they stop at its end, not before: the
+        rowing page needs the value past it for the finish time."""
         values = self.latest()
+        return workout.current.limited(values) if workout.current.state == workout.ENDED else values
+
+    def write_once(self):
+        values = self.shown()
         data = {"time": time.time(), "interface": self.interface, "outputs": self.outputs,
                 "values": snapshot(values),
                 "workout": workout.current.snapshot(),
@@ -116,7 +132,7 @@ class LiveStatus(threading.Thread):
         while not self.stop_event.wait(FAST_S if fast else INTERVAL_S):
             try:
                 now = time.monotonic()
-                state = (snapshot(self.latest()), workout.current.snapshot(), rower_state())
+                state = (snapshot(self.shown()), workout.current.snapshot(), rower_state())
                 if state != written or now - written_at >= INTERVAL_S:
                     self.write_once()
                     written, written_at = state, now

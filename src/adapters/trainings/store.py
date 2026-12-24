@@ -36,6 +36,7 @@ FILES = (".fit", ".data.gz", ".json")    # the .json last: a training without it
 TOTAL_KEYS = ("sessions", "distance_m", "duration_s", "strokes", "kcal")
 
 _lock = threading.Lock()
+_settings_lock = threading.Lock()
 
 
 def _dir(path):
@@ -91,12 +92,13 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
         summary = {k: v for k, v in s.items()}
         summary.update({k: v for k, v in (tags or {}).items() if k in ("water_l",)})
         summary["athlete"] = {"id": athlete["id"], "name": athlete["name"]} if athlete else None
+        summary["weight_kg"] = athlete.get("weight_kg") if athlete else None      # for W/kg, as it was that day
         summary["load"] = _load_summary(ld)
         if rowing:
             summary["rowing"] = rowing
         summary.update(id=tid, interface=interface, outputs=outputs or [], fit_bytes=len(fit),
                        splits=[{"distance_m": l["end_distance_m"], "lap_m": l["distance_m"], "time_s": l["time_s"],
-                                "total_s": l["end"] - s["start"], "pace_s": l["pace_s"], "spm": l["avg_spm"],
+                                "total_s": round(l["end"] - s["start"], 1), "pace_s": l["pace_s"], "spm": l["avg_spm"],
                                 "watts": l["avg_watts"], "hr": l["avg_hr"], "full": l["full"]}
                                for l in session["laps"]])
         totals = _read_totals(d)          # before writing this session (first use counts the others)
@@ -112,6 +114,17 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
         _prune(d)
     logger.info("Training saved: %s (%d m, %d s, %d bytes FIT)", tid, s["distance_m"], s["duration_s"], len(fit))
     return tid
+
+
+def add(tid, key, value, path=None):
+    """Add something to a saved training that was only known after it was saved. False if it is gone."""
+    with _lock:
+        s = load(tid, path)
+        if not s:
+            return False
+        s[key] = value
+        _write(os.path.join(_dir(path), tid + ".json"), json.dumps(s).encode())
+    return True
 
 
 def put(tid, summary, files, path=None):
@@ -286,21 +299,78 @@ LIST_KEYS = ("id", "start", "duration_s", "distance_m", "pace_s", "avg_watts", "
              "strokes", "kcal", "interface", "water_l", "athlete")
 
 
+def shown(s):
+    """A saved training as the web page shows it. A finished set distance or time counts up to its end,
+    as on the Rowing page: a finished 200 m is 200 m, also when the rower's last value was 202 m. The
+    saved file and the FIT file keep what the rower counted."""
+    r = s.get("rowing") or {}
+    if not r.get("done") or r.get("type") not in ("distance", "time") or not r.get("distance_m") or not r.get("time_s"):
+        return s
+    metres, seconds = r["distance_m"], r["time_s"]
+    out = dict(s, distance_m=metres, duration_s=seconds, pace_s=r.get("pace_s") or s.get("pace_s"))
+    splits = [dict(x) for x in s.get("splits") or []]
+    if splits:                              # the last split ends there too
+        last = splits[-1]
+        lap_m = last["lap_m"] - (last["distance_m"] - metres)
+        time_s = last["time_s"] - (last["total_s"] - seconds)
+        if lap_m > 0 and time_s > 0:
+            last.update(distance_m=round(metres), total_s=seconds, lap_m=round(lap_m, 1), time_s=round(time_s, 1),
+                        pace_s=round(time_s / lap_m * 500, 1))
+        elif len(splits) > 1:               # it began after the end
+            splits.pop()
+        out["splits"] = splits
+    return out
+
+
+def _settings(path=None):
+    try:
+        with open(os.path.join(_dir(path), "settings.json")) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_settings(change, path=None):
+    os.makedirs(_dir(path), exist_ok=True)
+    with _settings_lock:
+        _write(os.path.join(_dir(path), "settings.json"), json.dumps(dict(_settings(path), **change)).encode())
+
+
 def protect(path=None):
     """Whether the running session is written to the SD card every 30 s (journal.py). On unless it
     was switched off on the System tab."""
-    try:
-        with open(os.path.join(_dir(path), "settings.json")) as f:
-            return json.load(f).get("protect") is not False
-    except (OSError, ValueError, AttributeError):
-        return True
+    return _settings(path).get("protect") is not False
 
 
 def set_protect(on, path=None):
     if not isinstance(on, bool):
         raise ValueError("on or off is needed")
-    os.makedirs(_dir(path), exist_ok=True)
-    _write(os.path.join(_dir(path), "settings.json"), json.dumps({"protect": on}).encode())
+    _save_settings({"protect": on}, path)
+
+
+CLOCKS, DATES = ("24", "12"), ("dmy", "mdy")     # the first one is the default
+
+
+def dates(path=None):
+    """How the web pages and the names of downloads write times and dates (System tab):
+    {"clock": "24" or "12", "dates": "dmy" (23 Dec 2026) or "mdy" (Dec 23, 2026)}"""
+    s = _settings(path)
+    return {k: s.get(k) if s.get(k) in known else known[0] for k, known in (("clock", CLOCKS), ("dates", DATES))}
+
+
+def set_dates(clock=None, dates=None, path=None):
+    """Change one of them, or both."""
+    new = {k: v for k, v in (("clock", clock), ("dates", dates)) if v is not None}
+    if not new or new.get("clock", "24") not in CLOCKS or new.get("dates", "dmy") not in DATES:
+        raise ValueError("clock is 24 or 12, dates is dmy or mdy")
+    _save_settings(new, path)
+
+
+def file_date(ymd, path=None):
+    """"20261223" as it is in the name of a download: "23-12-2026", or "12-23-2026"."""
+    y, m, d = ymd[:4], ymd[4:6], ymd[6:8]
+    return "-".join((m, d, y) if dates(path)["dates"] == "mdy" else (d, m, y))
 
 
 def what(row):
@@ -318,9 +388,10 @@ def listing(path=None):
     for tid in ids(path):
         s = load(tid, path)
         if s:
-            row = {k: s.get(k) for k in LIST_KEYS}
+            seen = shown(s)
+            row = {k: seen.get(k) for k in LIST_KEYS}
             row["tss"] = (s.get("load") or {}).get("tss")   # for sorting the list by TSS
-            kind = rowing_page.row(s)                       # what was rowed: distance, time, pyramid, hiit or free
+            kind = _rows[(_dir(path), tid)] = rowing_page.row(s)      # what was rowed: distance, time, pyramid, hiit or free
             row.update(kind=kind["type"], target=kind["target"], what=what(kind), rowing_fit=_strokes_kept(s, tid, path))
             out.append(row)
     used = used_bytes(path)
@@ -391,8 +462,9 @@ def fit_file(tid, strokes=False, path=None):
         return None
 
 
-def fit_name(tid, strokes=False):
-    return "pirowflo-%s%s.fit" % (tid, "-rowing" if strokes else "")
+def fit_name(tid, strokes=False, path=None):
+    """"pirowflo-23-12-2026-181500.fit" for the training 20261223-181500"""
+    return "pirowflo-%s%s%s.fit" % (file_date(tid, path), tid[8:], "-rowing" if strokes else "")
 
 
 def export(start=None, end=None, athlete=None, strokes=False, rowed=None, known=None, path=None):
@@ -413,7 +485,7 @@ def export(start=None, end=None, athlete=None, strokes=False, rowed=None, known=
             continue
         data = fit_file(tid, strokes, path)
         if data:
-            yield fit_name(tid, strokes), s["start"], data
+            yield fit_name(tid, strokes, path), s["start"], data
 
 
 def rowing_fit(tid, path=None):

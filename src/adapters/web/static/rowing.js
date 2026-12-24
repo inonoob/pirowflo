@@ -16,7 +16,6 @@
     hiit: [["30 / 30", { hard: 30, easy: 30, rounds: 10 }], ["40 / 20", { hard: 40, easy: 20, rounds: 10 }],
            ["Tabata 20 / 10", { hard: 20, easy: 10, rounds: 8 }], ["4 x 4 min", { hard: 240, easy: 180, rounds: 4 }]]
   };
-  var MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
   var RUN_MAX_AGE_MS = 30 * 60 * 1000;   // a running training is picked up again after a reload
 
   function recall(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
@@ -63,7 +62,7 @@
   }
   function day(unix, year) {
     var d = new Date(unix * 1000);
-    return year ? MONTHS[d.getMonth()] + " " + d.getFullYear() : d.getDate() + " " + MONTHS[d.getMonth()];
+    return year ? window.PiRowFloDates.month(d, true) : window.PiRowFloDates.day(d);
   }
 
   // --- setup ---------------------------------------------------------------------------------
@@ -241,7 +240,11 @@
       render();
     };
   }
-  function partEnded() { keepRun(); sendProgress().catch(function () { /* sent again with the next part, and on save */ }); }
+  function partEnded() {
+    keepRun();
+    sendProgress().catch(function () { /* sent again with the next part, and on save */ });
+    if (run.fin) finish(false);          // the last one: the Pi ends the session by itself, but the watch can't wait for that
+  }
 
   function rowingView() {
     var v = live || {}, pace = v.pace_s > 0 ? v.pace_s : 0, b = E.band(run, pace ? 500 / pace : 0), p = run.parts[run.i];
@@ -273,13 +276,15 @@
 
   // The session is over: wait until the Pi has written it, then show the summary. drop: dismissed,
   // so it is deleted instead (the Pi always saves a session that ends).
-  var finishing = false, READ_MS = 4000;       // long enough to read "Stop your watch"
+  // "Stop your watch now" comes at once: the right time on the watch counts more than its last metres,
+  // which arrive up to a second later (the countdown before the end is in E.band).
+  var finishing = false, READ_MS = 4000;       // long enough to read "Stop your watch now"
   function finish(ask, drop) {
     if (finishing) return;
     var now = visit;
     finishing = true;
     var done = run, tries = run.d < 90 ? 9 : 0;       // too short to be saved: no long wait
-    st.screen = "msg"; st.watch = true; st.text = drop ? "Dismissing the session…" : "Saving your session…"; st.button = false;
+    st.screen = "msg"; st.watch = true; st.metres = drop ? 0 : Math.floor(run.fin && E.whole(run) ? run.fin.d : run.d); st.time = run.fin && E.whole(run) ? run.fin.t : 0; st.text = drop ? "Dismissing the session…" : "Saving your session…"; st.button = false;
     render();
     function look() {
       if (now !== visit) return;
@@ -319,14 +324,14 @@
   // --- summary -------------------------------------------------------------------------------
 
   function show(id) {
-    var now = visit;
-    return api("GET", "/api/trainings/" + encodeURIComponent(id)).then(function (t) {
-      var d = t.training || t;
+    var now = visit, from = st.screen;
+    return Promise.all([api("GET", "/api/trainings/" + encodeURIComponent(id)), load(id)]).then(function (got) {
+      if (now !== visit || st.screen !== from) return;       // something else was opened meanwhile
+      var d = got[0].training || got[0];
       if (!d.rowing) throw new Error("This session was saved before the rowing page existed.");
-      return load(id).then(function () { return d; });
-    }).then(function (d) {
-      if (now !== visit) return;
-      shown = d; st.screen = "sum"; st.tab = "fit";
+      if (from !== "sum") st.tab = "fit";
+      else if (shown.id === id && shown.rowing.curve) d.rowing.curve = shown.rowing.curve;
+      shown = d; st.screen = "sum";
       history.replaceState(history.state, "", "#t=" + id);
       render();
       // the power curve in full, from the training's seconds (older trainings have only a few points)
@@ -344,7 +349,7 @@
       return x.start < shown.start && !free && r.done && x.done && x.type === r.type && (all ? x.target === r.target : x.same === r.same);
     }).slice(-3).reverse();
     var v = {
-      r: r, W: screenSize.w, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
+      r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
       short: name + (isRecord ? ", new record" : free ? "" : r.done ? ", done" : ", stopped early"),
       big: isT && r.done ? metres(r.distance_m) : clock(r.time_s),
       push: !ok ? metres(r.distance_m) + " rowed" : !old ? "Your first one at this " + r.type : better > 0 ? by + " better than before" : by + " short of your record",
@@ -354,7 +359,14 @@
         var q = Math.round(isD ? x.t - r.time_s : r.distance_m - x.m), a = Math.abs(q);
         return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? a + " s " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more") };
       }),
-      pacesName: isT ? "Pace, every 5 minutes" : free || isD ? "Pace, every 500 m" : "Pace of the hard blocks",
+      pacesName: isT ? "Pace per 500 m, every 5 minutes" : free || isD ? "Time for every 500 m" : "Pace per 500 m of the hard blocks",
+      paceNames: r.paces.map(function (_, i) {       // where each bar ends; the last one can be shorter
+        if (!isT && !isD && !free) return i + 1;
+        var size = isT ? 300 : 500, all = isT ? r.time_s : r.distance_m, before = r.paces.length < 60 ? 0 : Math.max(0, Math.ceil(all / size) - 60);      // a long row keeps its last 60
+        var end = Math.min((before + i + 1) * size, all);
+        return isT ? (end % 60 ? clock(end) : end / 60) : dots(end);
+      }),
+      paceUnit: isT ? "Minutes" : free || isD ? "Metres" : "Hard block",
       zoneStarts: function (z) { return starts(z.highs, data && data.hr_highs && data.athlete.max_hr === z.max_hr ? data.hr_highs[0] : 0); }
     };
     v.long = v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
@@ -462,7 +474,7 @@
 
   // The page is drawn at a fixed size and scaled to the screen; what is left over is given to the drawing.
   var screenSize = { w: 1280, h: 800, side: 48, phone: false };
-  var HEIGHTS = { setup: [742, 784], sum: [772, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
+  var HEIGHTS = { setup: [742, 784], sum: [772, 844], wait: [772, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
   var top = document.getElementById("top"), tabs = document.getElementById("tabs"), menu = document.getElementById("menu"), fitted = "";
   function openMenu(open) { tabs.classList.toggle("open", open); menu.setAttribute("aria-expanded", String(open)); }      // on a phone
   function fit() {
@@ -524,6 +536,7 @@
     if (fitted !== st.screen) { openMenu(false); fit(); markTab(); }
     var p = screenSize.phone, html = { setup: function () { return V.setup(setupView(), p); }, row: function () { return V.rowing(rowingView(), p); },
       sum: function () { return V.summary(summaryView(), p); }, prog: function () { return V.progress(progressView(), p); },
+      wait: function () { return V.message({ text: "Opening the summary…" }, p); },
       msg: function () { return V.message(st, p); } }[st.screen]();
     var key = st.screen + (p ? "p" : "t"), box = document.createElement("template");
     box.innerHTML = html;
@@ -648,6 +661,7 @@
     }).catch(function () { status = null; }).then(function () { polling = false; pollTimer = setTimeout(poll, 2500); });
   }
 
+  window.addEventListener("pirowflo-dates", function () { if (!away()) render(); });
   window.addEventListener("resize", function () { if (away()) return; fit(); render(); });
 
   // This page comes on the screen: a running training goes on, else what the address says
@@ -657,13 +671,21 @@
     fitted = "";
     status = window.PiRowFloPages.latest() || status;
     if (kept && kept.run && Date.now() - kept.at < RUN_MAX_AGE_MS) { run = kept.run; st.screen = "row"; follow(); }
-    else if (link && shown && shown.id === link[1]) st.screen = "sum";
+    else if (link) {
+      // Trainings has fetched it already: there at once, and brought up to date below
+      var ahead = window.PiRowFloPages.ahead(link[1]);
+      if (ahead) { shown = ahead.training; data = ahead.rowing; st.tab = "fit"; }
+      st.screen = shown && shown.id === link[1] && data ? "sum" : "wait";
+    }
     else st.screen = location.hash === "#progress" ? "prog" : "setup";
     render();
-    load().then(function () {
-      if (st.screen === "setup" && link) return show(link[1]);
-      return render();
-    }).catch(function (e) { st.error = e.message; render(); });
+    var now = visit;
+    (st.screen === "sum" || st.screen === "wait" ? show(link[1]) : load().then(render)).catch(function (e) {
+      if (now !== visit) return;
+      st.error = e.message;
+      if (st.screen === "wait") st.screen = "setup";
+      render();
+    });
     poll();
   }
   // Another page does: a running training is kept, as when this page is closed
@@ -681,8 +703,11 @@
   });
   window.addEventListener("popstate", function () {       // the browser's back and forward buttons
     if (away()) return;
-    if (location.hash === "#progress") { if (st.screen === "setup" || st.screen === "sum") st.screen = "prog"; }
-    else if (st.screen === "prog") st.screen = shown && location.hash.indexOf("#t=") === 0 ? "sum" : "setup";
+    if (location.hash === "#progress") { if (st.screen === "setup" || st.screen === "sum" || st.screen === "wait") st.screen = "prog"; }
+    else if (st.screen === "prog") {
+      if (location.hash.indexOf("#t=") === 0) { arrive(); return; }
+      st.screen = "setup";
+    }
     render();
   });
   if (document.fonts) document.fonts.ready.then(render);

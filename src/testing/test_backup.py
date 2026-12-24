@@ -81,6 +81,7 @@ def fill():
     devices.add("sr", "CC:00:00:00:00:01", None, "SmartRow", "My pulley", match="address")
     maintenance.set_settings(True, True)
     store.set_protect(False)
+    store.set_dates("12", "mdy")
     with open(backup.SCREEN_INI, "w") as f:
         f.write(SCREEN % (5, "/old/font.ttf", 1, 0))
     return ids
@@ -128,6 +129,7 @@ def test_everything_comes_back_on_a_new_pi():
         assert all(json.loads(v) == json.loads(before[k]) if k.endswith(".json") else v == before[k] for k, v in files().items())
         assert store.totals() == totals and athletes.load() == people and devices.load() == saved_devices
         assert maintenance.load() == rowers and store.protect() is False
+        assert store.dates() == {"clock": "12", "dates": "mdy"}
         ini = open(backup.SCREEN_INI).read()
         assert "button1 = 5" in ini and "/new/font.ttf" in ini and "smartrowon = 1" in ini
         assert sorted(store.ids()) == sorted(ids) and len(store.rows()) == 3

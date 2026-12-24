@@ -114,6 +114,8 @@ class clsAntDongle():
     Message = ''
     Cycplus = False
     DongleReconnected = True
+    WriteFailures = 0           # writes that failed in a row
+    msgCode_EVENT_TX = 0x03     # channel event: a broadcast message has been transmitted
 
     # -----------------------------------------------------------------------
     # _ _ i n i t _ _
@@ -284,8 +286,14 @@ class clsAntDongle():
                 try:
                     self.devAntDongle.write(0x01,message)   # input:   endpoint address, buffer, timeout
                                                             # returns:
+                    if self.WriteFailures:
+                        logger.info("ANT+: writing to the stick works again after %d failed messages",
+                                    self.WriteFailures)
+                    self.WriteFailures = 0
                 except Exception as e:
-                    pass
+                    self.WriteFailures += 1
+                    if self.WriteFailures == 1:             # once, not 4 times a second
+                        logger.warning("ANT+: a message was not written to the stick: %s", e)
 
                 #-----------------------------------------------------------
                 # Read all responses (after each write only when flushing!)
@@ -397,49 +405,73 @@ class clsAntDongle():
             trv = self.__ReadAndRetry(timeout)
             if len(trv) == 0:
                 break
-            # --------------------------------------------------------------------------
-            # Handle content returned by .read()
-            # --------------------------------------------------------------------------
+            data.extend(self.SplitMessages(trv))
+        return data
 
-            start = 0
-            while start < len(trv):
-                error = False
-                #-------------------------------------------------------
-                # Each message starts with a4; skip characters if not
-                #-------------------------------------------------------
-                skip = start
-                while skip < len(trv) and trv[skip] != 0xa4:
-                    skip += 1
-                if skip != start:
-                    start = skip
-                #-------------------------------------------------------
-                # Second character in the buffer (element in trv) is length of
-                # the info; add four for synch, len, id and checksum
-                #-------------------------------------------------------
-                if start + 1 < len(trv):
-                    length = trv[start + 1] + 4
-                    if start + length <= len(trv):
-                        #-------------------------------------------------------
-                        # Check length and checksum
-                        # Append to return array when correct
-                        #-------------------------------------------------------
-                        d = bytes(trv[start: start + length])
-                        checksum = d[-1:]
-                        expected = self.CalcChecksum(d)
+    def Listen(self, seconds):
+        """Read for this long; returns [(unix time, message), ...], so it is known when each came.
+        The loop used to read what was there and then sleep, which hid that."""
+        data = []
+        end = time.monotonic() + seconds
+        while self.OK:
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            trv = self.__ReadAndRetry(max(20, int(left * 1000)))    # 20 ms: see Read
+            now = time.time()
+            data.extend((now, d) for d in self.SplitMessages(trv))
+        return data
 
-                        if expected != checksum:
-                            error = "error: checksum incorrect"
-                        else:
-                            data.append(d)                         # add data to array
+    def IsTransmitted(self, Channel, id, info):
+        """Whether this message says that a broadcast on Channel has been transmitted."""
+        return (id == self.msgID_ChannelResponse and len(info) >= 3 and info[0] == Channel
+                and info[1] == self.msgID_RF_EVENT and info[2] == self.msgCode_EVENT_TX)
+
+    def SplitMessages(self, trv):
+        data = []
+        # --------------------------------------------------------------------------
+        # Handle content returned by .read()
+        # --------------------------------------------------------------------------
+
+        start = 0
+        while start < len(trv):
+            error = False
+            #-------------------------------------------------------
+            # Each message starts with a4; skip characters if not
+            #-------------------------------------------------------
+            skip = start
+            while skip < len(trv) and trv[skip] != 0xa4:
+                skip += 1
+            if skip != start:
+                start = skip
+            #-------------------------------------------------------
+            # Second character in the buffer (element in trv) is length of
+            # the info; add four for synch, len, id and checksum
+            #-------------------------------------------------------
+            if start + 1 < len(trv):
+                length = trv[start + 1] + 4
+                if start + length <= len(trv):
+                    #-------------------------------------------------------
+                    # Check length and checksum
+                    # Append to return array when correct
+                    #-------------------------------------------------------
+                    d = bytes(trv[start: start + length])
+                    checksum = d[-1:]
+                    expected = self.CalcChecksum(d)
+
+                    if expected != checksum:
+                        error = "error: checksum incorrect"
                     else:
-                        error = "error: message exceeds buffer length"
-                        break
+                        data.append(d)                         # add data to array
                 else:
+                    error = "error: message exceeds buffer length"
                     break
-                #-------------------------------------------------------
-                # Next buffer in trv
-                #-------------------------------------------------------
-                start += length
+            else:
+                break
+            #-------------------------------------------------------
+            # Next buffer in trv
+            #-------------------------------------------------------
+            start += length
         return data
 
     #-----------------------------------------------------------------------

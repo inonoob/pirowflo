@@ -184,6 +184,37 @@ def test_recorder_uses_the_plan():
     assert store.rows(folder)[0]["target"] == 500
 
 
+def saved_as(done, plan):
+    """The training as saved, and as the Trainings page shows it (list, details)."""
+    folder = tempfile.mkdtemp()
+    tid = store.save(done, "sr", rowing=rowing.analyze(done, plan), path=folder)
+    raw = store.load(tid, folder)
+    return raw, store.listing(folder)["trainings"][0], store.shown(raw)
+
+
+def test_trainings_page_shows_the_set_distance():
+    plan = {"type": "distance", "parts": [{"k": "work", "m": 200}]}
+    raw, row, full = saved_as(rowed([(51, 4, 150, 140)]), plan)           # the last value is past the end
+    assert raw["distance_m"] == 204 and raw["splits"][-1]["distance_m"] == 204
+    for x in (row, full):
+        assert (x["distance_m"], x["duration_s"], x["pace_s"]) == (200, 50, 125)
+    last = full["splits"][-1]
+    assert (last["distance_m"], last["lap_m"], last["total_s"], last["pace_s"]) == (200, 200, 50, 125)
+    # a split that is full: 503 m
+    _raw, _row, full = saved_as(rowed([(126, 4, 150, 140)]), {"type": "distance", "parts": [{"k": "work", "m": 500}]})
+    assert [(x["distance_m"], x["total_s"], x["full"]) for x in full["splits"]] == [(500, 125, True)]
+    # a set time
+    _raw, row, _full = saved_as(rowed([(62, 4, 150, 140)]), {"type": "time", "parts": [{"k": "work", "s": 60}]})
+    assert (row["distance_m"], row["duration_s"]) == (240, 60)
+
+
+def test_trainings_page_shows_what_was_rowed_otherwise():
+    done = rowed([(45, 4, 150, 140)])
+    for plan in (None, {"type": "distance", "parts": [{"k": "work", "m": 200}]}, {"type": "hiit", "parts": [{"k": "work", "s": 20}]}):
+        raw, row, full = saved_as(done, plan)                            # free, stopped early, hard blocks
+        assert row["distance_m"] == 180 and row["duration_s"] == 45 and full == raw
+
+
 def test_api_data():
     was = server.trainings.rows, server.athletes.load
     try:
@@ -224,10 +255,15 @@ let s = row(run, 100, 4.9);
 A.equal(run.marks.length, 0); let b = E.band(run, 5);
 A.equal(b.big, "510 m"); A.ok(/^Finish in 3:2\d, \d+ s ahead of your record$/.test(b.line), b.line); A.ok(!b.hard);
 row(run, 60, 4.9, s); b = E.band(run, 5); A.ok(b.hard); A.equal(b.line2, "Last 500 m, empty the tank!");
-row(run, 60, 4.9, s); A.ok(Math.abs(run.fin.t - 1000 / 4.9) < 0.6, run.fin.t); A.equal(run.fin.d, 1000);
+A.ok(!b.three);
+s = row(run, 42, 4.9, s); b = E.band(run, 4.9); A.ok(b.three, b.big); A.equal(b.countName, "Stop watch in");
+{ const at = Math.max(0, Math.ceil(1000 / 4.9 - run.t)); A.equal(b.count, at); }
+E.tick(run, 1000 * (s.t + 60)); b = E.band(run, 4.9); A.ok(b.count > 0 && !run.fin);      // stopped just before the end
+row(run, 18, 4.9, s); A.ok(Math.abs(run.fin.t - 1000 / 4.9) < 0.6, run.fin.t); A.equal(run.fin.d, 1000);
 A.equal(E.band(run, 5).head, "New record"); A.ok(Math.abs(run.split - 500 / 4.9) < 0.6);
 // time: ends by the clock, also between two values
-run = E.newRun("time", E.build("time", { min: 5, pace: 120 }), 0, 1); row(run, 303, 4);
+run = E.newRun("time", E.build("time", { min: 5, pace: 120 }), 0, 1); s = row(run, 297, 4);
+b = E.band(run, 4); A.equal(b.count, 3); A.equal(b.countName, "Stop watch in"); row(run, 6, 4, s);
 A.equal(run.fin.t, 300); A.ok(Math.abs(run.fin.d - 1200) < 6, run.fin.d);
 // parts with a pause, the 3-2-1 and skipping
 run = E.newRun("hiit", E.build("hiit", { hard: 10, easy: 8, rounds: 2, warm: 0, cool: 0, pace: 110 }), 0, 1);
@@ -246,6 +282,10 @@ run = E.newRun("distance", E.build("distance", { m: 1000, pace: 100 }), 0, 1); s
 run = E.newRun("free", [], 0, 1); E.feed(run, { distance_m: 0, strokes: 0, kcal: 0 }, 0);
 for (let i = 1; i < 20; i++) E.feed(run, { distance_m: i * 5, strokes: i, kcal: 0, force_curve: [0, 100 + (i >> 1), 0], stroke_length_cm: 100, work_j: 300 }, i * 1000);
 A.equal(run.strokes.length, 6); A.equal(run.strokes[5].peak, 109);
+// the strongest stroke of the session is kept after it left the last six (it sets the force axis)
+run = E.newRun("free", [], 0, 1); E.feed(run, { distance_m: 0, strokes: 0, kcal: 0 }, 0);
+for (let i = 1; i < 12; i++) E.feed(run, { distance_m: i * 5, strokes: i, kcal: 0, force_curve: [0, i === 2 ? 1100 : 900 + i, 0], stroke_length_cm: 100, work_j: 300 }, i * 1000);
+A.ok(run.strokes.every(s => s.peak < 1000)); A.equal(run.peak, 1100);
 """
 
 

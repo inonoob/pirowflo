@@ -15,10 +15,13 @@ import urllib.error
 import zipfile
 from types import SimpleNamespace
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "adapters", "web"))
 
+from adapters import athletes  # noqa: E402
 from adapters.livestatus import LatestDeque  # noqa: E402
 from adapters.trainings import fitfile, recorder, session, store  # noqa: E402
 
@@ -273,6 +276,55 @@ def test_splits_and_smartrow_extras():
     assert a_session()["summary"]["extras"] == {}
 
 
+def stepped(metres, step=lambda i: (3, 5, 5)[i % 3]):
+    """Records of a rower that sends its distance once a second, in steps of a few metres."""
+    out, d, i = [], 0, 0
+    while d < metres:
+        i, d = i + 1, d + step(i)
+        out.append({"t": T0 + i, "distance_m": float(d), "strokes": i // 2, "kcal": i * 0.25, "speed": 4.0, "spm": 24,
+                    "watts": 170, "hr": 140, "stroke_length": 0, "work": 0, "force": 0})
+    return out
+
+
+def test_every_split_is_exactly_500_m():
+    records = stepped(3000)
+    assert not any(r["distance_m"] % 500 == 0 for r in records[:-1])      # the rower never sends the mark itself
+    s = session.build(records, T0)
+    full = [l for l in s["laps"] if l["full"]]
+    assert [l["distance_m"] for l in full] == [500] * 6 and [l["end_distance_m"] for l in full] == [500, 1000, 1500, 2000, 2500, 3000]
+    assert all(abs(l["pace_s"] - l["time_s"]) < 0.06 for l in full)       # the time of 500 m is its pace
+    assert all(abs(l["pace_s"] - 500 * 3 / 13) < 1 for l in full)
+    # nothing is lost or counted twice
+    last = records[-1]
+    assert abs(sum(l["time_s"] for l in s["laps"]) - (last["t"] - T0)) < 0.05
+    assert abs(sum(l["distance_m"] for l in s["laps"]) - last["distance_m"]) < 0.05
+    assert sum(l["strokes"] for l in s["laps"]) == last["strokes"]
+    assert sum(l["work_j"] for l in s["laps"]) == 170 * len(records)
+
+
+def test_splits_with_a_gap_and_on_the_mark():
+    records = stepped(2000, lambda i: 5)                                  # 5 m steps end on every mark
+    laps = session.laps(records, T0)
+    assert [l["time_s"] for l in laps] == [100] * 4 and all(l["full"] for l in laps)
+    records = [r for r in records if not 400 < r["distance_m"] < 1600]    # no values for a while
+    laps = session.laps(records, T0)
+    assert [l["distance_m"] for l in laps] == [500] * 4 and abs(sum(l["time_s"] for l in laps) - 400) < 0.05
+
+
+def test_exact_splits_in_the_files(tmp_path):
+    tr = session.Tracker(wall=lambda: T0)
+    data = [(1000 + i, dict(v, total_distance_m=v["total_distance_m"] // 7 * 7)) for i, v in rows(seconds=700)]
+    run(tr, data)
+    s = tr.finish()
+    laps = [v for m, v in read_fit(fitfile.activity(s["summary"], s["records"], s["laps"])) if m == fitfile.LAP]
+    assert [lap[9] for lap in laps[:5]] == [50000] * 5
+    assert abs(sum(lap[7] for lap in laps) - s["summary"]["duration_s"] * 1000) <= 50
+    tid = store.save(s, path=str(tmp_path))
+    splits = json.loads((tmp_path / (tid + ".json")).read_text())["splits"]
+    assert [(x["distance_m"], x["lap_m"]) for x in splits[:5]] == [(500 * n, 500) for n in range(1, 6)]
+    assert splits[-1]["total_s"] == s["summary"]["duration_s"]
+
+
 def test_bad_values_do_not_break_it():
     tr = session.Tracker(wall=lambda: T0)
     for t, v in rows(seconds=150):
@@ -440,7 +492,7 @@ def test_export():
         return [name for name, _when, _data in store.export(*args, path=d, **kw)]
 
     def fits(*which):
-        return ["pirowflo-%s.fit" % made[n] for n in which]
+        return [store.fit_name(made[n]) for n in which]
 
     assert names() == fits(0, 1, 2)                                      # oldest first
     assert names(first + 86400, first + 2 * 86400) == fits(1)            # the end is not in it
@@ -461,7 +513,7 @@ def test_export():
     assert store.what({"type": "free", "target": None, "planned": True}) == "free"
     assert names(athlete="a1", rowed="rower") == [] and names(rowed="distance-100") == []
     os.remove(os.path.join(d, made[0] + ".data.gz"))                     # an older one: no strokes
-    assert names(strokes=True) == ["pirowflo-%s-rowing.fit" % t for t in made[1:]]
+    assert names(strokes=True) == [store.fit_name(t, True) for t in made[1:]]
     assert [t["rowing_fit"] for t in store.listing(d)["trainings"]] == [True, True, False]
     files = store.export(path=d)
     next(files)
@@ -470,6 +522,21 @@ def test_export():
 
 
 # --- web API -------------------------------------------------------------------------------
+
+def test_weight_for_watts_per_kg(tmp_path):
+    d, path = str(tmp_path / "t"), str(tmp_path / "athletes.json")
+    athletes.add({"name": "Alex", "weight_kg": 80}, path)
+    a = athletes.load(path)["athletes"][0]
+    kept = store.load(store.save(a_session(), path=d, athlete=a), d)
+    assert kept["weight_kg"] == 80
+    athletes.update(a["id"], {"name": "Alex", "weight_kg": 75}, path)
+    assert athletes.with_weight(kept, path)["weight_kg"] == 80            # as it was that day
+    old = {k: v for k, v in kept.items() if k != "weight_kg"}
+    assert athletes.with_weight(old, path)["weight_kg"] == 75             # not kept then: today's
+    guest = store.load(store.save(a_session(), path=d), d)
+    assert athletes.with_weight(guest, path)["weight_kg"] is None
+    assert athletes.with_weight(None, path) is None
+
 
 def test_web_api():
     import server
@@ -495,20 +562,23 @@ def test_web_api():
         assert json.load(get("/api/trainings/" + tid))["distance_m"] == 5176
         r = get("/api/trainings/%s.fit" % tid)
         assert r.headers["Content-Type"] == "application/vnd.ant.fit"
-        assert 'filename="pirowflo-%s.fit"' % tid in r.headers["Content-Disposition"]
+        assert 'filename="%s"' % store.fit_name(tid) in r.headers["Content-Disposition"]
         read_fit(r.read())
         r = get("/api/trainings/%s.rowing.fit" % tid)         # the one with a record per stroke
         assert r.headers["Content-Type"] == "application/vnd.ant.fit" and r.read()[8:12] == b".FIT"
-        assert 'filename="pirowflo-%s-rowing.fit"' % tid in r.headers["Content-Disposition"]
+        assert 'filename="%s"' % store.fit_name(tid, True) in r.headers["Content-Disposition"]
         assert json.loads(get("/api/trainings/" + tid).read())["rowing_fit"] is True
+        some = json.load(get("/api/trainings/some?ids=%s,nope,20200101-000000" % tid))["trainings"]      # several at once
+        assert some == [json.load(get("/api/trainings/" + tid))]
+        assert json.load(get("/api/trainings/some")) == {"trainings": []}
         r = get("/api/trainings/export?kind=fit&period=2026-12")
         assert 'filename="pirowflo-2026-12.zip"' in r.headers["Content-Disposition"]
         z = zipfile.ZipFile(io.BytesIO(r.read()))
-        assert z.testzip() is None and z.namelist() == ["pirowflo-%s.fit" % tid]
+        assert z.testzip() is None and z.namelist() == [store.fit_name(tid)]
         assert z.read(z.namelist()[0]) == get("/api/trainings/%s.fit" % tid).read()
         r = get("/api/trainings/export?kind=rowing&period=..%2F%22x")
         assert 'filename="pirowflo-trainings-rowing.zip"' in r.headers["Content-Disposition"]
-        assert zipfile.ZipFile(io.BytesIO(r.read())).namelist() == ["pirowflo-%s-rowing.fit" % tid]
+        assert zipfile.ZipFile(io.BytesIO(r.read())).namelist() == [store.fit_name(tid, True)]
         for query, code in (("from=x", 400), ("to=5", 404), ("athlete=a9", 404), ("what=distance-100", 404)):
             try:
                 get("/api/trainings/export?" + query)
@@ -559,3 +629,20 @@ def test_store_uses_the_tags_for_the_manufacturer():
     fit = read_fit(open(store.fit_path(tid, d), "rb").read())
     assert fit[0][1][1] == fitfile.MANUFACTURER_CONCEPT2
     assert "input_name" not in store.load(tid, d) and "rower_type" not in store.load(tid, d)
+
+
+def test_how_times_and_dates_are_written(tmp_path):
+    path = str(tmp_path / "trainings")
+    tid = "20261223-181500-2"
+    assert store.dates(path) == {"clock": "24", "dates": "dmy"}        # unless chosen otherwise
+    assert store.fit_name(tid, path=path) == "pirowflo-23-12-2026-181500-2.fit"
+    store.set_protect(False, path)
+    store.set_dates("12", path=path)
+    store.set_dates(dates="mdy", path=path)
+    assert store.dates(path) == {"clock": "12", "dates": "mdy"} and store.protect(path) is False
+    assert store.fit_name(tid, True, path) == "pirowflo-12-23-2026-181500-2-rowing.fit"
+    store.set_protect(True, path)                                       # leaves them alone
+    assert store.dates(path) == {"clock": "12", "dates": "mdy"}
+    for wrong in ({}, {"clock": 24}, {"dates": "ymd"}, {"dates": ["dmy"]}):
+        with pytest.raises(ValueError):
+            store.set_dates(path=path, **wrong)

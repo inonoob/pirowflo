@@ -71,7 +71,7 @@
   function newRun(type, parts, record, planTime) {
     return { type: type, parts: parts, record: record || 0, planTime: planTime, i: 0, partT: 0, partD: 0,
              base: null, last: null, t0: 0, t: 0, d: 0, started: false, fin: null, marks: [], hrs: [],
-             split: 0, splitT: 0, strokes: [], seen: 0, ended: false };
+             split: 0, splitT: 0, strokes: [], peak: 0, seen: 0, ended: false };
   }
   function whole(run) { return run.type === "distance" || run.type === "time"; }
 
@@ -153,8 +153,19 @@
     var last = run.strokes[run.strokes.length - 1];
     var same = last && last.f.join() === f.join();
     var st = { f: f, len: v.stroke_length_cm / 100, work: v.work_j, peak: Math.max.apply(null, f) };
+    run.peak = Math.max(run.peak || 0, st.peak);          // the strongest of the whole session sets the force axis
     if (same) run.strokes[run.strokes.length - 1] = st;   // length and work can arrive a moment later
     else run.strokes = run.strokes.slice(-5).concat([st]);
+  }
+
+  // Seconds until so many metres are rowed. The distance comes in steps, about once a second: what was
+  // rowed since the last one counts too, but not more than a second of it (the rower may have stopped).
+  function secondsFor(run, m, speed) { return speed > 0 ? m / speed - Math.min(1, run.t - (run.seenT || 0)) : 99; }
+
+  // 3, 2, 1 before the end of a training: the moment to stop the watch, so its time is right.
+  function toTheEnd(run, o, secs) {
+    o.three = run.started && secs <= 3; o.count = Math.max(0, Math.ceil(secs));
+    o.countName = o.count ? "Stop watch in" : "Stop watch now";
   }
 
   function sum(parts, key) { return parts.reduce(function (a, p) { return a + (p[key] || 0); }, 0); }
@@ -186,6 +197,7 @@
       o.head = "To go"; o.hard = last;
       o.big = isD ? metres(Math.ceil(left)) : clock(Math.ceil(left));
       if (!run.started) return o;
+      toTheEnd(run, o, isD ? secondsFor(run, left, speed) : left);
       var v = run.t > 20 && run.d > 0 ? run.d / run.t : speed;
       if (v > 0) {
         var end = isD ? run.t + left / v : run.d + left * v;
@@ -200,12 +212,13 @@
     }
     if (!p) { o.head = "Training done"; o.big = metres(Math.floor(run.d)); o.line = "Saving your session…"; return o; }
     o.head = p.name;
-    var secs = p.s ? p.s - doneT : speed > 0 ? (p.m - doneD) / speed : 99;
+    var secs = p.s ? p.s - doneT : next ? (speed > 0 ? (p.m - doneD) / speed : 99) : secondsFor(run, p.m - doneD, speed);
     o.big = p.s ? clock(Math.ceil(secs)) : metres(Math.ceil(p.m - doneD));
     o.line = next ? "Next: " + next.name.toLowerCase() + (next.k === "work" ? ", " : " ") + amount(next) : "Last part";
     o.count = Math.max(1, Math.ceil(secs));
     o.three = run.started && secs <= 3;
-    o.countName = !next ? "Done in" : next.k === "work" ? "Get ready" : "Next in";
+    o.countName = next && next.k === "work" ? "Get ready" : "Next in";
+    if (!next) toTheEnd(run, o, secs);
     o.totalLeft = clock(Math.max(0, planSeconds(run.parts.slice(run.i)) - o.part * p.est)) + " left in total";
     return o;
   }

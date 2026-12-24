@@ -2,7 +2,7 @@
 // Loaded in the head, so the page has its colours before it draws. The values are in colours.css.
 (function () {
   "use strict";
-  var COLOURS = ["blue", "wood", "graphite", "raspberry", "violet", "lime"];
+  var COLOURS = ["blue", "wood", "graphite", "raspberry", "violet", "lime", "matrix", "red"];
   var root = document.documentElement, light = window.matchMedia("(prefers-color-scheme: light)");
   function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   function keep(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* private mode */ } }

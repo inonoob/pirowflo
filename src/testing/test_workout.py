@@ -12,11 +12,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 
+import pytest  # noqa: E402
+
 from adapters import workout  # noqa: E402
 from adapters.livestatus import LatestDeque  # noqa: E402
 from adapters.trainings import recorder, rowing, store  # noqa: E402
 from adapters.ant import antfe  # noqa: E402
-from test_trainings import rows  # noqa: E402
+from test_trainings import read_fit, rows  # noqa: E402
 
 
 def setup(seconds=200):
@@ -51,7 +53,8 @@ def test_end_request_saves_now_and_tells_the_outputs():
     rec.tick(now=data[-1][0] + 1)
     assert state.state == workout.ENDED and heard[-1] == (workout.ENDED, "end")
     assert len(store.ids(d)) == 1 and store.load(store.ids(d)[0], d)["distance_m"] == 4 * 194
-    assert state.snapshot() == {"state": "ended", "reason": "end", "since": 1000, "short": False}
+    assert state.snapshot() == {"state": "ended", "reason": "end", "since": 1000, "short": False,
+                                "result": {"elapsed_s": 194, "distance_m": 776, "avg_pace_s": 125, "avg_watts": 170}}
 
 
 def test_rowing_again_starts_a_new_workout():
@@ -174,6 +177,62 @@ def test_every_kind_of_training_ends_by_itself():
         assert not os.path.exists(path)
         if kind in ("distance", "time"):
             assert abs(r["time_s"] - seconds) <= 1.5 and abs(r["distance_m"] - seconds * 4) <= 8
+
+
+def test_a_set_distance_stops_at_the_goal():
+    """The saved training, its FIT file and what the watch and the apps get, for rowers that pass
+    the goal by a few metres. The monitor starts at 300 m."""
+    for metres in (100, 200, 500, 1000):
+        for speed in (2.3, 3.7, 4.9):
+            d, state, heard, rec, plan, path, go = planned("distance", [{"k": "work", "m": metres}])
+            sent = []
+            for _ in range(int(metres / speed) + 12):
+                go(1, speed)
+                sent.append(state.limited(rec.sources[0].latest)["total_distance_m"])
+            case = (metres, speed)
+            assert heard[-1] == (workout.ENDED, "done"), case
+            assert rec.latest()["total_distance_m"] > 300 + metres, case      # the rower went on
+            assert max(sent) == 300 + metres and sent == sorted(sent), case   # never back either
+            t = saved(d)[0]
+            assert t["distance_m"] == metres and t["splits"][-1]["distance_m"] == metres, case
+            records = store.records(t["id"], d)
+            assert records[-1]["distance_m"] == metres, case
+            assert all(a["t"] < b["t"] and a["distance_m"] <= b["distance_m"] for a, b in zip(records, records[1:])), case
+            assert abs(t["duration_s"] - metres / speed) <= 1.5, case
+            msgs = read_fit(store.fit_file(t["id"], path=d))
+            assert [m[9] for n, m in msgs if n == 18] == [metres * 100], case               # the session, in cm
+            assert [m[5] for n, m in msgs if n == 20][-1] == metres * 100, case             # its last second
+
+
+def test_the_limit_ends_with_the_training():
+    d, state, heard, rec, plan, path, go = planned("distance", [{"k": "work", "m": 500}])
+    go(50)
+    assert state.limit_m == 800
+    state.request_end("end")                       # stopped early: nothing holds the distance any more
+    go(1)
+    assert state.limit_m is None
+    d, state, heard, rec, plan, path, go = planned("distance", [{"k": "work", "m": 200}])
+    go(60)
+    assert state.limited(rec.sources[0].latest)["total_distance_m"] == 500
+    go(30, 0, 0)
+    go(30)                                         # just rowing on, after a rest
+    assert state.state == workout.ACTIVE and state.limit_m is None
+    for kind, parts in (("free", []), ("time", [{"k": "work", "s": 60}])):
+        d, state, heard, rec, plan, path, go = planned(kind, parts)
+        go(30)
+        assert state.limit_m is None
+
+
+def test_the_outputs_get_the_limited_distance():
+    q = LatestDeque(maxlen=1)
+    old, workout.current.limit_m = workout.current.limit_m, 500
+    try:
+        q.append({"total_distance_m": 503, "watts": 170})
+        assert q.pop() == {"total_distance_m": 500, "watts": 170} and q.latest["total_distance_m"] == 503
+        q.append({"total_distance_m": 3})           # the rower went back to 0
+        assert q.pop() == {"total_distance_m": 3}
+    finally:
+        workout.current.limit_m = old
 
 
 def test_short_distances_are_saved():
@@ -303,3 +362,60 @@ def test_web_end_workout_signals_the_running_program():
     import pytest
     with pytest.raises(ValueError):
         server.end_workout(Rpc([{"name": "pirowflo_S4_Monitor_Bluetooth_only", "statename": "STOPPED"}]))
+
+
+# --- the small screen shows what was saved ---
+
+def finished_distance(metres):
+    """A set distance, rowed a bit past its end: the recorder ends it."""
+    d, q, state, heard, rec, data = setup()
+    rec.plan_path = rec.follower.path = os.path.join(d, "plan.json")
+    rec.tracker.wall = lambda: 2000
+    rowing.save_plan({"type": "distance", "parts": [{"k": "work", "m": metres}]}, rec.plan_path, now=1500)
+    for t, v in data:
+        q.append(v)
+        rec.tick(now=t)
+        if state.state == workout.ENDED:
+            break
+    return d, state
+
+
+def test_the_result_is_what_was_saved():
+    d, state = finished_distance(501)            # 4 m a second: never exactly on the metre
+    assert (state.state, state.reason) == (workout.ENDED, "done")
+    saved = store.load(store.ids(d)[0], d)["rowing"]
+    assert state.result["distance_m"] == saved["distance_m"] == 501
+    assert state.result["elapsed_s"] == round(saved["time_s"]) and state.result["avg_watts"] == saved["watts"]
+    state.started()
+    assert state.result is None                  # not the numbers of the session before
+
+
+def test_the_small_screen_shows_the_saved_numbers():
+    pytest.importorskip("PIL")
+    sys.path.insert(0, os.path.join(HERE, "..", "adapters", "screen"))
+    import ui
+
+    class Fake:
+        busy, state, program, ip = None, "RUNNING", "p", None
+
+        def adopt(self, program):
+            return False
+
+        def reload_if_changed(self):
+            pass
+
+    status = Fake()
+    app = ui.App(Fake(), None, status, Fake(), clock=lambda: 1000)
+
+    def show(metres, seconds, ready="ready", result=None):
+        status.live = {"values": {"spm": 0 if ready == "tap" else 24, "watts": 150, "distance_m": metres, "elapsed_s": seconds},
+                       "rower": {"ready": ready}, "workout": {"result": result}}
+        app.update()
+        return app.workout.summary
+
+    assert show(2999, 762) is None
+    assert show(3002, 763, "tap")["distance_m"] == 3002          # the values that came with the end count
+    result = {"elapsed_s": 763, "distance_m": 3000, "avg_pace_s": 127, "avg_watts": 151}
+    assert show(3002, 763, "tap", result) == result              # saved a moment later
+    app.handle("press")
+    assert show(3002, 763, "tap", result) is None                # put away: it doesn't come back

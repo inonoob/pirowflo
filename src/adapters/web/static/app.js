@@ -11,6 +11,7 @@
   var saved = {};
   try { saved = JSON.parse(localStorage.getItem("pirowflo-choice") || "{}"); } catch (e) { /* private mode */ }
   var choice = { input: saved.input || "s4", outputs: saved.outputs || ["ble"] };
+  var Dates = window.PiRowFloDates;
   var last = null;      // last /api/status answer
   var busy = false;     // a start/stop request is on its way
   var lastLogAt = 0;
@@ -175,7 +176,7 @@
     setText("s-model", sys.model || "–");
     setText("s-os", sys.os || "–");
     setText("s-kernel", sys.kernel || "–");
-    setText("f-version", sys.version || "–");
+    setText("f-version", (sys.version || "–").replace(/(\d{4})-(\d\d)-(\d\d)$/, function (x, y, m, d) { return Dates.day(new Date(y, m - 1, d)); }));
     var radios = sys.bluetooth_adapters || [], usb = radios.filter(function (r) { return r.usb; }).length, parts = [];
     if (usb < radios.length) parts.push("Built-in");
     if (usb) parts.push(usb + (usb === 1 ? " USB stick" : " USB sticks"));
@@ -387,13 +388,16 @@
   function away() { return window.PiRowFloPages.rowing(); }      // Rowing or Progress is on the screen (pages.js)
   var VIEWS = ["connections", "athletes", "devices", "trainings", "maintenance", "system"];
   function showView() {
-    if (away()) { VIEWS.forEach(function (v) { $("view-" + v).hidden = true; }); tFull = null; closeReset(); return; }
+    if (away()) { VIEWS.forEach(function (v) { $("view-" + v).hidden = true; }); tFull = tCompare = null; tKept = {}; closeReset(); return; }
     var view = { "#devices": "devices", "#trainings": "trainings", "#maintenance": "maintenance", "#athletes": "athletes", "#system": "system",
-                 "#settings": "system" }[location.hash] || "connections", one = /^#training=([\w-]+)$/.exec(location.hash);
-    if (one) view = "trainings";
+                 "#settings": "system" }[location.hash] || "connections", one = /^#training=([\w-]+)$/.exec(location.hash), more = /^#compare=([\w,-]+)$/.exec(location.hash);
+    if (one || more) view = "trainings";
     showFull(one && one[1]);
+    showCompare(more && more[1]);
     VIEWS.forEach(function (v) { $("view-" + v).hidden = view !== v; });
-    if (view === "trainings" || view === "system") loadTrainings();
+    if (view !== "trainings") tKept = {};                       // an athlete's settings may change meanwhile
+    // comparing: the list is there already, the Pi is needed for the trainings themselves
+    if (view === "trainings" && !(more && trainings.length) || view === "system") loadTrainings();
     if (view === "maintenance") loadMaint();
     if (view === "system") loadBackup(); else closeReset();
     document.querySelectorAll(".tabs a").forEach(function (a) {
@@ -619,7 +623,7 @@
   // --- Trainings view: sessions saved as FIT files on the Pi ---
   var PAGE = 20;
   function recallSel() { try { return sessionStorage.getItem("pirowflo-training"); } catch (e) { return null; } }     // back from the summary
-  var trainings = [], tUsed = 0, tMaxBytes = 0, tShown = PAGE, tSel = recallSel(), tDetail = null, tLoading = false, tTotals = null;
+  var trainings = [], tUsed = 0, tMaxBytes = 0, tShown = PAGE, tSel = recallSel(), tDetail = null, tLoading = false, tTotals = null, tListed = [];
   // filter: all, or one calendar week (Monday to Sunday) / month, offset 0 = the current one
   var tUnit = "all", tOffset = 0, tSort = "date";
   try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ }
@@ -649,11 +653,8 @@
     return [a.getTime() / 1000, b.getTime() / 1000, a, b];
   }
   function rangeLabel(unit, r) {
-    if (unit === "month") return r[2].toLocaleDateString([], { month: "long", year: "numeric" });
-    var last = new Date(r[3].getTime() - 86400000);
-    var sameMonth = r[2].getMonth() === last.getMonth();
-    return r[2].toLocaleDateString([], sameMonth ? { day: "numeric" } : { day: "numeric", month: "short" }) + " – " +
-      last.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+    if (unit === "month") return Dates.month(r[2]);
+    return Dates.range(r[2], new Date(r[3].getFullYear(), r[3].getMonth(), r[3].getDate() - 1));
   }
   var tAthlete = "";  // "" = there are no athletes
   function athleteOf(t) {     // the trainings of a removed athlete are with those of the guest
@@ -707,14 +708,14 @@
     if (t) {
       var mine = tAthlete ? (t.athletes || {})[tAthlete] : t;
             if (mine) {
-        setText("ts-all-t", "Since " + new Date(mine.since * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }));
+        setText("ts-all-t", "Since " + dayText(mine.since));
         setHtml("ts-all", metres(mine.distance_m));
         setText("ts-alls", sessionsText(mine.sessions) + ", " + hm(mine.duration_s));
       } else {
         setText("ts-all-t", "In total"); setHtml("ts-all", metres(0)); setText("ts-alls", sessionsText(0));
       }
       setText("odo-dist", km(t.distance_m) + " in " + sessionsText(t.sessions));
-      setText("odo-since", "Since " + new Date(t.since * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }));
+      setText("odo-since", "Since " + dayText(t.since));
       setText("odo-time", [hm(t.duration_s), thousands(t.strokes) + " strokes", thousands(t.kcal) + " kcal"].join(", "));
     }
   }
@@ -724,13 +725,8 @@
     var m = Math.floor(s / 60), r = s - m * 60;
     return m + ":" + (r < 10 ? "0" : "") + r.toFixed(1);
   }
-  function tDate(t, withYear) {
-    var d = new Date(t * 1000);
-    var o = { weekday: "short", day: "numeric", month: "short" };
-    if (withYear || d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
-    return d.toLocaleDateString([], o);
-  }
-  function tHour(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  function tDate(t) { return Dates.day(new Date(t * 1000), true); }
+  function tHour(t) { return Dates.time(new Date(t * 1000)); }
   function tError(msg) { var el = $("t-error"); el.textContent = msg || ""; el.hidden = !msg; }
 
   function mb(b) { return b >= 1e9 ? (b / 1e9).toFixed(1).replace(".0", "") + " GB" : b >= 10e6 ? Math.round(b / 1e6) + " MB" : (b / 1e6).toFixed(1) + " MB"; }
@@ -740,6 +736,8 @@
     tLoading = true;
     api("GET", "/api/trainings").then(function (data) {
       trainings = data.trainings || [];
+      tAsked = {}; tPastAsked = {};                  // brings those fetched before up to date
+      trainings.forEach(function (t) { if (t.id === tSel) fetchPast(t); });
       var t0 = trainings[0];
       if (t0 && markSaved) toastedId = t0.id;        // its pop-up came when the session ended
       else if (t0 && expectSave && t0.id !== toastedId && (t0.start + t0.duration_s) * 1000 > expectSave - 120000) {
@@ -756,13 +754,13 @@
       if (tFull && !tSel) location.replace("#trainings");               // deleted
       if (tSel && !tDetail) selectTraining(tSel);
     }).catch(function (e) { tError("Could not load the trainings: " + e.message); })
-      .then(function () { tLoading = false; renderTrainings(); });
+      .then(function () { tLoading = false; renderTrainings(); loadCompare(); });
   }
 
   function renderTrainings() {
     athleteKeys();
     var mine = byAthlete();
-    if (last && trainings.length && !tFull && !mine.some(function (t) { return t.id === tSel; })) {      // the panel shows one from the list
+    if (last && trainings.length && !tFull && !tPicked && !mine.some(function (t) { return t.id === tSel; })) {      // the panel shows one from the list
       tSel = null; tDetail = null;
       if (mine.length) { selectTraining(mine[0].id); return; }
     }
@@ -781,18 +779,24 @@
       setText("t-sum", sessionsText(sum.n) + (sum.n ? ", " + km(sum.m) + ", " + hm(sum.s) + (sum.m > 0 ? ", " + tenths(sum.s * 500 / sum.m) + " /500 m" : "") : ""));
     }
     renderExport(list);
+    var order = tPicked && picked();
+    $("view-trainings").classList.toggle("choosing", !!tPicked);
+    $("t-compare").setAttribute("aria-pressed", String(!!tPicked));
     var rows = sorted(list).slice(0, tShown).map(function (t) {
-      return '<li><button type="button" class="trow" data-id="' + esc(t.id) + '" aria-pressed="' + (t.id === tSel) + '"><span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind">' + esc(kindName(t)) + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
+      var at = order ? order.indexOf(t) : -1;
+      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind">' + esc(kindName(t)) + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
         '</span><span class="num">' + (tSort === "tss" ? (t.tss != null ? Math.round(t.tss) : "–") + "<i> TSS</i>" : (t.avg_watts || "–") + "<i> W</i>") + "</span></button></li>";
     });
     if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? "No training" + (tWhat ? " of this kind" : "") + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
       "No trainings yet. Start rowing: when you stop (or rest for 5 minutes, or reset the monitor) the training is saved here with a FIT file.") + "</li>");
     setHtml("t-list", rows.join(""));
-    $("t-head").hidden = !list.length;
+    $("t-head").hidden = !list.length || !!order;
     $("t-head").lastElementChild.textContent = tSort === "tss" ? "Load" : "Power";
     setText("t-count", trainings.length ? trainings.length + " saved, " + mb(tUsed) + " of " + mb(tMaxBytes) + " used. When it is full, the oldest go first." : "");
     $("t-more").hidden = tShown >= list.length;
     renderDetail();
+    tListed = sorted(list).slice(0, tShown).map(function (t) { return t.id; });
+    fetchListed(tListed);
   }
 
   // Download all trainings of the list (athlete, kind and week, month or all time) as one ZIP: the
@@ -817,11 +821,11 @@
   function exportUrl(kind) {
     var q = ["kind=" + kind];
     if (tAthlete) q.push("athlete=" + encodeURIComponent(tAthlete));
-    var name = [];      // of the file: 2026-12-5000m
+    var name = [];      // of the file: 12-2026-5000m
     if (tUnit !== "all") {
-      var r = periodRange(tUnit, tOffset), first = isoDay(r[2]);
+      var r = periodRange(tUnit, tOffset), first = Dates.file(r[2]);
       q.push("from=" + r[0], "to=" + r[1]);
-      name.push((tUnit === "month" ? first.slice(0, 7) : first + "-to-" + isoDay(new Date(r[3].getFullYear(), r[3].getMonth(), r[3].getDate() - 1))));
+      name.push(tUnit === "month" ? String(r[2].getMonth() + 1).padStart(2, "0") + "-" + r[2].getFullYear() : first + "-to-" + Dates.file(new Date(r[3].getFullYear(), r[3].getMonth(), r[3].getDate() - 1)));
     }
     if (tWhat) {
       var w = tWhat.split("-");
@@ -831,7 +835,6 @@
     if (name.length) q.push("period=" + name.join("-"));
     return "/api/trainings/export?" + q.join("&");
   }
-  function isoDay(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 
   // What was rowed, as on the rowing page: 5.000 m, 30 min, HIIT ...
   function kindName(t) {
@@ -839,13 +842,64 @@
       { pyramid: "Pyramid", hiit: "HIIT" }[t.kind] || (t.what === "rower" ? "Rower only" : "Just row");
   }
 
+  // The trainings in the list are fetched ahead, a few at a time, so that a tap shows one at once
+  var tKnown = {}, tAsked = {}, tAsking = false, AHEAD = 10;
+  function fetchListed(ids) {
+    if (tAsking || location.hash.indexOf("#training") !== 0) return;
+    ids = ids.filter(function (id) { return !tAsked[id]; }).slice(0, AHEAD);
+    if (!ids.length) return;
+    tAsking = true;
+    ids.forEach(function (id) { tAsked[id] = true; });
+    api("GET", "/api/trainings/some?ids=" + ids.join(",")).then(function (data) {
+      data.trainings.forEach(function (d) { tKnown[d.id] = d; });
+    }).catch(function () { /* a tap fetches it itself */ }).then(function () { tAsking = false; fetchListed(tListed); });
+  }
+
   function selectTraining(id) {
+    var known = tKnown[id];
     tSel = id;
+    if (known) tDetail = known;
+    trainings.forEach(function (t) { if (t.id === id) fetchPast(t); });
     try { sessionStorage.setItem("pirowflo-training", id); } catch (e) { /* private mode */ }
     api("GET", "/api/trainings/" + encodeURIComponent(id)).then(function (data) {
-      if (tSel === id) { tDetail = data; renderTrainings(); }
+      if (tSel === id) { tDetail = tKnown[id] = data; renderTrainings(); }
     }).catch(function (e) { tError("Could not load the training: " + e.message); if (tFull) location.replace("#trainings"); });
     renderTrainings();
+  }
+
+  // What a summary (rowing.js) needs besides the training: all rows of its athlete. Fetched once per
+  // athlete, so that the button opens the summary at once.
+  var tPast = {}, tPastAsked = {};
+  function rowerOf(t) { return t.athlete ? t.athlete.id : "guest"; }
+  function fetchPast(t) {
+    var who = rowerOf(t);
+    if (!tPastAsked[who]) tPastAsked[who] = api("GET", "/api/rowing?training=" + encodeURIComponent(t.id)).then(function (data) { tPast[who] = data; })
+      .catch(function () { delete tPastAsked[who]; /* the summary fetches it itself */ });
+    return tPastAsked[who];
+  }
+  window.PiRowFloPages.ahead = function (id) {
+    var d = tKnown[id], past = d && d.rowing && tPast[rowerOf(d)];
+    return past ? { training: d, rowing: past } : null;
+  };
+  // Tapped before that is here: this page stays on the screen until it is, but no longer than 2 s,
+  // and the button says so
+  var tOpening = null, tOpen = false;
+  function openSummary(e, link, id) {
+    if (tOpen || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || window.PiRowFloPages.ahead(id)) { tOpening = null; return; }
+    e.preventDefault();
+    if (tOpening === id) return;                                    // tapped twice
+    link.style.minWidth = link.offsetWidth + "px";                   // the other buttons stay where they are
+    link.textContent = "Opening…";
+    link.setAttribute("aria-busy", "true");
+    var late = new Promise(function (go) { setTimeout(go, 2000); });
+    tOpening = id;
+    Promise.race([fetchPast(tKnown[id] || tDetail), late]).then(function () {
+      if (!link.isConnected) link = document.querySelector('[data-summary="' + id + '"]');      // the panel was drawn again
+      else { link.removeAttribute("aria-busy"); link.textContent = "Summary"; link.style.minWidth = ""; }
+      var still = tOpening === id && !away() && tSel === id && link;      // nothing else was opened
+      if (tOpening === id) tOpening = null;
+      if (still) { tOpen = true; link.click(); tOpen = false; }
+    });
   }
 
   // One training over the whole page (#training=<id>): its numbers, graphs and zones, without the list and the menu
@@ -861,7 +915,85 @@
   function openFull(id) { tFromList = true; tListY = window.scrollY; location.hash = "#training=" + encodeURIComponent(id); }
   function leaveFull() { if (tFromList) history.back(); else location.replace("#trainings"); }
 
+  // --- Comparing: two to four trainings ticked in the list (tPicked, their ids; null = not choosing),
+  // then side by side on a page of their own (#compare=<id>,<id>), drawn by compare.js ---
+  var tPicked = null, tCompare = null, tCompared = "", tKept = {}, tKeeping = Promise.resolve();      // tKept: id -> [the training, its graphs] once the Pi has sent them
+  function byId(id) { return trainings.filter(function (t) { return t.id === id; })[0]; }
+  function picked() { return trainings.filter(function (t) { return tPicked.indexOf(t.id) >= 0; }); }      // newest first, as its colour is given
+  // Fetched when it is ticked, so that the page is there at once; one after the other: a Pi Zero has little to spare
+  function keep(id) {
+    var url = "/api/trainings/" + encodeURIComponent(id), into = tKept;
+    if (!into[id]) {
+      into[id] = tKeeping.then(function () {
+        return Promise.all([api("GET", url), api("GET", url + "/graphs").catch(function () { return null; })]);
+      });
+      tKeeping = into[id].catch(function () { delete into[id]; });      // asked for again by the page
+    }
+    return into[id];
+  }
+  function choose(ids) { tPicked = ids; if (ids) ids.forEach(keep); if (ids) tExport = false; renderTrainings(); }
+  function tick(id) {
+    var at = tPicked.indexOf(id);
+    if (at >= 0) tPicked.splice(at, 1); else if (picked().length < PiRowFloCompare.MOST) { tPicked.push(id); keep(id); } else toast("Up to four trainings at once. Take one out first.");
+    renderTrainings();
+  }
+  function renderPick() {
+    var order = picked(), first = byId(tPicked[0]), tips = [], n = order.length;
+    var like = !first || first.what === "free" || first.what === "rower" ? [] : byAthlete().filter(function (t) { return t.what === first.what && t !== first; });
+    function tip(name, t) { if (t && tPicked.indexOf(t.id) < 0 && !tips.some(function (x) { return x[1] === t; })) tips.push([name, t]); }
+    if (first) {
+      tip("The " + kindName(first) + " before", like.filter(function (t) { return t.start < first.start; })[0]);
+      tip("Your fastest other " + kindName(first), like.filter(function (t) { return t.pace_s > 0; }).sort(function (a, b) { return a.pace_s - b.pace_s; })[0]);
+      tip("Your first " + kindName(first), like[like.length - 1]);
+    }
+    setHtml("t-pick", '<div><h2>Compare trainings</h2><p class="hint">Tick two to four in the list, of any kind.</p></div><ul class="chosen">' + order.map(function (t, i) {
+      return "<li>" + PiRowFloCompare.mark(i) + "<div><b>" + esc(kindName(t)) + "</b><small>" + esc(tDate(t.start) + ", " + tHour(t.start)) + '</small></div><span class="num">' + clock(t.duration_s) + '</span><button type="button" class="x" data-tick="' + esc(t.id) + '" aria-label="Take out ' + esc(tDate(t.start)) + '">×</button></li>';
+    }).join("") + (n < 2 ? '<li class="free">' + (n ? "Tick one more" : "Nothing ticked yet") + "</li>" : "") + "</ul>" +
+      (tips.length && n < PiRowFloCompare.MOST ? '<section class="sugg"><h3>Or add quickly</h3>' + tips.map(function (x) { return '<button type="button" class="key" data-tick="' + esc(x[1].id) + '"><span>' + esc(x[0]) + "</span><span>" + esc(tDate(x[1].start)) + ", " + clock(x[1].duration_s) + "</span></button>"; }).join("") + "</section>" : "") +
+      '<div class="gobar"><button type="button" class="key" data-pick="cancel">Cancel</button><button type="button" class="key pri" data-pick="go"' + (n < 2 ? " disabled" : "") + ">Compare" + (n > 1 ? " " + n + " trainings" : "") + "</button></div>");
+  }
+  function showCompare(ids) {
+    var was = tCompare;
+    tCompare = ids ? ids.split(",").slice(0, PiRowFloCompare.MOST) : null;
+    if (ids) document.body.classList.add("one");
+    $("t-cmp").hidden = !ids;
+    if (ids && tCompared !== ids) {
+      $("t-cmp").classList.add("wait");
+      setText("c-title", tCompare.length + " trainings");
+      setText("c-verdict", "Loading the trainings…");
+    }
+    if (ids) { if (!was) window.scrollTo(0, 0); if (trainings.length) loadCompare(); }
+    else if (was) { window.scrollTo(0, tFromList ? tListY : 0); tFromList = false; tCompared = ""; }
+  }
+  function loadCompare() {
+    if (!tCompare || tCompared === tCompare.join()) return;
+    var ids = tCompare.join(), rows = trainings.filter(function (t) { return tCompare.indexOf(t.id) >= 0; });
+    if (rows.length < 2) { if (!tLoading) location.replace("#trainings"); return; }        // deleted
+    tCompared = ids;
+    Promise.all(rows.map(function (t) { return keep(t.id); })).then(function (got) {
+      if (!tCompare || tCompare.join() !== ids) return;
+      $("t-cmp").classList.remove("wait");
+      PiRowFloCompare.draw(rows.map(function (t, i) {
+        return { d: got[i][0], g: got[i][1], what: t.what, kind: kindName(t), type: t.kind, day: tDate(t.start), hour: tHour(t.start), rower: LABELS[t.interface] || "Rower" };
+      }));
+    }).catch(function (e) { tCompared = ""; if (tCompare && tCompare.join() === ids) { tError("Could not load the trainings: " + e.message); location.replace("#trainings"); } });
+  }
+  function leaveCompare() { if (tFromList) history.back(); else location.replace("#trainings"); }
+  $("t-compare").addEventListener("click", function () { choose(tPicked ? null : tSel ? [tSel] : []); });
+  $("c-back").addEventListener("click", leaveCompare);
+  $("c-change").addEventListener("click", function () { var ids = tCompare.slice(); leaveCompare(); choose(ids); });
+  $("t-pick").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.tick) { tick(b.dataset.tick); return; }
+    var ids = picked().map(function (t) { return t.id; });
+    choose(null);
+    if (b.dataset.pick === "go") { tFromList = true; tListY = window.scrollY; location.hash = "#compare=" + ids.join(); }
+  });
+
   function renderDetail() {
+    $("t-pick").hidden = !tPicked; $("td-one").hidden = !!tPicked;
+    if (tPicked && !tFull) { $("t-detail").hidden = false; $("view-trainings").classList.remove("single"); $("t-full").hidden = true; renderPick(); return; }
     var d = tDetail && tDetail.id === tSel ? tDetail : null;
     if (!d && tSel && trainings.length && !$("t-detail").hidden) return;     // keeps the one before until this one is here
     $("t-detail").hidden = !d;
@@ -881,8 +1013,11 @@
     if (!tFull) return;
     setText("tf-title", $("td-title").textContent);
     setText("tf-when", $("td-when").textContent);
-    setHtml("tf-acts", summaryKey(d) + files(d));
-    setHtml("tf-stats", stat(dist, "m", "Distance") + stat(time, "", "Time") + $("td-stats").innerHTML);
+    setHtml("tf-acts", summaryKey(d) + '<button type="button" class="key" data-compare>Compare</button>' + files(d));
+    var kg = wattsPerKg(d), beat = wattsPerBeat(d);
+    $("tf-stats").classList.toggle("more", !!(kg || beat));
+    setHtml("tf-stats", stat(dist, "m", "Distance") + stat(time, "", "Time") + stat(tenths(d.pace_s), "/500 m", "Pace") + stat(d.avg_spm || dash, "spm", "Stroke rate") +
+      stat(d.avg_watts || dash, "W", "Power") + (kg && stat(kg, "W/kg", "Power per kg")) + stat(d.avg_hr || dash, "bpm", "Heart rate") + (beat && stat(beat, "W/bpm", "Watts per beat")));
     drawGraphs(d);
     var curves = (forceOf(d) ? forceNumbers(forceOf(d), d.rowing.type) : "") + powerCurve(d);
     setHtml("tf-curves", curves);
@@ -893,12 +1028,12 @@
   }
 
   function summaryKey(d) {  // the page that comes up after rowing; older trainings have none
-    return d.rowing ? '<a class="key" href="/rowing#t=' + encodeURIComponent(d.id) + '">Summary</a>' : "";
+    return d.rowing ? '<a class="key" data-summary="' + esc(d.id) + '" href="/rowing#t=' + encodeURIComponent(d.id) + '">Summary</a>' : "";
   }
   function files(d, star) {  // take it along, or delete it
-    var url = "/api/trainings/" + encodeURIComponent(d.id), name = "pirowflo-" + esc(d.id);
-    return '<a class="key" href="' + url + '.fit" download="' + name + '.fit" aria-label="Download the FIT file">FIT</a>' +
-      '<a class="key" ' + (d.rowing_fit ? 'href="' + url + '.rowing.fit" download="' + name + '-rowing.fit"' : 'aria-disabled="true"') + ' aria-label="Download the Rowing FIT file, with a record for each stroke">Rowing FIT' + (star || "") + '</a>' +
+    var url = "/api/trainings/" + encodeURIComponent(d.id);      // the Pi gives the files their names
+    return '<a class="key" href="' + url + '.fit" download aria-label="Download the FIT file">FIT</a>' +
+      '<a class="key" ' + (d.rowing_fit ? 'href="' + url + '.rowing.fit" download' : 'aria-disabled="true"') + ' aria-label="Download the Rowing FIT file, with a record for each stroke">Rowing FIT' + (star || "") + '</a>' +
       '<button type="button" class="key danger" data-del="' + esc(d.id) + '">Delete</button>';
   }
 
@@ -909,11 +1044,15 @@
   $("tf-down").addEventListener("click", function () { $("tf-zones").scrollIntoView({ behavior: "smooth", block: "start" }); });
   $("tf-back").addEventListener("click", leaveFull);
 
+  var NOW = '<p class="gnow"></p>';      // the values at the cursor of a curve
+  curveCursor($("tf-curves"), function (i, path) {
+    return path.ownerSVGElement.querySelector('[data-i="1"]') ? '<i class="sw" style="--c: ' + (i ? "var(--text)" : "var(--accent)") + '"></i>' + (i ? "Strongest " : "Average ") : "";
+  });
   function heading(text) { return '<div class="bar"><h3>' + text + "</h3></div>"; }
 
   function charts(d) {
     var force = forceOf(d), W = force ? 206 : 436, short = paceSteps(d.splits || []).length < 2 && powerChart(d, W);      // with a force curve the two charts share the width
-    var first = short ? heading(force ? "Power over time" : "Power over the session") + short : heading("Pace every 500 m") + paceChart(d.splits || [], W);
+    var first = short ? heading(force ? "Power over time" : "Power over the session") + short : heading("Time for every 500 m") + paceChart(d.splits || [], W);
     var html = force ? '<div class="pair"><div>' + first + "</div><div>" + heading("Average force curve") + forceChart(force, d.rowing.type) + "</div></div>" : "<div>" + first + "</div>";
     var ld = d.load || {}, z = ld.hr_zones || ld.power_zones, p = z && !ld.hr_zones ? "p" : "h";
     if (!z) return html + '<p class="hint">' + (d.athlete ? "No zones: they need your max heart rate and a strap, or your FTP (tap your name at the top)." : "No zones: this was rowed as Guest.") + "</p>";
@@ -928,12 +1067,15 @@
   function forceOf(d) { return d.rowing && d.rowing.force; }   // only from a SmartRow
 
   function forceChart(force, type) {  // the average stroke, over the way of the handle
-    var a = force.avg, W = 206, base = 88, long = Math.max(1.5, a.len), blocks = type === "hiit" || type === "pyramid";
-    var X = function (m) { return m / long * W; }, Y = function (n) { return base - n / (a.peak || 1) * 60; };
+    var a = force.avg, W = 206, left = a.peak < 1000 ? 30 : 36, base = 88, long = Math.max(CURVE_M, a.len), blocks = type === "hiit" || type === "pyramid";
+    var X = function (m) { return left + m / long * (W - left); }, Y = function (n) { return base - n / (a.peak || 1) * 60; };
     var x = X(a.f.indexOf(Math.max.apply(null, a.f)) * 0.0625), cm = Math.round(a.len * 100) + " cm";
-    return '<svg class="paces" viewBox="0 0 206 108" role="img" aria-label="Average force curve' + (blocks ? " of the hard blocks" : "") + ", " + thousands(force.count) + " strokes. Peak " + a.peak + " newton, stroke length " + cm + '">' +
-      '<path d="' + strokePath(a, X, Y) + '" fill="var(--accent)" fill-opacity="0.26" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/><path d="M0 ' + base + 'H206" stroke="var(--band-line)"/>' +
-      '<circle cx="' + x.toFixed(1) + '" cy="' + Y(a.peak) + '" r="4.5" fill="var(--text)"/><text x="' + Math.max(24, x).toFixed(1) + '" y="18" text-anchor="middle" font-size="16" font-weight="600" fill="var(--text)">' + a.peak + " N</text>" +
+    var axis = forceTicks(a.peak, 4).map(function (n) {
+      return (n ? '<path d="M' + left + " " + Y(n).toFixed(1) + 'H206" stroke="var(--band-line)" stroke-opacity="0.55"/>' : "") + '<text x="' + (left - 5) + '" y="' + (Y(n) + 4.5).toFixed(1) + '" text-anchor="end" font-size="13" fill="var(--band-muted)">' + n + "</text>";
+    }).join("");
+    return '<svg class="paces" viewBox="0 0 206 108" role="img" aria-label="Average force curve' + (blocks ? " of the hard blocks" : "") + ", " + thousands(force.count) + " strokes. Peak " + a.peak + " newton, stroke length " + cm + '">' + axis +
+      '<path d="' + strokePath(a, X, Y) + '" fill="var(--accent)" fill-opacity="0.26" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/><path d="M' + left + " " + base + 'H206" stroke="var(--band-line)"/>' +
+      '<circle cx="' + x.toFixed(1) + '" cy="' + Y(a.peak) + '" r="4.5" fill="var(--text)"/><text x="' + Math.max(left + 24, x).toFixed(1) + '" y="18" text-anchor="middle" font-size="16" font-weight="600" fill="var(--text)">' + a.peak + " N</text>" +
       (blocks ? '<text x="0" y="106" font-size="14" fill="var(--band-muted)">Hard blocks</text>' : "") +
       '<text x="' + Math.min(W - 24, X(a.len)).toFixed(1) + '" y="106" text-anchor="middle" font-size="16" fill="var(--soft)">' + cm + "</text></svg>";
   }
@@ -941,15 +1083,15 @@
   function forceNumbers(force, type) {  // the average stroke over the strongest one, and their numbers side by side
     var a = force.avg, b = force.best;
     function line(name, one, two) { return "<div><span>" + name + "</span><b>" + one + "</b><b>" + two + "</b></div>"; }
-    return "<section>" + heading("Average force curve in newtons") + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (type === "hiit" || type === "pyramid" ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
+    return "<section>" + heading("Average force curve in newtons") + NOW + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (type === "hiit" || type === "pyramid" ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
       line("Peak force", a.peak + " N", b.peak + " N") + line("Peak comes at", a.at + " %", b.at + " %") +
-      line("Stroke length", a.len.toFixed(2) + " m", b.len.toFixed(2) + " m") + line("Work per stroke", a.work + " J", b.work + " J") + "</div></section>";
+      line("Stroke length", Math.round(a.len * 100) + " cm", Math.round(b.len * 100) + " cm") + line("Work per stroke", a.work + " J", b.work + " J") + "</div></section>";
   }
 
   function powerCurve(d) {  // the best average power for each length of time
     var best = bestPowers(d.rowing || {}).filter(function (b) { return b[1] > 0; });
     if (best.length < 2) return "";
-    return "<section>" + heading("Power curve, best average in watts") + powerGraph((gLines[d.id] || {}).curve || [], best, 436, 230, 15) + "</section>";
+    return "<section>" + heading("Power curve, best average in watts") + NOW + powerGraph((gLines[d.id] || {}).curve || [], best, 436, 230, 15) + "</section>";
   }
 
   function paceSteps(splits) { return splits.filter(function (x) { return x.pace_s > 0 && (x.full || x.lap_m >= 100); }); }
@@ -966,22 +1108,10 @@
       '<text x="0" y="106" font-size="16" fill="var(--soft)">0:00</text><text x="' + W + '" y="106" text-anchor="end" font-size="16" fill="var(--soft)">' + clock(end) + "</text></svg>";
   }
 
-  function paceChart(splits, W) {  // one step for every 500 m, faster is higher
+  function paceChart(splits, W) {  // one bar for every 500 m, faster is lower
     var s = paceSteps(splits);
     if (s.length < 2) return '<p class="hint">Too short for a chart.</p>';
-    var v = s.map(function (x) { return x.pace_s; }), lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), x = 0, d = "";
-    var metres = s.reduce(function (a, b) { return a + (b.lap_m || 500); }, 0), mid = [];
-    var y = function (p) { return hi > lo ? 24 + (p - lo) / (hi - lo) * 60 : 54; };
-    s.forEach(function (one, i) {
-      var to = x + (one.lap_m || 500) / metres * W;
-      d += (i ? "L" : "M") + x.toFixed(1) + " " + y(one.pace_s).toFixed(1) + "L" + to.toFixed(1) + " " + y(one.pace_s).toFixed(1);
-      mid.push((x + to) / 2); x = to;
-    });
-    var text = function (p, dy, bold) {
-      return '<text x="' + Math.max(18, Math.min(W - 18, mid[v.indexOf(p)])).toFixed(1) + '" y="' + (y(p) + dy).toFixed(1) + '" text-anchor="middle" font-size="16" fill="var(--' + (bold ? "text" : "soft") + ')"' + (bold ? ' font-weight="600"' : "") + ">" + clock(p) + "</text>";
-    };
-    return '<svg class="paces" viewBox="0 0 ' + W + ' 108" role="img" aria-label="Pace of every 500 metres, faster is higher. Fastest ' + clock(lo) + ", slowest " + clock(hi) + '"><path d="M0 107H' + W + '" stroke="var(--band-line)"/><path d="' + d +
-      '" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/>' + text(lo, -8, true) + (hi > lo ? text(hi, 20) : "") + "</svg>";
+    return paceBars(s.map(function (x) { return x.pace_s; }), s.map(function (x) { return thousands(x.full ? Math.round(x.distance_m / 500) * 500 : x.distance_m); }), "Metres", W, W < 300 ? 130 : 170, W < 300 ? 13 : 14);
   }
 
   // --- the graphs of the full page: one below the other over the same time, with one cursor for all ---
@@ -1069,24 +1199,29 @@
 
   function zonesOf(d) {
     var ld = d.load || {}, guest = "This was rowed as Guest.";
-    function part(name, z, which, why) { return "<section>" + heading(name) + (z ? zoneLines(z, which) : '<p class="hint">' + (d.athlete ? why : guest) + "</p>") + "</section>"; }
-    return part("Time in heart rate zones", ld.hr_zones, "h", "Needs a strap and your max heart rate (tap your name at the top).") +
-      part("Time in power zones", ld.power_zones, "p", "Needs your FTP (tap your name at the top).");
+    var r = d.rowing || {}, hz = r.hr_zones || {};                           // the summary's averages, so both pages say the same
+    function share(value, of, what, unit) { return value && of ? '<p class="hint zavg">Average is ' + Math.round(100 * value / of) + " % of your " + what + ", " + of + " " + unit + "</p>" : ""; }
+    function part(name, z, which, why, avg) { return "<section>" + heading(name) + (z ? zoneLines(z, which) + avg : '<p class="hint">' + (d.athlete ? why : guest) + "</p>") + "</section>"; }
+    return part("Time in heart rate zones", ld.hr_zones, "h", "Needs a strap and your max heart rate (tap your name at the top).", share(r.hr, hz.max_hr, "maximum", "bpm")) +
+      part("Time in power zones", ld.power_zones, "p", "Needs your FTP (tap your name at the top).", share(r.watts || d.avg_watts, ld.ftp, "FTP", "W"));
   }
 
   function allNumbers(d) {
-    var x = d.extras || {}, ld = d.load || {}, dash = "–", facts = [], force = forceOf(d);
+    var x = d.extras || {}, ld = d.load || {}, dash = "–", facts = [], force = forceOf(d), kg = wattsPerKg(d), beat = wattsPerBeat(d);
     function fact(name, value) { if (value) facts.push("<div><dt>" + name + "</dt><dd>" + value + "</dd></div>"); }
     fact("Rowed with", esc((LABELS[d.interface] || "Rower") + (d.water_l ? ", " + d.water_l + " L water" : "")));
     fact("Sent to", (d.outputs || []).map(function (o) { return LABELS[o] || esc(o); }).join(" and "));
     fact("Strokes", d.strokes && thousands(d.strokes));
     fact("Calories", d.kcal && d.kcal + " kcal");
+    fact("Average power", d.avg_watts && d.avg_watts + " W");
     fact("Max power", d.max_watts && d.max_watts + " W");
+    fact("Power per kg", kg && kg + " W/kg");
     fact("Max heart rate", d.max_hr && d.max_hr + " bpm");
+    fact("Watts per beat", beat && beat + " W/bpm");
     fact("Normalized power (NP)", ld.np && ld.np + " W");
     fact("Intensity (IF), FTP " + ld.ftp + " W", ld.intensity && ld.intensity.toFixed(2));
     fact("Training load (TSS)", ld.tss != null && String(Math.round(ld.tss)));
-    fact("Stroke length", x.stroke_length_cm && (x.stroke_length_cm / 100).toFixed(2) + " m");
+    fact("Stroke length", x.stroke_length_cm && Math.round(x.stroke_length_cm) + " cm");
     fact("Work per stroke", x.work_j && x.work_j + " J");
     fact(force ? "Highest peak force" : "Peak force", x.force_n && x.force_n + " N");
 
@@ -1119,10 +1254,11 @@
 
   function deleteTraining(id) {
     var t = trainings.filter(function (x) { return x.id === id; })[0];
-    var what = t ? tDate(t.start, true) + " " + tHour(t.start) + " (" + thousands(t.distance_m) + " m)" : "this training";
+    var what = t ? tDate(t.start) + " " + tHour(t.start) + " (" + thousands(t.distance_m) + " m)" : "this training";
     if (!confirm("Delete the training of " + what + "? Its FIT file is removed from the Pi.")) return;
     api("POST", "/api/trainings/delete", { id: id }).then(function () {
       if (tSel === id) { tSel = null; tDetail = null; }
+      delete tKnown[id];
       toast("Training deleted");
       if (tFull) leaveFull();
       loadTrainings();
@@ -1132,9 +1268,13 @@
   $("view-trainings").addEventListener("click", function (e) {
     var del = e.target.closest("[data-del]");
     if (del) { deleteTraining(del.dataset.del); return; }
+    var link = e.target.closest("[data-summary]");
+    if (link) { openSummary(e, link, link.dataset.summary); return; }
     if (e.target.closest("[data-open]")) { openFull(tSel); return; }
+    if (e.target.closest("[data-compare]")) { var one = tSel; leaveFull(); choose([one]); return; }
     var row = e.target.closest("[data-id]");
-    if (row) {
+    if (row && tPicked) tick(row.dataset.id);
+    else if (row) {
       selectTraining(row.dataset.id);
       if (window.matchMedia("(max-width: 860px)").matches) $("t-detail").scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -1149,7 +1289,7 @@
   $("t-sort").addEventListener("change", function () { tSort = SORTS[this.value] ? this.value : "date"; tShown = PAGE; renderTrainings(); });
   $("t-prev").addEventListener("click", function () { tOffset--; tShown = PAGE; renderTrainings(); });
   $("t-next").addEventListener("click", function () { if (tOffset < 0) tOffset++; tShown = PAGE; renderTrainings(); });
-  function openExport(on) { tExport = on; renderTrainings(); }
+  function openExport(on) { tExport = on; if (on) tPicked = null; renderTrainings(); }
   $("t-get").addEventListener("click", function () { openExport(!tExport); });
   $("tx-cancel").addEventListener("click", function () { openExport(false); $("t-get").focus(); });
   ["tx-fit", "tx-rowing"].forEach(function (id) {
@@ -1173,22 +1313,20 @@
   var maint = null;            // /api/maintenance
   var mSel = null;             // rower shown
   var mEdit = {};              // checks, rower or water: the form shown in place of the checks
+  var mLog = null;             // {check, all}: the dates shown in the list of checks; was: the one being changed
   var mPart = null;            // the part of the drawing shown below it: a check, or "water"
   var mLoading = false;
   var TYPE_SUB = { waterrower: "Water, chlorine, level, parts drawings", water: "Water and level", air: "Fan cleaning, chain oiling",
                    magnetic: "Mechanical checks", other: "Mechanical checks" };
 
   function mError(msg) { var el = $("m-error"); el.textContent = msg || ""; el.hidden = !msg; }
-  function dayText(t) { return t ? new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "–"; }
-  function shortDay(t) {
-    var d = new Date(t * 1000), now = new Date();
-    return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
-  }
-  function dateValue(t) {  // for <input type=date>
+  function dayText(t) { return t ? Dates.day(new Date(t * 1000)) : "–"; }
+  function dateValue(t) {  // for the date fields: 2026-12-23
     var d = t ? new Date(t * 1000) : new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
   function fromDate(v) { return v ? Math.round(new Date(v + "T12:00:00").getTime() / 1000) : null; }
+  function dayTime(v) { return v === dateValue() ? Date.now() / 1000 : fromDate(v); }   // today is now, another day its noon
   function ruleText(c) {
     var p = [];
     if (c.km) p.push(thousands(c.km * 1000) + " m");
@@ -1397,6 +1535,20 @@
         (c ? dueText(c) : days === null ? "Date not set" : days + (days === 1 ? " day old" : " days old")) + "</b></button>";
     }).join("") + "</div>";
   }
+  function countedFrom(c, day) { return (c.log.some(function (x) { return x.at === c.done_at; }) ? "Last done " : c.id === "chlorine" && curRower().water_changed ? "New water " : "Counting since ") + day(c.done_at); }
+  function doneLog(c) {  // the days the check was done, newest first, each to change or remove; water: only dates
+    var water = c.id === "water", open = mLog && mLog.check === c.id ? mLog : {}, few = 3, shown = open.all ? c.log : c.log.slice(0, few);
+    var form = function (t, m) {   // t 0: a date to add
+      return '<li class="edit"><div class="fields dated">' + Dates.field("ml-date", "Date", t ? dateValue(t) : "") +
+        (water ? "" : '<label>Metres on the rower then<input type="number" id="ml-m" min="0" step="1" value="' + (m >= 0 ? m : "") + '"></label>') +
+        '<span class="keys"><button type="button" class="key pri" data-logsave="' + t + '">Save</button><button type="button" class="key" data-logcancel>Cancel</button></span></div></li>';
+    };
+    return '<ul class="mlog" data-log="' + c.id + '" aria-label="' + esc(c.label) + ', dates done">' + shown.map(function (x) {
+      var t = x.at, m = Math.round(x.m), day = dayText(t);
+      if (open.was === t) return form(t, m);
+      return "<li><span>" + day + (m >= 0 ? "<small>at " + thousands(m) + " m</small>" : "") + '</span><span class="keys"><button type="button" class="link" data-logedit="' + t + '" aria-label="Change ' + day + '">Change</button><button type="button" class="link danger" data-logremove="' + t + '" aria-label="Remove ' + day + '">Remove</button></span></li>';
+    }).join("") + (open.was === 0 ? form(0) : "") + '</ul><div class="mall">' + (water || open.was === 0 ? "" : '<button type="button" class="link" data-logadd="' + c.id + '">Add a date</button>') + (c.log.length > few ? '<button type="button" class="link" data-logall="' + c.id + '">' + (open.all ? "Show fewer dates" : "Show all " + c.log.length + " dates") + "</button>" : "") + "</div>";
+  }
   function partInfo(r, list) {  // below the drawing: the chosen part, with Done
     if (mPart === "water") return waterFacts(r);
     var c = list.filter(function (x) { return x.id === mPart; })[0];
@@ -1404,16 +1556,17 @@
     var dyed = c.state === "paused";
     return mTitle(esc(c.label), "m-edit-checks", "Change intervals") + '<div class="mpart"><div><p class="num ' + c.state + '">' + dueText(c).replace(/^in /, "Due in ") + '</p>' +
       '<div class="meter"><i class="' + (c.state === "overdue" ? "over" : c.state === "soon" ? "due" : "") + '" style="width: ' + (dyed ? 0 : Math.max(1.5, Math.min(100, c.frac * 100)).toFixed(1)) + '%"></i></div>' +
-      '<p class="hint">' + (dyed ? "Water dyed blue: don't add chlorine" : ruleText(c) + (c.done_at ? ". Last done " + dayText(c.done_at) + ", " + thousands(c.since_m) + " m ago." : ".")) + "</p></div>" +
-      (dyed ? "" : '<button type="button" class="key pri" data-done="' + c.id + '" aria-label="' + esc(c.label) + ' done">Done</button>') + "</div>";
+      '<p class="hint">' + (dyed ? "Water dyed blue: don't add chlorine" : ruleText(c) + (c.done_at ? ". " + countedFrom(c, dayText) + ", " + thousands(c.since_m) + " m ago." : ".")) + "</p></div>" +
+      (dyed ? "" : '<button type="button" class="key pri" data-done="' + c.id + '" aria-label="' + esc(c.label) + ' done">Done</button>') + "</div>" + doneLog(c);
   }
 
   function checksList(list) {
     return mTitle("Checks", "m-edit-checks", "Change intervals") + (list.map(function (c) {
-      var dyed = c.state === "paused";
-      return '<div class="mcheck"><div><b>' + esc(c.label) + "</b><small>" + (dyed ? "Water dyed blue: don't add chlorine" : ruleText(c) + (c.done_at ? ", last " + shortDay(c.done_at) : "")) + "</small></div>" +
+      var dyed = c.state === "paused", open = !!mLog && mLog.check === c.id;
+      return '<div class="mcheck"><div><b>' + esc(c.label) + "</b><small>" + (dyed ? "Water dyed blue: don't add chlorine" : ruleText(c)) + "</small>" +
+        '<button type="button" class="link" data-logopen="' + c.id + '" aria-expanded="' + open + '">' + (c.log.length ? "Last done " + dayText(c.log[0].at) : "Not done yet") + "</button>" + "</div>" +
         '<div class="meter"><i class="' + (c.state === "overdue" ? "over" : c.state === "soon" ? "due" : "") + '" style="width: ' + (dyed ? 0 : Math.max(1.5, Math.min(100, c.frac * 100)).toFixed(1)) + '%"></i></div>' +
-        '<div class="due">' + dueText(c) + "</div>" + (dyed ? "<span></span>" : '<button type="button" class="key" data-done="' + c.id + '" aria-label="' + esc(c.label) + ' done">Done</button>') + "</div>";
+        '<div class="due">' + dueText(c) + "</div>" + (dyed ? "<span></span>" : '<button type="button" class="key" data-done="' + c.id + '" aria-label="' + esc(c.label) + ' done">Done</button>') + "</div>" + (open ? doneLog(c) : "");
     }).join("") || '<p class="hint">All checks are off. Turn some on under Change intervals.</p>');
   }
   function checksForm(r) {
@@ -1468,12 +1621,12 @@
       (r.type === "waterrower" ? '<label>Model<select id="mr-model"><option value="">Not set</option>' + options(maint.models, r.model) + "</select></label>" : "") + (isWater(r) ? levelField("mr-water", r) : "") +
       '<button type="button" class="key pri" id="mr-save">Save</button></div>' +
       (isWater(r) ? '<p class="hint">17 L is standard for a WaterRower, never above 19 L (see the sticker on the tank). The level is saved with every training.</p>' : "") +
-      '<section class="form"><div><h3>Metres on this rower</h3><p class="hint">Counted by PiRowFlo since ' + new Date(r.since * 1000).toLocaleDateString([], { month: "long", year: "numeric" }) + ", " + sessionsText(r.sessions) + ".</p></div>" +
+      '<section class="form"><div><h3>Metres on this rower</h3><p class="hint">Counted by PiRowFlo since ' + Dates.month(new Date(r.since * 1000)) + ", " + sessionsText(r.sessions) + ".</p></div>" +
       '<div class="fields"><label>Metres before PiRowFlo<input id="mo-start" type="number" min="0" step="1" value="' + Math.round(r.start_m) + '"></label><button type="button" class="key" id="mo-save">Save metres</button>' +
       '<button type="button" class="key danger" id="mo-reset">Reset lifetime</button></div></section>' + sensorsBlock(r) + "</div>";
   }
   function waterForm(r) {
-    return mTitle("New water", "mw-cancel", "Close") + '<div class="form"><div class="fields"><label>Date<input id="mw-date" type="date" max="' + dateValue() + '" value="' + dateValue() + '"></label>' + levelField("mw-level", r) +
+    return mTitle("New water", "mw-cancel", "Close") + '<div class="form"><div class="fields dated">' + Dates.field("mw-date", "Date", dateValue()) + levelField("mw-level", r) +
       '<label class="check"><input type="checkbox" id="mw-dyed"' + (r.dyed ? " checked" : "") + '>Water dyed blue</label><button type="button" class="key pri" id="mw-save">Save water change</button></div>' +
       '<p class="hint">The days in the tank and the chlorine tablet start again. Treat the new water as <a href="' + esc(maint.water_help) + '" target="_blank" rel="noopener">WaterRower says</a>.</p></div>';
   }
@@ -1482,7 +1635,8 @@
     return mTitle("Water", "mw-log", "New water") + "<p>" + (r.water_l ? r.water_l + " L, " : "") + (r.water_changed ? "new on " + dayText(r.water_changed) + " (" + r.days_in_tank + (r.days_in_tank === 1 ? " day" : " days") + " ago)" : "last change not logged") +
       ". " + r.tablets + (r.tablets === 1 ? " chlorine tablet" : " chlorine tablets") + " since.</p>" +
       '<div class="msensor"><span>Water dyed blue</span><button type="button" class="switch" role="switch" aria-checked="' + r.dyed + '" id="mw-dyedsw" aria-label="Water dyed blue"><i></i></button></div>' +
-      (r.dyed ? '<p class="mwarn">Don\'t add chlorine to dyed water. Its reminder is paused.</p>' : "");
+      (r.dyed ? '<p class="mwarn">Don\'t add chlorine to dyed water. Its reminder is paused.</p>' : "") +
+      (r.water_log.length ? doneLog({ id: "water", label: "New water", log: r.water_log.map(function (t) { return { at: t }; }).reverse() }) : "");
   }
   function rowerFacts(r) {
     var model = r.type === "waterrower" && r.model ? maint.models[r.model].replace(/ \(.*/, "") : "", names = r.sensors.map(function (x) { return x.name; });
@@ -1550,7 +1704,7 @@
       title = job.total ? "Restoring training " + Math.min(job.done + 1, job.total) + " of " + job.total : "Restoring…";
       text = "Leave the Pi on. If the power fails, restore the same file again."; bar = job.total ? job.done / job.total * 100 : 0;
     } else if (found) {
-      title = "Backup" + (found.created ? " of " + tDate(found.created, true) : "");
+      title = "Backup" + (found.created ? " of " + tDate(found.created) : "");
       text = count(found.trainings, "training", "trainings") + ", " + count(found.athletes, "athlete", "athletes") + ". " +
         (found.add ? thousands(found.add) + " will be added to this Pi" : "All trainings are on this Pi already") +
         (found.left_out ? ", the " + thousands(found.left_out) + " oldest don't fit" : "") + ". " +
@@ -1618,7 +1772,7 @@
     setText("r-text", (n > 1 ? "All " + thousands(n) + " trainings" : "All trainings") + ", athletes, totals, saved devices, maintenance and other settings are deleted from this Pi. This can't be undone.");
     setText("r-tip", bk && bk.sending ? "The backup is being downloaded…" : "Tip: make a backup first. " +
       (!bk ? "" : !bk.last ? "There is none yet." : bk.new ? count(bk.new, "training is", "trainings are") + " not in a backup yet." :
-        "The last one is of " + tDate(bk.last, true) + ". Settings you changed since are not in it."));
+        "The last one is of " + tDate(bk.last) + ". Settings you changed since are not in it."));
     var error = running ? "Stop the connection first." : rError;
     setText("r-error", error); $("r-error").hidden = !error;
     setText("r-yes", rBusy ? "Deleting…" : "Yes, delete everything");
@@ -1653,20 +1807,47 @@
   } catch (e) { /* private mode */ }
 
   $("view-maintenance").addEventListener("change", function (e) {
-    var t = e.target;
+    var t = e.target.dataset.partOf ? Dates.changed(e.target) : e.target;
+    if (t.id === "ml-date" && t.value && $("ml-m")) {      // the odometer's value on that day, still to be corrected by hand
+      var day = t.value;
+      $("ml-m").value = "";
+      api("GET", "/api/maintenance/metres?rower=" + encodeURIComponent(mSel) + "&at=" + dayTime(day)).then(function (data) {
+        if ($("ml-m") && $("ml-date").value === day && !$("ml-m").value && data.m !== null) $("ml-m").value = data.m;
+      }).catch(function () {});               // left empty, the Pi fills it in when saving
+    }
     if (t.dataset && t.dataset.assign) mAction("assign", { sensor: t.dataset.assign, rower: t.value });
   });
   $("view-maintenance").addEventListener("click", function (e) {
     var t = e.target.closest("button, [data-part]");
     if (!t) return;
     var r = curRower();
-    if (t.dataset.rower) { mSel = t.dataset.rower; mEdit = {}; mAction("select", { rower: mSel }); return; }
-    if (t.dataset.part) { mPart = t.dataset.part; mEdit = {}; renderMaint(); $("m-main").scrollIntoView({ block: "nearest" }); return; }
+    if (t.dataset.rower) { mSel = t.dataset.rower; mEdit = {}; mLog = null; mAction("select", { rower: mSel }); return; }
+    if (t.dataset.part) { mPart = t.dataset.part; mEdit = {}; mLog = null; renderMaint(); $("m-main").scrollIntoView({ block: "nearest" }); return; }
     if (t.dataset.type) { mAction("rower", { type: t.dataset.type }); return; }
     if (t.dataset.done) {
       var c = r.checks.filter(function (x) { return x.id === t.dataset.done; })[0];
       var q = t.dataset.done === "chlorine" ? "Log a chlorine tablet added today?" : "Mark \"" + (c ? c.label : t.dataset.done) + "\" as done today?";
-      if (confirm(q)) mAction("done", { check: t.dataset.done }).then(function (ok) { if (ok) toast("Marked as done"); });
+      if (confirm(q)) mAction("done", { check: t.dataset.done }).then(function (ok) { if (ok) toast("Done today, date saved"); });
+      return;
+    }
+    var log = t.closest("[data-log]"), check = log && log.dataset.log, d = t.dataset;
+    if (d.logopen) { mLog = mLog && mLog.check === d.logopen ? null : { check: d.logopen }; renderMaint(); return; }
+    if (d.logall) { mLog = { check: d.logall, all: !(mLog && mLog.check === d.logall && mLog.all) }; renderMaint(); return; }
+    if (d.logedit) { mLog = { check: check, all: !!mLog && mLog.check === check && mLog.all, was: Number(d.logedit) }; renderMaint(); document.querySelector("[data-part-of=ml-date]").focus(); return; }
+    if (d.logadd) { mLog = { check: d.logadd, all: !!mLog && mLog.check === d.logadd && mLog.all, was: 0 }; renderMaint(); document.querySelector("[data-part-of=ml-date]").focus(); return; }
+    if ("logcancel" in d) { mLog.was = null; renderMaint(); return; }
+    if (d.logsave) {
+      var day = $("ml-date").value, was = Number(d.logsave);
+      if (!day) { toast("Choose a day, month and year"); return; }
+      if (day > dateValue()) { toast("This date is still to come"); return; }
+      var at = was && day === dateValue(was) ? was : dayTime(day);
+      (check === "water" ? mAction("change_water", { was: was, at: at }) : mAction(was ? "change_done" : "done", { check: check, was: was, at: at, m: $("ml-m").value }))
+        .then(function (ok) { if (ok) { if (mLog) mLog.was = null; renderMaint(); toast("Saved"); } });
+      return;
+    }
+    if (d.logremove) {
+      if (confirm("Remove " + dayText(Number(d.logremove)) + "? " + (check === "water" ? "The water" : "The check") + " then counts from the date before it again."))
+        mAction(check === "water" ? "remove_water" : "remove_done", { check: check, was: Number(d.logremove) }).then(function (ok) { if (ok) toast("Date removed"); });
       return;
     }
     var row = t.closest("[data-check]");
@@ -1714,6 +1895,7 @@
       case "mw-log": mEdit = { water: true }; renderMaint(); break;
       case "mw-cancel": mEdit.water = false; renderMaint(); break;
       case "mw-save":
+        if ($("mw-date").value > dateValue()) { toast("This date is still to come"); break; }
         mAction("water", { at: fromDate($("mw-date").value), water_l: $("mw-level").value, dyed: $("mw-dyed").checked })
           .then(function (ok) { if (ok) { mEdit.water = false; renderMaint(); toast("Water change saved"); } });
         break;
@@ -1867,6 +2049,29 @@
     var b = e.target.closest("[data-ath]");
     if (b) athAction("current", { id: b.dataset.ath }).catch(function (err) { showError(err.message); });
   });
+
+  // --- Settings: how times and dates are written (for all devices, saved on the Pi: dates.js) ---
+  function markDates() {
+    setSeg("o-clock", Dates.format().clock);
+    setSeg("o-dates", Dates.format().dates);
+  }
+  [["o-clock", "clock"], ["o-dates", "dates"]].forEach(function (o) {
+    document.querySelectorAll("#" + o[0] + " button").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var f = {};
+        f[o[1]] = b.dataset.v;
+        api("POST", "/api/dates", f).then(function (data) { Dates.pick(data.dates); }).catch(function (e) { toast("Could not save: " + e.message); });
+      });
+    });
+  });
+  window.addEventListener("pirowflo-dates", function () {
+    markDates();
+    if (away()) return;                 // drawn afresh when these pages come back
+    render(); renderTrainings();
+    tCompared = ""; loadCompare();
+    if (maint && !$("ml-date") && !$("mw-date")) renderMaint();     // a date being filled in stays
+  });
+  markDates();
 
   // --- Settings: day / night mode and the colour (per browser) ---
   function markTheme() {
