@@ -396,7 +396,7 @@ def test_the_small_screen_shows_the_saved_numbers():
     import ui
 
     class Fake:
-        busy, state, program, ip = None, "RUNNING", "p", None
+        busy, state, program, ip, saver_minutes = None, "RUNNING", "p", None, 5
 
         def adopt(self, program):
             return False
@@ -404,8 +404,11 @@ def test_the_small_screen_shows_the_saved_numbers():
         def reload_if_changed(self):
             pass
 
+        def refresh(self):
+            pass
+
     status = Fake()
-    app = ui.App(Fake(), None, status, Fake(), clock=lambda: 1000)
+    app = ui.App(Fake(), None, status, Fake(), Fake(), clock=lambda: 1000)
 
     def show(metres, seconds, ready="ready", result=None):
         status.live = {"values": {"spm": 0 if ready == "tap" else 24, "watts": 150, "distance_m": metres, "elapsed_s": seconds},
@@ -416,6 +419,6 @@ def test_the_small_screen_shows_the_saved_numbers():
     assert show(2999, 762) is None
     assert show(3002, 763, "tap")["distance_m"] == 3002          # the values that came with the end count
     result = {"elapsed_s": 763, "distance_m": 3000, "avg_pace_s": 127, "avg_watts": 151}
-    assert show(3002, 763, "tap", result) == result              # saved a moment later
+    assert show(3002, 763, "tap", result) == dict(result, record=False)              # saved a moment later
     app.handle("press")
     assert show(3002, 763, "tap", result) is None                # put away: it doesn't come back

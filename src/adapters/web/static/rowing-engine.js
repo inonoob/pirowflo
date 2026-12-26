@@ -116,7 +116,9 @@
       var h = run.hrs[run.hrs.length - 1];
       if (!h || t - h[0] >= 2) run.hrs.push([Math.round(t), v.heart_rate]);
     }
+    if (v.ratio) run.ratio = true;       // this rower tells it: its place stays, also in a rest
     addStroke(run, v);
+    setBehind(run);
     return run.i !== ends;
   }
 
@@ -126,6 +128,7 @@
     var ends = run.i;
     run.t = Math.max(run.t, (now - run.t0) / 1000);
     advance(run, run.t, run.d, run.t, run.d);
+    setBehind(run);
     return run.i !== ends;
   }
 
@@ -142,6 +145,46 @@
         endPart(run, d > d0 ? Math.max(run.partT, t0 + (t - t0) * (de - d0) / (d - d0)) : t, de);
       }
     }
+  }
+
+  // --- the race against the target pace ------------------------------------------------------
+  // The target is a second boat that rows at exactly the target pace, or at the average pace of your best
+  // row at this distance or time (run.best; the parts then have that pace). In a distance or time training
+  // it starts with you, in the others with every hard block. null without a target.
+  // lead: metres you are ahead (below 0: behind), secs: the same in seconds at the target pace.
+  function ahead(run) {
+    var p = run.parts[run.i];
+    if (run.alone || !p || !p.pace || !run.started) return null;
+    // Your distance comes in steps, about once a second: compare at the last step, or the other boat
+    // would always look a bit too far ahead. When you stop, it rows on.
+    var at = Math.max(run.seenT || 0, run.t - 1.5), all = whole(run), speed = 500 / p.pace;
+    var lead = run.d - (all ? 0 : run.partD) - speed * Math.max(0, at - (all ? 0 : run.partT));
+    return { lead: lead, secs: lead / speed };
+  }
+  // Red once you are half a second behind, green again when level: no flicker around the target
+  function setBehind(run) { var a = ahead(run); run.behind = !!a && a.secs < (run.behind ? 0 : -0.5); }
+
+  // Was a finished part rowed at the target pace or faster? In whole seconds, as the paces are shown.
+  function kept(run, i) {
+    var p = run.parts[i], m = run.marks[i], from = i ? run.marks[i - 1] : [0, 0];
+    return !!p.pace && !!m && m[1] > from[1] && Math.round((m[0] - from[0]) / (m[1] - from[1]) * 500) <= Math.round(p.pace);
+  }
+
+  // For the bar: how full every part is with you (me) and with the other boat (boat), 0 to 1.
+  // won: true or false once a part with a target is finished. null without a race
+  // (run.alone: it is switched off).
+  function race(run) {
+    if (run.alone || !run.parts.some(function (p) { return p.pace; })) return null;
+    var a = ahead(run), all = whole(run), from = 0;
+    var share = function (x, size) { return Math.min(1, Math.max(0, x / size)); };
+    return { ahead: a, behind: !!run.behind, parts: run.parts.map(function (p, i) {
+      var size = p.m || p.s, start = all ? from : p.m ? run.partD : run.partT, me = p.m ? run.d : run.t;
+      from += size;
+      var here = all || i === run.i;
+      return { pace: p.pace, won: i < run.i && p.pace ? kept(run, i) : null,
+        me: i < run.i ? 1 : i > run.i ? 0 : share(me - start, size),
+        boat: a && here ? share(me - (p.m ? a.lead : a.secs) - start, size) : i < run.i ? 1 : 0 };
+    }) };
   }
 
   function skip(run) { if (run.started && run.parts[run.i] && !whole(run)) endPart(run, run.t, run.d); }
@@ -203,11 +246,19 @@
         var end = isD ? run.t + left / v : run.d + left * v;
         var lead = !rec ? 0 : isD ? rec * share - run.t : run.d - rec * share, L = Math.round(Math.abs(lead));
         o.line = "Finish " + (isD ? "in " + clock(end) : "at " + metres(end)) +
-          (!rec ? "" : L < 1 ? ", level with your record" : ", " + (isD ? L + " s" : metres(L)) + (lead > 0 ? " ahead of" : " behind") + " your record");
+          (!rec || run.best ? "" : L < 1 ? ", level with your record" : ", " + (isD ? L + " s" : metres(L)) + (lead > 0 ? " ahead of" : " behind") + " your record");
       }
       if (left <= (isD ? 1000 : 300) && total > (isD ? 1000 : 300)) o.line2 = isD ? "Last 1.000 m, start to push" : "Last 5 minutes, start to push";
       if (last && left <= (isD ? 100 : 20)) o.line2 = "Everything you have left!";
       else if (last && total > (isD ? 500 : 120)) o.line2 = isD ? "Last 500 m, empty the tank!" : "Last 2 minutes, empty the tank!";
+      var gap = ahead(run);
+      if (gap) {
+        var g = Math.round(Math.abs(isD ? gap.secs : gap.lead)), other = run.best ? "your record" : "the target";
+        o.gap = !g ? "level with " + other : (isD ? g + " s" : metres(g)) + (gap.lead > 0 ? " ahead of" : " behind") + " " + other;
+        // beside the push message, without its "Last 500 m": there is no room for both
+        o.line2 = o.line2.replace(/^Last .*?, /, "").replace(/!?$/, o.line2 ? ", " : "") + o.gap;
+        o.line2 = o.line2[0].toUpperCase() + o.line2.slice(1);
+      }
       return o;
     }
     if (!p) { o.head = "Training done"; o.big = metres(Math.floor(run.d)); o.line = "Saving your session…"; return o; }
@@ -225,6 +276,6 @@
 
   root.RowingEngine = { dots: dots, metres: metres, clock: clock, span: span, amount: amount, DEFAULTS: DEFAULTS,
     build: build, planSeconds: planSeconds, planMetres: planMetres, newRun: newRun, whole: whole, feed: feed, tick: tick,
-    skip: skip, band: band };
+    skip: skip, band: band, race: race };
   if (typeof module !== "undefined") module.exports = root.RowingEngine;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -148,6 +148,12 @@ class Actions(threading.Thread):
                 label, commands = self.jobs.pop(0)
             self.busy = label
             for cmd in commands:
+                if callable(cmd):
+                    try:
+                        cmd()
+                    except Exception:
+                        logger.exception("%s failed", label)
+                    continue
                 try:
                     result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
                     logger.info("%s: %s", " ".join(cmd), (result.stdout + result.stderr).strip())

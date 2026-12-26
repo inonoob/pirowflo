@@ -140,6 +140,14 @@ def test_vo2max():
     assert rowing.vo2max(420, 2000, ALEX) == round((10.96 * 2.8 * (2000 / 420) ** 3 + 1168) / 80, 1)
     assert rowing.vo2max(420, 2000, dict(ALEX, weight_kg=None)) is None
     assert rowing.vo2max(100, 500, ALEX) is None               # too short
+    done = {"type": "distance", "done": True, "t": 420, "m": 2000}
+    assert rowing.vo2max_of(done, ALEX) == (rowing.vo2max(420, 2000, ALEX), None)
+    for r, who, why in ((done, athletes.GUEST, "Not for Guest"), (done, None, "The athlete was removed"),
+                        (done, dict(ALEX, sex=None), "Needs your weight and sex"),
+                        (dict(done, type="hiit"), ALEX, "Only for Distance and Time"),
+                        (dict(done, done=False), ALEX, "Stopped before the end"),
+                        (dict(done, t=100, m=500), ALEX, "Needs 4 min and 1.000 m")):
+        assert rowing.vo2max_of(r, who) == (None, why)
 
 
 def test_started_on_the_page_or_not():
@@ -159,6 +167,8 @@ def test_history():
     assert (rows[0]["type"], rows[0]["target"], rows[0]["t"]) == ("distance", 5000, 1290)      # rowed before this page
     h = rowing.history(rows, ALEX)
     assert h[1]["vo2max"] == h[2]["vo2max"] > h[3]["vo2max"]     # the best of 90 days
+    assert h[1]["vo2max_row"] > h[2]["vo2max_row"] == h[3]["vo2max_row"]      # each row its own, for the Progress page
+    assert h[2]["vo2max_row"] < h[2]["vo2max"]
     assert rowing.history(rows, athletes.GUEST) == []
 
 
@@ -254,7 +264,7 @@ A.ok(!run.started && run.t === 0);
 let s = row(run, 100, 4.9);
 A.equal(run.marks.length, 0); let b = E.band(run, 5);
 A.equal(b.big, "510 m"); A.ok(/^Finish in 3:2\d, \d+ s ahead of your record$/.test(b.line), b.line); A.ok(!b.hard);
-row(run, 60, 4.9, s); b = E.band(run, 5); A.ok(b.hard); A.equal(b.line2, "Last 500 m, empty the tank!");
+row(run, 60, 4.9, s); b = E.band(run, 5); A.ok(b.hard); A.equal(b.line2, "Empty the tank, 3 s behind the target");
 A.ok(!b.three);
 s = row(run, 42, 4.9, s); b = E.band(run, 4.9); A.ok(b.three, b.big); A.equal(b.countName, "Stop watch in");
 { const at = Math.max(0, Math.ceil(1000 / 4.9 - run.t)); A.equal(b.count, at); }
@@ -273,6 +283,28 @@ row(run, 12, 4, s); A.equal(E.band(run, 4).head, "Training done"); A.equal(run.m
 // parts in metres count down by the pace
 run = E.newRun("pyramid", E.build("pyramid", { unit: "dist", lo: 250, hi: 250, rest: 0, rule: "fixed", warm: 0, cool: 0, pace: 110 }), 0, 1);
 row(run, 48, 5); b = E.band(run, 5); A.equal(b.big, "10 m"); A.equal(b.count, 2); A.ok(b.three);
+// the race against the target pace: behind it, with a slow and a fast 500 m, then in front
+run = E.newRun("distance", E.build("distance", { m: 2000, pace: 125 }), 0, 1);      // target 4 m/s
+A.equal(E.race(run).ahead, null);
+s = row(run, 150, 3.5); let r = E.race(run);
+A.deepEqual(r.parts.map(x => x.won), [false, null, null, null]); A.ok(r.behind); A.ok(Math.abs(r.ahead.lead + 75) < 4, r.ahead.lead);
+A.ok(r.parts[1].boat > r.parts[1].me && r.parts[1].boat < 0.25); A.equal(r.parts[0].boat, 1); A.equal(E.band(run, 4).gap, "19 s behind the target");
+s = row(run, 160, 5, s); r = E.race(run);
+A.deepEqual(r.parts.map(x => x.won), [false, true, null, null]); A.ok(!r.behind && r.ahead.lead > 70);
+A.ok(r.parts[2].boat < r.parts[2].me && r.parts[2].boat > 0); A.ok(/ ahead of the target$/.test(E.band(run, 5).line2));
+s.t += 60; E.feed(run, { distance_m: s.d, strokes: 400, kcal: 0 }, s.t * 1000); A.ok(run.behind);      // it rows on while you rest
+// exactly at the target pace: level and green, although the metres come in steps
+run = E.newRun("time", E.build("time", { min: 20, pace: 125 }), 0, 1); row(run, 330, 4); r = E.race(run);
+A.ok(!run.behind); A.equal(r.parts[0].won, true); A.ok(Math.abs(r.parts[1].boat - r.parts[1].me) < 0.01); A.equal(E.band(run, 4).line2, "Level with the target");
+// against your best: 500 s for 2.000 m, so at 125 on average
+run = E.newRun("distance", E.build("distance", { m: 2000, pace: 500 / 2000 * 500 }), 500, 1); run.best = true;
+row(run, 150, 3.5); b = E.band(run, 4); A.equal(b.line2, "19 s behind your record"); A.ok(/^Finish in [\d:]+$/.test(b.line), b.line);
+run.alone = true; A.equal(E.race(run), null); b = E.band(run, 4); A.equal(b.line2, ""); A.ok(!b.gap);      // switched off
+// every hard block is a race of its own, pauses and Just row have none
+run = E.newRun("hiit", E.build("hiit", { hard: 20, easy: 10, rounds: 3, warm: 0, cool: 0, pace: 125 }), 0, 1);
+s = row(run, 25, 5); A.equal(E.race(run).ahead, null); s = row(run, 15, 3, s); r = E.race(run);
+A.deepEqual(r.parts.map(x => x.won), [true, null, null, null, null]); A.ok(r.behind && r.ahead.lead > -15);
+A.equal(E.race(E.newRun("free", [], 0, 1)), null);
 // a reset monitor doesn't take metres away; a page opened late starts at the right time
 run = E.newRun("free", [], 0, 1); s = row(run, 10, 4); E.feed(run, { distance_m: 0, strokes: 0, kcal: 0 }, 11000); E.feed(run, { distance_m: 4, strokes: 1, kcal: 0 }, 12000); A.equal(run.d, 44);
 run = E.newRun("free", [], 0, 1); E.feed(run, { distance_m: 0, strokes: 0, kcal: 0 }, 0); E.feed(run, { distance_m: 200, strokes: 20, kcal: 0 }, 60000, 40); A.equal(run.t, 41);

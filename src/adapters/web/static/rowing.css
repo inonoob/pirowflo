@@ -43,6 +43,19 @@ button:disabled { opacity: 0.5; }
 .marks { display: flex; align-items: center; gap: 3px; }
 .marks > span { border-radius: 2px; overflow: hidden; }
 .marks > span > span { display: block; height: 100%; }
+/* The race against the target: always on the same dark lane, so its colours mean the same on every band */
+.stage { --race-won: #6FA886; --race-lost: #BF7B73; --race-lane: #0B0F15; }
+:root[data-theme="day"] .stage { --race-lane: #5B6878; }
+.race { display: flex; align-items: center; }
+.race > span { flex: 1 1 0; min-width: 0; position: relative; overflow: hidden; border-radius: 3px; background: var(--race-lane); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); transition: flex-grow .6s ease-out; }
+.race b { position: absolute; top: 0; bottom: 0; }
+.race .you { left: 0; background: #A8DCBA; }
+.race .behind { background: #E6BDB6; }
+.race .won { background: var(--race-won); }
+.race .lost { background: var(--race-lost); }
+.race .boat { box-sizing: border-box; background: rgba(11, 15, 21, 0.18); border-right: 3px solid #0B0F15; }
+.race .lead { background: rgba(255, 255, 255, 0.38); border-color: #FFFFFF; }
+@media (prefers-reduced-motion: reduce) { .race > span { transition: none; } }
 .profile { display: flex; align-items: flex-end; gap: 3px; }
 .profile span { border-radius: 2px 2px 0 0; }
 .zoneline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }

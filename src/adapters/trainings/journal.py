@@ -11,6 +11,11 @@ Two files use the same format, in the trainings folder:
 Lines: {"columns": [...]} first, then other {...} lines with facts about the session (a later one
 replaces the same fact) and one [...] line per second. The first column is the seconds since the
 start. The force curve is only written when it differs from the line before.
+{"strokes": [[stroke, seconds since the start, metres, drive in s, recovery in s], ...]} after a second:
+the pulls that ended since the second before it (SmartRow and S4; drive and recovery only from the S4).
+{"pulls": [drive in s, recovery in s]} after a second: the average of the last strokes, when it changed.
+Its name was "rhythm" while the drive of a SmartRow still ended too late (pulls_on_time() corrects those).
+Both are lines of their own, so files with and without them can be read by older and newer versions.
 """
 
 import fcntl
@@ -18,6 +23,8 @@ import gzip
 import json
 import os
 import time
+
+from adapters.smartrow import rhythm as smartrow_rhythm
 
 EVERY_S = 30
 COLUMNS = ("distance_m", "strokes", "kcal", "spm", "watts", "hr", "speed", "stroke_length", "work", "force")
@@ -33,8 +40,9 @@ def _short(v):
     return int(v) if v == int(v) else v
 
 
-def encode(records, start, curve=None):
-    """The lines of some records; curve: the one written before them. Returns (text, last curve)."""
+def encode(records, start, curve=None, rhythm=(0, 0)):
+    """The lines of some records; curve, rhythm: the ones written before them. Returns (text, last curve,
+    last rhythm)."""
     out = []
     for r in records:
         line = [_short(r["t"] - start)] + [_short(r[c]) for c in COLUMNS]
@@ -42,7 +50,14 @@ def encode(records, start, curve=None):
             curve = r.get("curve")
             line.append(curve)
         out.append(_dump(line))
-    return "".join(out), curve
+        if r.get("ends"):
+            out.append(_dump({"strokes": [[e[0], _short(e[1] - start)] + [v if v is None else _short(v) for v in e[2:]]
+                                          for e in r["ends"]]}))
+        now = (r.get("drive", 0), r.get("recovery", 0))
+        if now != rhythm:
+            rhythm = now
+            out.append(_dump({"pulls": [_short(v) for v in now]}))
+    return "".join(out), curve, rhythm
 
 
 def header(facts):
@@ -50,23 +65,40 @@ def header(facts):
 
 
 def decode(lines):
-    """(facts, records) with t in seconds since the start. Stops at a line that was cut off."""
-    facts, records, curve = {}, [], None
+    """(facts, records) with t in seconds since the start. Stops at a line that was cut off. The fact
+    old_pulls: they are from "rhythm" lines."""
+    facts, records, curve, rhythm = {}, [], None, (0, 0)
     for line in lines:
         try:
             data = json.loads(line)
             if isinstance(data, dict):
+                ends = data.pop("strokes", None)
+                if ends and records:
+                    records[-1]["ends"] = ends
+                if "rhythm" in data:
+                    data = {"pulls": data["rhythm"], "old_pulls": True}
+                if "pulls" in data:
+                    drive, recovery = rhythm = data.pop("pulls")
+                    if records:
+                        records[-1].update(drive=drive, recovery=recovery)
                 facts.update(data)
                 continue
             if len(data) > len(COLUMNS) + 1:
                 curve = data[len(COLUMNS) + 1]
-            r = dict(zip(COLUMNS, data[1:len(COLUMNS) + 1]), t=data[0], curve=curve)
-            if len(r) != len(COLUMNS) + 2:
+            r = dict(zip(COLUMNS, data[1:len(COLUMNS) + 1]), t=data[0], curve=curve, drive=rhythm[0], recovery=rhythm[1])
+            if len(r) != len(COLUMNS) + 4:
                 break
         except (ValueError, TypeError, IndexError):
             break
         records.append(r)
     return facts, records
+
+
+def pulls_on_time(records):
+    """Correct the pulls of a SmartRow session with old_pulls."""
+    for r in records:
+        if r["drive"] > smartrow_rhythm.LATE_S:
+            r["drive"], r["recovery"] = (_short(v) for v in smartrow_rhythm.on_time(r["drive"], r["recovery"]))
 
 
 def pack(session):
@@ -93,6 +125,7 @@ class Journal:
         if getattr(self, "file", None):
             self.file.close()
         self.file = self.path = self.curve = None
+        self.rhythm = (0, 0)
         self.count, self.facts, self.written_at = 0, {}, None
 
     def due(self, now):
@@ -108,7 +141,7 @@ class Journal:
             fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.file.write(header({}))
         new = {k: v for k, v in facts.items() if k not in self.facts or self.facts[k] != v}
-        text, self.curve = encode(records[self.count:], start, self.curve)
+        text, self.curve, self.rhythm = encode(records[self.count:], start, self.curve, self.rhythm)
         self.count = len(records)
         self.file.write((_dump(new) if new else "") + text)
         self.file.flush()
@@ -152,4 +185,6 @@ def left_over(folder):
             if not os.path.exists(path):
                 continue
             facts, records = decode(f)
+            if facts.pop("old_pulls", None) and facts.get("interface") == "sr":
+                pulls_on_time(records)
             yield path, facts, records

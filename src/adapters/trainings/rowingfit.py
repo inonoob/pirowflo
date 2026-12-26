@@ -6,8 +6,9 @@ This one has one record per stroke ("stroke-boundary recording"), and carries wh
 programs know about in developer fields: drive length, work, force and the handle force curve of
 the stroke. What the rower doesn't measure is left out; without a SmartRow that is all of these.
 
-A record's time, distance and heart rate are from the moment the stroke was counted. Its other
-values are the last ones before the next stroke, because they can arrive a second later.
+A record's time, distance and heart rate are from the end of the pull, with milliseconds, if the
+rower tells that moment (SmartRow and S4), and else from the second the stroke was counted in. Its
+other values are the last ones before the next stroke, because they can arrive a second later.
 """
 
 import uuid
@@ -37,21 +38,29 @@ EXTRA = {fitfile.RECORD: [(52, "cadence256", "uint16", 256), (73, "enhanced_spee
          fitfile.LAP: [(23, "intensity", "enum", 1)]}
 # developer fields: (number, name, type, scale[, points]); the units are for their description
 SESSION_FIELDS = [(10, "RecordingStrategy", "uint8", 1)]
-RECORD_FIELDS = [(0, "DriveLength", "uint16", 1), (6, "AverageDriveForce", "uint16", 10),
+RECORD_FIELDS = [(0, "DriveLength", "uint16", 1), (1, "StrokeDriveTime", "uint16", 1),
+                 (3, "StrokeRecoveryTime", "uint16", 1), (6, "AverageDriveForce", "uint16", 10),
                  (7, "PeakDriveForce", "uint16", 10), (17, "PeakForcePositionNorm", "uint16", 100),
                  (18, "PeakForcePositionAbs", "uint16", 1), (19, "StrokeWork", "uint16", 1),
                  (60, "HandleForceCurve", "uint16", 10, CURVE_POINTS), (90, "InstrokeAbscissaType", "uint8", 1),
-                 (91, "InstrokeSampleInterval", "uint16", 1), (92, "InstrokePointCount", "uint8", 1)]
-UNITS = {"DriveLength": "mm", "AverageDriveForce": "N", "PeakDriveForce": "N", "PeakForcePositionNorm": "%",
+                 (91, "InstrokeSampleInterval", "uint16", 1), (92, "InstrokePointCount", "uint8", 1),
+                 (97, "TimestampMs", "uint16", 1)]
+UNITS = {"StrokeDriveTime": "ms", "StrokeRecoveryTime": "ms", "TimestampMs": "ms", "DriveLength": "mm",
+         "AverageDriveForce": "N", "PeakDriveForce": "N", "PeakForcePositionNorm": "%",
          "PeakForcePositionAbs": "mm", "StrokeWork": "J", "HandleForceCurve": "N", "InstrokeSampleInterval": "mm"}
 
 
 def _resample(curve, length_m):
-    """The curve as CURVE_POINTS points from the catch to the end of the drive."""
+    """The curve as CURVE_POINTS points from the catch to the end of the drive. On a drive that is
+    longer than the curve reaches, the points after its last value are None (not measured)."""
     out = []
+    longer = length_m > len(curve) * CURVE_STEP_M
     for i in range(CURVE_POINTS):
         x = i * length_m / (CURVE_POINTS - 1) / CURVE_STEP_M
         k = int(x)
+        if longer and x > len(curve) - 1:
+            out.append(None)
+            continue
         a = curve[k] if k < len(curve) else 0
         b = curve[k + 1] if k + 1 < len(curve) else 0
         out.append(a + (b - a) * (x - k))
@@ -78,15 +87,31 @@ def _handle(r):
     return out
 
 
-def strokes(records):
+def _moment(end, group, before, limit):
+    """Time, distance, heart rate and calories at the end of a pull. before: the stroke before it, limit:
+    the last record of the session (a set distance can be done in the middle of a pull)."""
+    _stroke, t, metres, drive, recovery = end
+    ms = int(min(max(t, before["exact"]), limit["t"]) * 1000)          # cut off, never rounded up
+    near = min(group, key=lambda r: abs(r["t"] - t))
+    out = {"t": ms // 1000, "exact": ms / 1000, "TimestampMs": ms % 1000, "calories": near["kcal"],
+           "distance": min(max(metres, before["distance"]), limit["distance_m"]), "heart_rate": near["hr"] or None}
+    if drive:
+        out["StrokeDriveTime"] = drive * 1000
+    if recovery:
+        out["StrokeRecoveryTime"] = recovery * 1000
+    return out
+
+
+def strokes(records, start=0):
     """One dict of record values per stroke; None or missing = not known."""
+    ends = {e[0]: e for r in records for e in r.get("ends") or ()}
     groups = []
     for r in records:
         if r["strokes"] > (groups[-1][0]["strokes"] if groups else 0):
             groups.append([r])
         elif groups:
             groups[-1].append(r)
-    out, before = [], None
+    out, before, prev = [], None, {"exact": start, "distance": 0.0}
     for group in groups:
         first, last = group[0], group[-1]
         rowing = next((r for r in reversed(group) if r["spm"] > 0), None)     # not the pause after it
@@ -95,6 +120,13 @@ def strokes(records):
              "calories": first["kcal"], "heart_rate": first["hr"] or None, "cadence": spm, "cadence256": spm,
              "speed": speed, "enhanced_speed": speed, "power": watts,
              "cycle_length16": speed * 60 / spm if speed and spm else None}
+        end = ends.get(first["strokes"])
+        if end:
+            s.update(_moment(end, group, prev, records[-1]))
+        else:
+            s["t"] = s["exact"] = max(s["t"], int(prev["exact"]))
+            s["distance"] = max(s["distance"], prev["distance"])
+        prev = s
         handle = (last["stroke_length"], last["work"], last["force"], last.get("curve"))
         if handle != before or not last.get("curve"):    # the same curve again: this stroke's was lost
             s.update(_handle(last))
@@ -106,7 +138,7 @@ def strokes(records):
 def activity(summary, records, parts=None, manufacturer=fitfile.MANUFACTURER_WATERROWER):
     """FIT bytes, or None without strokes. records: all seconds of the session, t in unix s;
     parts: [[kind, end in s, end in m], ...] of a pyramid or HIIT training (one lap each)."""
-    rows = strokes(records)
+    rows = strokes(records, summary["start"])
     if not rows:
         return None
     start, end = summary["start"], summary["end"]
@@ -128,13 +160,14 @@ def activity(summary, records, parts=None, manufacturer=fitfile.MANUFACTURER_WAT
     w.write(fitfile.SPORT, sport=fitfile.SPORT_FITNESS_EQUIPMENT, sub_sport=fitfile.SUB_SPORT_INDOOR_ROWING)
     w.write(fitfile.EVENT, timestamp=fitfile.fit_time(start), event=fitfile.EVENT_TIMER,
             event_type=fitfile.EVENT_TYPE_START, event_group=0)
-    events = [(r["t"], 0, i) for i, r in enumerate(rows)] + [(lap["end"], 1, i) for i, lap in enumerate(laps)]
+    events = [(r["exact"], 0, i) for i, r in enumerate(rows)] + [(lap["end"], 1, i) for i, lap in enumerate(laps)]
     for _t, is_lap, i in sorted(events):
         if is_lap:
             fitfile.write_lap(w, i, laps[i], intensity=INTENSITY[laps[i].get("kind", "work")])
         else:
             r = rows[i]
-            w.write(fitfile.RECORD, timestamp=fitfile.fit_time(r["t"]), **{k: v for k, v in r.items() if k != "t"})
+            w.write(fitfile.RECORD, timestamp=fitfile.fit_time(r["t"]),
+                    **{k: v for k, v in r.items() if k not in ("t", "exact")})
     w.write(fitfile.EVENT, timestamp=fitfile.fit_time(end), event=fitfile.EVENT_TIMER,
             event_type=fitfile.EVENT_TYPE_STOP_ALL, event_group=0)
     fitfile.write_end(w, summary, len(laps), {}, RecordingStrategy=STROKE_BOUNDARY)

@@ -158,6 +158,35 @@ class Recorder(threading.Thread):
             self.write_journal(now)
         if is_active and self.plan_done():
             self.end("done")
+        self.workout.goal = self.goal()
+
+    def goal(self):
+        """The training that is set, for the small screen, None without one. time_s and metres: rowed so
+        far, at: when that was. A distance (m) or a time (s) has the amount and what is left; a pyramid
+        or HIIT has the part that runs."""
+        with self.lock:
+            t = self.tracker
+            if t.active:
+                plan, ends = self.follower.plan, list(self.follower.ends)
+                rowed = {"m": t.records[-1]["distance_m"], "s": t.last_t - t.start_t}
+            else:
+                plan, ends, rowed = rowing.read_plan(time.time(), self.plan_path), [], {"m": 0, "s": 0}
+        if not plan:
+            return None
+        out = {"type": plan["type"], "set": plan["time"], "at": time.time(),
+               "time_s": round(rowed["s"], 1), "metres": round(rowed["m"], 1)}
+        parts, unit = plan["parts"], {"distance": "m", "time": "s"}.get(plan["type"])
+        if unit:
+            amount = sum(p.get(unit, 0) for p in parts)
+            out.update(amount=round(amount), left=round(max(0, amount - rowed[unit]), 1))
+        elif parts and len(ends) < len(parts):
+            i = len(ends)
+            part, unit = parts[i], "s" if "s" in parts[i] else "m"
+            begun = ends[-1][0 if unit == "s" else 1] if ends else 0
+            same = [k for k, p in enumerate(parts) if p["k"] == part["k"]]
+            out["part"] = {"k": part["k"], "unit": unit, "left": round(max(0, begun + part[unit] - rowed[unit]), 1),
+                           "n": same.index(i) + 1, "of": len(same), "next": parts[i + 1] if i + 1 < len(parts) else None}
+        return out
 
     def limit_m(self):
         """The rower's total at which the set distance of the session that just started is done;

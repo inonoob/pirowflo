@@ -369,7 +369,7 @@ def _restore_screen(data):
     for section, allowed in (("Pins", r"\d|1\d|2[0-7]"), ("PiRowFloSettings", r"[01]")):
         if old.has_section(section) and new.has_section(section):
             for key, value in old.items(section):
-                if re.fullmatch(allowed, value.strip()):
+                if re.fullmatch(r"\d{1,2}" if key == "saverminutes" else allowed, value.strip()):
                     new.set(section, key, value.strip())
     tmp = SCREEN_INI + ".tmp"
     with open(tmp, "w") as f:

@@ -28,3 +28,5 @@ S4MonitorOn = 1
 FTMSOn = 0
 BluetoothOn = 1
 AntplusOn = 0
+# the screensaver starts after so many minutes without use, 0 = never (System page)
+SaverMinutes = 5

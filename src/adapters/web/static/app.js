@@ -155,6 +155,7 @@
 
     if (!st) return;
     renderSystem(st.system);
+    markSaver(st.screen);
     renderBackup();
     renderLive();
     renderDevices(st, running);
@@ -1005,7 +1006,7 @@
     var dist = thousands(d.distance_m), time = clock(d.duration_s), long = dist.length + time.length;
     $("td-huge").className = "huge num" + (long > 12 ? " longer" : long > 10 ? " long" : "");
     setHtml("td-huge", "<span>" + dist + "<i> m</i></span><span>" + time + "</span>");
-    setHtml("td-stats", stat(tenths(d.pace_s), "/500 m", "Pace") + stat(d.avg_watts || dash, "W", "Power") + stat(d.avg_hr || dash, "bpm", "Heart rate") + stat(d.avg_spm || dash, "spm", "Stroke rate"));
+    setHtml("td-stats", stat(tenths(d.pace_s), "/500 m", "Pace") + stat(d.avg_watts || dash, "W", "Power") + stat(d.avg_hr || dash, "bpm", "Heart rate") + stat(spmOf(d.avg_spm), "spm", "Stroke rate"));
     setHtml("td-charts", charts(d));
     setHtml("td-acts", summaryKey(d) + '<button type="button" class="key pri" data-open>Details</button>' + files(d, " *"));
     setHtml("td-rfit-note", "* A second FIT file with every single stroke, after the open <a href=\"https://github.com/Rowing-Industry-Trade-Association/rowing-data-standard\" target=\"_blank\" rel=\"noopener noreferrer\">rowing data standard</a>. For Garmin Connect use FIT." + (d.rowing_fit ? "" : " No Rowing FIT" + (d.interface === "sr" && !forceOf(d) ? " or force curve" : "") + " for this one: its strokes were not saved one by one. Trainings you row from now on have it."));
@@ -1016,7 +1017,7 @@
     setHtml("tf-acts", summaryKey(d) + '<button type="button" class="key" data-compare>Compare</button>' + files(d));
     var kg = wattsPerKg(d), beat = wattsPerBeat(d);
     $("tf-stats").classList.toggle("more", !!(kg || beat));
-    setHtml("tf-stats", stat(dist, "m", "Distance") + stat(time, "", "Time") + stat(tenths(d.pace_s), "/500 m", "Pace") + stat(d.avg_spm || dash, "spm", "Stroke rate") +
+    setHtml("tf-stats", stat(dist, "m", "Distance") + stat(time, "", "Time") + stat(tenths(d.pace_s), "/500 m", "Pace") + stat(spmOf(d.avg_spm), "spm", "Stroke rate") +
       stat(d.avg_watts || dash, "W", "Power") + (kg && stat(kg, "W/kg", "Power per kg")) + stat(d.avg_hr || dash, "bpm", "Heart rate") + (beat && stat(beat, "W/bpm", "Watts per beat")));
     drawGraphs(d);
     var curves = (forceOf(d) ? forceNumbers(forceOf(d), d.rowing.type) : "") + powerCurve(d);
@@ -1139,12 +1140,16 @@
       { name: "Power", unit: "W", text: Math.round, avg: d.avg_watts, whole: true, least: 10, pts: steps("watts", function (s) { return s.watts; }) },
       { name: "Force", unit: "N", text: Math.round, avg: x.stroke_length_cm ? x.work_j / x.stroke_length_cm * 100 : 0, least: 10, pts: g ? steps("force") : [] },
       { name: "Heart rate", unit: "bpm", text: Math.round, avg: d.avg_hr, whole: true, least: 10, zones: zones, pts: steps("hr", function (s) { return s.hr; }) },
-      { name: "Stroke rate", unit: "spm", text: Math.round, avg: d.avg_spm, least: 5, pts: steps("spm", function (s) { return s.spm; }) },
-      { name: "Distance per stroke", unit: "m", text: function (v) { return v.toFixed(2); }, avg: d.strokes ? d.distance_m / d.strokes : 0, least: 1, pts: g ? steps("stroke_m") : [] }
+      { name: "Stroke rate", unit: "spm", text: function (v) { return v.toFixed(1); }, avg: d.avg_spm, least: 5, pts: steps("spm", function (s) { return s.spm; }) },
+      { name: "Distance per stroke", unit: "m", text: function (v) { return v.toFixed(2); }, avg: d.strokes ? d.distance_m / d.strokes : 0, least: 1, dots: true, pts: (g && g.strokes || []).map(function (s) { return [s[1], s[1], s[2], s[0]]; }) },
+      { name: "Pull and recovery", unit: "", text: ratio, avg: x.drive_s ? x.recovery_s / x.drive_s : 0, pull: true, pts: g ? steps("pull").map(function (p, i) { return [p[0], p[1], p[2] && g.recovery[i] ? g.recovery[i] / p[2] : null, p[2], g.recovery[i]]; }) : [] }
     ].filter(function (x) { return x.avg > 0 && x.pts.some(function (p) { return p[2] > 0; }); });
     gShown.id = d.id;
-    setHtml("tf-graphs", gShown.map(graph).join(""));
+    setHtml("tf-graphs", gShown.map(function (x) { return x.dots ? dotGraph(x) : x.pull ? pullGraph(x) : graph(x); }).join("") + pullBars(g && g.rhythm || []));
   }
+
+  function spmOf(v) { return v ? v.toFixed(1) : "–"; }
+  function ratio(v) { return "1 : " + v.toFixed(1); }
 
   function graph(x) {
     var v = x.pts.map(function (p) { return p[2]; }).filter(function (n) { return n != null; }).sort(function (a, b) { return a - b; });
@@ -1159,17 +1164,69 @@
       line += (up ? "L" : "M") + X(p[0]) + " " + y + "H" + X(p[1]); up = true;
       area[z] = (area[z] || "") + "M" + X(p[0]) + " 100V" + y + "H" + X(p[1]) + "V100Z";
     });
-    var grid = "", names = "", ticks = "", every = [5, 10, 20, 30, 60, 120, 300, 600, 900, 1800, 3600].filter(function (n) { return gSeconds / n <= 7; })[0] || 7200, t, n;
+    var colour = function (z) { return +z ? "var(--z" + z + ")" : "var(--accent)"; };
+    return frame(x, lo, hi, step, Y, times(),
+      Object.keys(area).map(function (z) { return '<path d="' + area[z] + '" fill="' + colour(z) + '" fill-opacity="' + (+z ? 0.75 : 0.3) + '"/>'; }).join("") +
+      '<path class="gline" d="' + line + '"' + (x.zones ? ' style="stroke: var(--text)"' : "") + '/><path class="gmean" d="M0 ' + Y(x.avg).toFixed(1) + 'H1000"/>');
+  }
+
+  function times() {  // the ticks of the time below a graph
+    var every = [5, 10, 20, 30, 60, 120, 300, 600, 900, 1800, 3600].filter(function (n) { return gSeconds / n <= 7; })[0] || 7200, out = "";
+    for (var t = 0; t < gSeconds * 0.96; t += every) out += '<span style="left: ' + (t / gSeconds * 100).toFixed(2) + '%">' + clock(t) + "</span>";
+    return out;
+  }
+
+  // What every graph has: name, scale from lo to hi, average, cursor. ticks: below it; body: the drawing, 1000 x 100
+  function frame(x, lo, hi, step, Y, ticks, body, key) {
+    var grid = "", names = "", n;
     for (n = 0; n <= Math.round((hi - lo) / step); n++) {
       var y = Y(lo + n * step).toFixed(1);
       grid += "M0 " + y + "H1000"; names += '<span style="top: ' + y + '%">' + (x.down ? clock(lo + n * step) : +(lo + n * step).toFixed(1)) + "</span>";
     }
-    for (t = 0; t < gSeconds * 0.96; t += every) ticks += '<span style="left: ' + (t / gSeconds * 100).toFixed(2) + '%">' + clock(t) + "</span>";
-    var avg = "Average " + x.text(x.avg) + " " + x.unit, colour = function (z) { return +z ? "var(--z" + z + ")" : "var(--accent)"; };
-    return '<section class="graph"><div class="bar"><h3>' + x.name + '</h3><span class="gnow"></span><span class="gavg">' + avg + '</span></div><div class="gbox"><div class="gy" aria-hidden="true">' + names + '</div><div class="gplot">' +
-      '<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="' + x.name + " over the session. " + avg + '"><path class="ggrid" d="' + grid + '"/>' +
-      Object.keys(area).map(function (z) { return '<path d="' + area[z] + '" fill="' + colour(z) + '" fill-opacity="' + (+z ? 0.75 : 0.3) + '"/>'; }).join("") +
-      '<path class="gline" d="' + line + '"' + (x.zones ? ' style="stroke: var(--text)"' : "") + '/><path class="gmean" d="M0 ' + Y(x.avg).toFixed(1) + 'H1000"/></svg><i class="gcur" hidden></i></div><div class="gbig" aria-hidden="true"><b class="num">' + x.text(x.avg) + "<i> " + x.unit + '</i></b>Average</div></div><div class="gx" aria-hidden="true">' + ticks + "</div></section>";
+    var avg = "Average " + x.text(x.avg) + " " + x.unit;
+    return '<section class="graph"><div class="bar"><h3>' + x.name + "</h3>" + (key || "") + '<span class="gnow"></span><span class="gavg">' + avg + '</span></div><div class="gbox"><div class="gy" aria-hidden="true">' + names + '</div><div class="gplot">' +
+      '<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="' + x.name + " over the session. " + avg + '"><path class="ggrid" d="' + grid + '"/>' + body + '</svg><i class="gcur" hidden></i></div><div class="gbig" aria-hidden="true"><b class="num">' + x.text(x.avg) + "<i> " + x.unit + '</i></b>Average</div></div><div class="gx" aria-hidden="true">' + ticks + "</div></section>";
+  }
+
+  // One dot for every stroke, and the average of the strokes around it as a line. pts: [second, second, value, stroke]
+  function dotGraph(x) {
+    var v = x.pts.map(function (p) { return p[2]; }).sort(function (a, b) { return a - b; }), last = x.pts[x.pts.length - 1][3];
+    var lo = Math.floor(v[Math.floor(v.length * 0.02)]), hi = Math.ceil(v[Math.ceil(v.length * 0.98) - 1]), step = 1;
+    if (hi === lo) hi++;
+    while ((hi - lo) / step > 4) { step++; lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; }
+    var X = function (p) { return (p[3] / last * 1000).toFixed(1); }, Y = function (n) { return (1 - Math.max(0, Math.min(1, (n - lo) / (hi - lo)))) * 100; };
+    var every = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].filter(function (n) { return last / n <= 7; })[0] || 5000, ticks = "";
+    for (var n = 0; n < last * 0.96; n += every) ticks += '<span style="left: ' + (n / last * 100).toFixed(2) + '%">' + thousands(n) + "</span>";
+    var line = x.pts.map(function (p, i) {
+      var near = x.pts.slice(Math.max(0, i - 7), i + 8), sum = near.reduce(function (a, q) { return a + q[2]; }, 0);
+      return X(p) + " " + Y(sum / near.length).toFixed(1);
+    });
+    return frame(x, lo, hi, step, Y, ticks, '<path class="gdots" d="' + x.pts.map(function (p) { return "M" + X(p) + " " + Y(p[2]).toFixed(1) + "h0"; }).join("") + '"/><path class="gline over" d="M' + line.join("L") + '"/>',
+      '<small class="gkey">One dot for every stroke</small>');
+  }
+
+  // The seconds of the pull with the recovery on top of it. pts: [from, to, ratio, pull, recovery]
+  function pullGraph(x) {
+    var top = Math.ceil(x.pts.reduce(function (a, p) { return Math.max(a, p[2] ? p[3] + p[4] : 0); }, 1)), step = top > 5 ? 2 : 1, low = "", high = "";
+    if (top % step) top++;
+    var Y = function (n) { return (1 - n / top) * 100; }, X = function (t) { return (t / gSeconds * 1000).toFixed(1); };
+    x.pts.forEach(function (p) {
+      if (!p[2]) return;
+      var a = Y(p[3]).toFixed(1), b = Y(p[3] + p[4]).toFixed(1), to = X(p[1]);
+      low += "M" + X(p[0]) + " 100V" + a + "H" + to + "V100Z"; high += "M" + X(p[0]) + " " + a + "V" + b + "H" + to + "V" + a + "Z";
+    });
+    return frame(x, 0, top, step, Y, times(), '<path d="' + high + '" fill="var(--part-next)"/><path d="' + low + '" fill="var(--accent)"/>', PULLS);
+  }
+  var PULLS = '<small class="gkey"><i class="sw" style="--c: var(--accent)"></i>Pull <i class="sw" style="--c: var(--part-next)"></i>Recovery, in seconds</small>';
+
+  function pullBars(rows) {  // the same as one bar for every 500 m, or longer pieces of a long row
+    if (!rows.length) return "";
+    var pieces = pullPieces(rows); rows = pieces.rows;
+    var most = Math.max.apply(null, rows.map(function (r) { return r[1] + r[2]; }));
+    var part = function (s, c) { return '<b class="' + c + '" style="width: ' + (s / most * 100).toFixed(1) + '%">' + s.toFixed(1) + " s</b>"; };
+    return '<section class="pulls"><div class="bar"><h3>Pull and recovery for every ' + thousands(pieces.metres) + " m</h3>" + PULLS + "</div>" + rows.map(function (r) {
+      return "<div><span>" + thousands(r[0]) + ' m</span><span class="pbar">' + part(r[1], "pull") + part(r[2], "rec") + '</span><b class="num">' + ratio(r[2] / r[1]) + "</b><span>" + (r[3] ? spmOf(r[3]) + " spm" : "") + "</span></div>";
+    }).join("") + '<p class="hint">The faster you stroke, the shorter the recovery gets. Elite rowers in <a href="https://ojs.ub.uni-konstanz.de/cpa/article/view/5293" target="_blank" rel="noopener noreferrer">a study</a> on a rowing machine: 1&nbsp;:&nbsp;2.0 at 20&nbsp;spm, 1&nbsp;:&nbsp;1.7 at 26&nbsp;spm and 1&nbsp;:&nbsp;1.3 at 34&nbsp;spm.</p></section>';
   }
 
   function zoneOf(hr, highs) {  // below zone 1 counts as zone 1
@@ -1182,11 +1239,13 @@
   function pointGraphs(e) {
     var plot = e.target.closest(".graph") && e.target.closest(".graph").querySelector(".gplot").getBoundingClientRect(), share = plot && (e.clientX - plot.left) / plot.width;
     if (!plot || share < 0 || share > 1) return hideCursor();
-    var t = share * gSeconds;
-    $("tf-graphs").querySelectorAll(".graph").forEach(function (el, i) {
-      var x = gShown[i], p = x.pts.filter(function (q) { return t >= q[0] && t <= q[1]; })[0], cur = el.querySelector(".gcur");
-      cur.hidden = false; cur.style.left = share * 100 + "%";
-      el.querySelector(".gnow").textContent = clock(t) + "  " + (p && p[2] != null ? x.text(p[2]) + " " + x.unit : "–");
+    var graphs = [].slice.call($("tf-graphs").querySelectorAll(".graph")), on = gShown[graphs.indexOf(e.target.closest(".graph"))], t = share * gSeconds;
+    function strokeAt(x, k, at) { return x.pts.reduce(function (a, q) { return Math.abs(q[k] - at) < Math.abs(a[k] - at) ? q : a; }, x.pts[0]); }
+    if (on.dots) t = strokeAt(on, 3, share * on.pts[on.pts.length - 1][3])[0];            // that one goes by strokes, the others by time
+    graphs.forEach(function (el, i) {
+      var x = gShown[i], p = x.dots ? strokeAt(x, 0, t) : x.pts.filter(function (q) { return t >= q[0] && t <= q[1]; })[0], cur = el.querySelector(".gcur");
+      cur.hidden = false; cur.style.left = 100 * (x.dots ? p[3] / x.pts[x.pts.length - 1][3] : t / gSeconds) + "%";
+      el.querySelector(".gnow").textContent = (x.dots ? "Stroke " + thousands(p[3]) : clock(t)) + "  " + (!p || p[2] == null ? "–" : x.pull ? p[3].toFixed(1) + " s and " + p[4].toFixed(1) + " s, " + ratio(p[2]) : x.text(p[2]) + " " + x.unit);
     });
   }
   function hideCursor() {
@@ -1213,6 +1272,7 @@
     fact("Sent to", (d.outputs || []).map(function (o) { return LABELS[o] || esc(o); }).join(" and "));
     fact("Strokes", d.strokes && thousands(d.strokes));
     fact("Calories", d.kcal && d.kcal + " kcal");
+    fact("VO2max", d.vo2max ? d.vo2max.toFixed(1) + " ml/kg/min" : d.vo2max_why && '<span class="why">' + esc(d.vo2max_why) + "</span>");
     fact("Average power", d.avg_watts && d.avg_watts + " W");
     fact("Max power", d.max_watts && d.max_watts + " W");
     fact("Power per kg", kg && kg + " W/kg");
@@ -1221,8 +1281,12 @@
     fact("Normalized power (NP)", ld.np && ld.np + " W");
     fact("Intensity (IF), FTP " + ld.ftp + " W", ld.intensity && ld.intensity.toFixed(2));
     fact("Training load (TSS)", ld.tss != null && String(Math.round(ld.tss)));
-    fact("Stroke length", x.stroke_length_cm && Math.round(x.stroke_length_cm) + " cm");
-    fact("Work per stroke", x.work_j && x.work_j + " J");
+    fact("Average stroke length", x.stroke_length_cm && Math.round(x.stroke_length_cm) + " cm");
+    fact("Average pull", x.drive_s && x.drive_s.toFixed(1) + " s");
+    fact("Average recovery", x.drive_s && x.recovery_s.toFixed(1) + " s");
+    fact("Average time per stroke", x.drive_s && (x.drive_s + x.recovery_s).toFixed(1) + " s");
+    fact("Average pull to recovery", x.drive_s && ratio(x.recovery_s / x.drive_s));
+    fact("Average work per stroke", x.work_j && x.work_j + " J");
     fact(force ? "Highest peak force" : "Peak force", x.force_n && x.force_n + " N");
 
     var splits = d.splits || [];
@@ -1235,7 +1299,7 @@
       w = Math.max(0, Math.min(100, w));
       table += '<div class="split"><span>' + thousands(s.full ? (i + 1) * 500 : s.distance_m) + " m</span><b>" + tenths(s.pace_s) + '</b><span class="meter"><i class="' +
         (s.full && paces.length > 1 && worst > best ? (s.pace_s === best ? "best" : s.pace_s === worst ? "worst" : "") : "") + '" style="width: ' + w.toFixed(0) + '%"></i></span><span>' +
-        clock(s.total_s) + "</span><span>" + (s.spm || dash) + "</span><span>" + (s.watts || dash) + "</span><span>" + (s.hr || dash) + "</span></div>";
+        clock(s.total_s) + "</span><span>" + spmOf(s.spm) + "</span><span>" + (s.watts || dash) + "</span><span>" + (s.hr || dash) + "</span></div>";
     });
     return "<section>" + heading("All numbers") + '<dl class="facts">' + facts.join("") + "</dl></section>" + (splits.length ? "<section>" + heading("500 m splits") + table + "</section>" : "");
   }
@@ -1330,17 +1394,26 @@
   function ruleText(c) {
     var p = [];
     if (c.km) p.push(thousands(c.km * 1000) + " m");
-    if (c.months) p.push(c.months + (c.months === 1 ? " month" : " months"));
+    if (c.weeks) p.push(c.weeks > 1 ? c.weeks + " weeks" : c.km ? "1 week" : "week");
+    else if (c.months) p.push(c.months + (c.months === 1 ? " month" : " months"));
     return p.length ? "Every " + p.join(" or ") : "No interval";
   }
-  function dueText(c) {  // what is left until the metres or the months are up, whichever comes first
+  function dueText(c) {  // what is left until the metres or the time are up, whichever comes first
     if (c.state === "paused") return "Paused";
     if (c.frac >= 1) return "Overdue";
-    if (!c.km && !c.months) return "–";
-    var month = 30.44 * 86400, m = c.km * 1000 - c.since_m;
-    if (c.km && (!c.months || c.since_m / (c.km * 1000) >= c.since_s / (c.months * month))) return "in " + thousands(m >= 10000 ? Math.floor(m / 1000) * 1000 : m) + " m";
-    var days = Math.ceil((c.months * month - c.since_s) / 86400), weeks = Math.floor(days / 7), months = Math.floor(days / 30.44);
+    if (!c.km && !c.every_s) return "–";
+    var m = c.km * 1000 - c.since_m;
+    if (c.km && (!c.every_s || c.since_m / (c.km * 1000) >= c.since_s / c.every_s)) return "in " + thousands(m >= 10000 ? Math.floor(m / 1000) * 1000 : m) + " m";
+    var days = Math.ceil((c.every_s - c.since_s) / 86400), weeks = Math.floor(days / 7), months = Math.floor(days / 30.44);
     return "in " + (days < 14 ? days + (days === 1 ? " day" : " days") : days < 61 ? weeks + " weeks" : months + " months");
+  }
+
+  function secondsLeft(c) {  // for metres: at the pace they were rowed since the last time
+    return Math.min(c.every_s ? c.every_s - c.since_s : Infinity, c.km && c.since_m ? (c.km * 1000 / c.since_m - 1) * c.since_s : Infinity);
+  }
+  function firstDue(a, b) {  // overdue ones first, the longest overdue on top; then the one that is due first; paused last
+    var group = function (c) { return c.state === "paused" ? 2 : c.state === "overdue" ? 0 : 1; }, x = secondsLeft(a), y = secondsLeft(b);
+    return group(a) - group(b) || (group(a) === 1 && x !== y ? (x < y ? -1 : 1) : b.frac - a.frac);
   }
 
   function loadMaint() {
@@ -1389,9 +1462,9 @@
       setHtml("m-main", '<p class="hint">Row one session with PiRowFlo and your rower shows up here, with its metres.</p>');
       return;
     }
-    var due = r.type ? r.checks.filter(function (c) { return c.on; }).sort(function (a, b) { return (a.state === "paused") - (b.state === "paused") || b.frac - a.frac; }) : [];
-    var next = due[0] && due[0].state !== "paused" && (due[0].km || due[0].months) ? due[0] : null;
-    if (drawn && mPart !== "water" && !due.some(function (c) { return c.id === mPart; })) mPart = due[0] ? due[0].id : "water";
+    var due = r.type ? r.checks.filter(function (c) { return c.on; }).sort(firstDue) : [];
+    var next = due[0] && due[0].state !== "paused" && (due[0].km || due[0].every_s) ? due[0] : null;
+    if (drawn && mPart !== "water" && !due.some(function (c) { return partOf(c) === mPart; })) mPart = due[0] ? partOf(due[0]) : "water";
     setText("m-next", next ? "Next: " + next.label : r.type ? "Checks" : "First");
     setText("m-when", next ? dueText(next) : r.type ? "All off" : "Pick your rower");
     var h = r.duration_s / 3600;
@@ -1428,6 +1501,10 @@
       bolts: { at: [1067, 655], from: [1375, 612], narrow: [1010, 800], place: "right2" }
     }
   };
+  // Checks without a place of their own on the drawing are with another one, under one label
+  var WITH = { belt: "strap", recoil: "strap", bungee: "strap", battery: "bolts" };
+  var TOGETHER = { strap: "Strap and bungee", bolts: "Bolts and batteries" };
+  function partOf(c) { return WITH[c.id] || c.id; }
   function hasDrawing(r) { return isWater(r) || r.type === "air"; }
   function fill(d) { return '<path d="' + d + '"/>'; }
   function open(d) { return '<path class="open" d="' + d + '"/>'; }
@@ -1518,7 +1595,9 @@
   }
   function rowerDrawing(r, list) {
     var by = {};
-    list.forEach(function (c) { by[c.id] = c; });
+    var several = {};
+    list.forEach(function (c) { var id = partOf(c); if (by[id]) several[id] = true; else by[id] = c; });   // the first one due
+    var water = r.water_state === "ok" ? "water" : r.water_state;
     var state = function (id) { return by[id] ? " " + by[id].state : ""; };
     var part = function (id, html) { return '<g data-part="' + id + '" class="p-' + id + state(id) + '">' + html + "</g>"; };
     var parts = isWater(r) ? PARTS.water : PARTS.fan;
@@ -1526,12 +1605,12 @@
     var ids = Object.keys(parts).filter(function (id) { return id === "water" || by[id]; });
     svg += '<svg class="leads" viewBox="110 52 1080 710" aria-hidden="true">' + ids.map(function (id) {
       var p = parts[id], a = p.at;
-      return '<g data-part="' + id + '" class="' + (id === "water" ? "water" : by[id].state) + '"><path class="wide" d="M' + p.from + "L" + a + '"/><path class="narrow" d="M' + p.narrow + "L" + a + '"/><circle cx="' + a[0] + '" cy="' + a[1] + '" r="9"/></g>';
+      return '<g data-part="' + id + '" class="' + (id === "water" ? water : by[id].state) + '"><path class="wide" d="M' + p.from + "L" + a + '"/><path class="narrow" d="M' + p.narrow + "L" + a + '"/><circle cx="' + a[0] + '" cy="' + a[1] + '" r="9"/></g>';
     }).join("") + "</svg>";
     var h = r.duration_s / 3600;
     return '<dl class="stats modo">' + stat(thousands(r.odometer_m), "m", "Rowed on this rower, in " + (h >= 10 ? thousands(h) : h.toFixed(1)) + " hours") + "</dl>" + '<div class="mdraw">' + svg + '</div><div class="mtags">' + ids.map(function (id) {
       var c = by[id], days = r.days_in_tank;
-      return '<button type="button" class="mtag at-' + parts[id].place + " " + (c ? c.state : "water") + '" data-part="' + id + '" aria-pressed="' + (mPart === id) + '"><span>' + (c ? esc(c.label) : "Water") + "</span><b>" +
+      return '<button type="button" class="mtag at-' + parts[id].place + " " + (c ? c.state : water) + '" data-part="' + id + '" aria-pressed="' + (mPart === id) + '"><span>' + (several[id] ? TOGETHER[id] : c ? esc(c.label) : "Water") + "</span><b>" +
         (c ? dueText(c) : days === null ? "Date not set" : days + (days === 1 ? " day old" : " days old")) + "</b></button>";
     }).join("") + "</div>";
   }
@@ -1551,8 +1630,8 @@
   }
   function partInfo(r, list) {  // below the drawing: the chosen part, with Done
     if (mPart === "water") return waterFacts(r);
-    var c = list.filter(function (x) { return x.id === mPart; })[0];
-    if (!c) return checksList([]);
+    var here = list.filter(function (x) { return partOf(x) === mPart; }), c = here[0];
+    if (here.length !== 1) return checksList(here, TOGETHER[mPart]);
     var dyed = c.state === "paused";
     return mTitle(esc(c.label), "m-edit-checks", "Change intervals") + '<div class="mpart"><div><p class="num ' + c.state + '">' + dueText(c).replace(/^in /, "Due in ") + '</p>' +
       '<div class="meter"><i class="' + (c.state === "overdue" ? "over" : c.state === "soon" ? "due" : "") + '" style="width: ' + (dyed ? 0 : Math.max(1.5, Math.min(100, c.frac * 100)).toFixed(1)) + '%"></i></div>' +
@@ -1560,8 +1639,8 @@
       (dyed ? "" : '<button type="button" class="key pri" data-done="' + c.id + '" aria-label="' + esc(c.label) + ' done">Done</button>') + "</div>" + doneLog(c);
   }
 
-  function checksList(list) {
-    return mTitle("Checks", "m-edit-checks", "Change intervals") + (list.map(function (c) {
+  function checksList(list, title) {
+    return mTitle(title || "Checks", "m-edit-checks", "Change intervals") + (list.map(function (c) {
       var dyed = c.state === "paused", open = !!mLog && mLog.check === c.id;
       return '<div class="mcheck"><div><b>' + esc(c.label) + "</b><small>" + (dyed ? "Water dyed blue: don't add chlorine" : ruleText(c)) + "</small>" +
         '<button type="button" class="link" data-logopen="' + c.id + '" aria-expanded="' + open + '">' + (c.log.length ? "Last done " + dayText(c.log[0].at) : "Not done yet") + "</button>" + "</div>" +
@@ -1569,10 +1648,14 @@
         '<div class="due">' + dueText(c) + "</div>" + (dyed ? "<span></span>" : '<button type="button" class="key" data-done="' + c.id + '" aria-label="' + esc(c.label) + ' done">Done</button>') + "</div>" + (open ? doneLog(c) : "");
     }).join("") || '<p class="hint">All checks are off. Turn some on under Change intervals.</p>');
   }
+  function guideText(r) {  // where the times come from
+    return isWater(r) ? '<p class="hint">Source of the standard times: <a href="' + esc(maint.guide_url) + '" target="_blank" rel="noopener">' + esc(maint.guide) + "</a>.</p>" : "";
+  }
   function checksForm(r) {
-    return mTitle("Change intervals", "m-edit-checks", "Done", true) + '<p class="hint">A check is due after the metres or the months, whichever comes first. 0 is not used.</p>' + r.checks.map(function (c) {
+    return mTitle("Change intervals", "m-edit-checks", "Done", true) + '<p class="hint">A check is due after the metres or the time, whichever comes first. 0 is not used. Checks due every 1 to 3 weeks are only shown here, not as a note on Connections.</p>' + r.checks.map(function (c) {
       return '<div class="mcheck edit" data-check="' + c.id + '"><b>' + esc(c.label) + '</b><div class="nums"><input type="number" min="0" max="100000000" step="1000" data-f="km" value="' + (c.km * 1000) + '" aria-label="' + esc(c.label) + ', metres"> m or ' +
-        '<input type="number" min="0" max="120" step="1" data-f="months" value="' + c.months + '" aria-label="' + esc(c.label) + ', months"> months <button type="button" class="key save" data-save-check>Save</button></div>' +
+        '<input type="number" min="0" max="120" step="1" data-f="time" value="' + (c.weeks || c.months) + '" aria-label="' + esc(c.label) + ', time"> ' +
+        '<select data-f="unit" aria-label="' + esc(c.label) + ', weeks or months">' + options({ weeks: "weeks", months: "months" }, c.weeks ? "weeks" : "months") + '</select> <button type="button" class="key save" data-save-check>Save</button></div>' +
         '<button type="button" class="switch" role="switch" aria-checked="' + c.on + '" data-toggle-check aria-label="' + esc(c.label) + '"><i></i></button></div>';
     }).join("");
   }
@@ -1635,13 +1718,14 @@
     return mTitle("Water", "mw-log", "New water") + "<p>" + (r.water_l ? r.water_l + " L, " : "") + (r.water_changed ? "new on " + dayText(r.water_changed) + " (" + r.days_in_tank + (r.days_in_tank === 1 ? " day" : " days") + " ago)" : "last change not logged") +
       ". " + r.tablets + (r.tablets === 1 ? " chlorine tablet" : " chlorine tablets") + " since.</p>" +
       '<div class="msensor"><span>Water dyed blue</span><button type="button" class="switch" role="switch" aria-checked="' + r.dyed + '" id="mw-dyedsw" aria-label="Water dyed blue"><i></i></button></div>' +
-      (r.dyed ? '<p class="mwarn">Don\'t add chlorine to dyed water. Its reminder is paused.</p>' : "") +
+      (r.dyed ? '<p class="mwarn">Don\'t add chlorine to dyed water. Its reminder is paused.' + (r.water_state === "ok" ? "" : " Dyed water is changed every year.") + "</p>" : "") +
       (r.water_log.length ? doneLog({ id: "water", label: "New water", log: r.water_log.map(function (t) { return { at: t }; }).reverse() }) : "");
   }
   function rowerFacts(r) {
     var model = r.type === "waterrower" && r.model ? maint.models[r.model].replace(/ \(.*/, "") : "", names = r.sensors.map(function (x) { return x.name; });
     var html = "<section>" + mTitle(esc(r.name), "m-edit-rower", "Edit") + "<p>" + esc(maint.types[r.type]) + (model ? ", " + esc(model) : "") +
       (names.length ? ", with " + esc(names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]) : "") + ".</p></section>";
+    html += guideText(r);
     if (r.type === "waterrower") {
       var link = function (url, text) { return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + text + ic("external-link") + "</a>"; };
       html += '<section class="help"><h2>Help and spare parts</h2><div class="links">' + (r.parts_url ? link(r.parts_url, "Parts drawings") : "") + link(maint.water_help, "Water treatment") + "</div>" +
@@ -1855,7 +1939,8 @@
       mAction("check", { check: row.dataset.check, on: t.getAttribute("aria-checked") !== "true" }); return;
     }
     if (row && t.hasAttribute("data-save-check")) {
-      mAction("check", { check: row.dataset.check, km: Number(row.querySelector('[data-f="km"]').value) / 1000, months: row.querySelector('[data-f="months"]').value }); return;
+      var time = row.querySelector('[data-f="time"]').value, weeks = row.querySelector('[data-f="unit"]').value === "weeks";
+      mAction("check", { check: row.dataset.check, km: Number(row.querySelector('[data-f="km"]').value) / 1000, months: weeks ? 0 : time, weeks: weeks ? time : 0 }); return;
     }
     if (t.dataset.unsensor) {
       if (confirm("Remove " + t.dataset.name + " from the sensors? Its metres stay on the rower.")) mAction("remove", { rower: t.dataset.unsensor });
@@ -2072,6 +2157,17 @@
     if (maint && !$("ml-date") && !$("mw-date")) renderMaint();     // a date being filled in stays
   });
   markDates();
+
+  // --- Settings: when the screensaver of the small screen starts ---
+  function markSaver(screen) {         // no small screen: no setting
+    $("o-saver-row").hidden = !screen;
+    if (screen) setSeg("o-saver", String(screen.saver_minutes));
+  }
+  document.querySelectorAll("#o-saver button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      api("POST", "/api/screen", { saver_minutes: Number(b.dataset.v) }).then(function (data) { markSaver(data.screen); }).catch(function (e) { toast("Could not save: " + e.message); });
+    });
+  });
 
   // --- Settings: day / night mode and the colour (per browser) ---
   function markTheme() {

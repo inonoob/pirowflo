@@ -24,7 +24,7 @@
   }
 
   var saved = recall("pirowflo-rowing") || {};
-  var st = { screen: "setup", type: E.DEFAULTS[saved.type] ? saved.type : "distance", cfg: {}, sel: -1, view: saved.view || "force",
+  var st = { screen: "setup", type: E.DEFAULTS[saved.type] ? saved.type : "distance", cfg: {}, sel: -1, view: saved.view || "force", alone: !!saved.alone,
              tab: "fit", range: 1, kpi: "vo", cat: "all", pick: -1, busy: false, sure: 0, error: "", text: "", button: false };
   TYPES.forEach(function (t) { st.cfg[t[0]] = Object.assign({}, E.DEFAULTS[t[0]], (saved.cfg || {})[t[0]]); });
   var lastProgress = recall("pirowflo-progress");      // what the progress page showed last
@@ -68,10 +68,14 @@
   // --- setup ---------------------------------------------------------------------------------
 
   function cfg() { return st.cfg[st.type]; }
-  function parts() { return E.build(st.type, cfg()); }
+  // The average pace of the best row at this distance or time, 0 without one
+  function paceOf(type, target, best) { return !best ? 0 : type === "distance" ? best / target * 500 : target / best * 500; }
+  function bestPace() { var target = amountOf(st.type, cfg()); return paceOf(st.type, target, record(st.type, target)); }
+  function racesBest() { return !st.alone && cfg().against === "best" && bestPace() > 0; }
+  function parts() { return E.build(st.type, racesBest() ? Object.assign({}, cfg(), { pace: bestPace() }) : cfg()); }
   function setCfg(change) {
     Object.assign(cfg(), change);
-    keep("pirowflo-rowing", { type: st.type, cfg: st.cfg, view: st.view });
+    keep("pirowflo-rowing", { type: st.type, cfg: st.cfg, view: st.view, alone: st.alone });
   }
   function setOwn(keys, change) {
     var own = Object.assign({}, cfg().own);
@@ -112,6 +116,7 @@
       return;
     }
     var s = stepList()[set === "main" ? 0 : 1][i], c = cfg(), ch = {}, by = s[2];
+    if (s[1] === "pace" && racesBest()) return;
     if (s[1] === "m" && (way < 0 ? c.m <= 500 : c.m < 500)) by = 100;      // short distances in steps of 100 m
     ch[s[1]] = between(c[s[1]] + way * by, s[3], s[4]);
     if (s[1] === "lo") ch.hi = ch.lo * between(Math.round(c.hi / ch.lo), 1, 6);
@@ -160,7 +165,8 @@
     var rower = rowerState(), steps = stepList(), P = list[st.sel];
     if (T === "distance" || T === "time") {
       var isD = T === "distance", rec = record(T, amountOf(T, c)), dif = Math.round(isD ? rec - est : estM - rec), by = isD ? Math.abs(dif) + " s" : metres(Math.abs(dif));
-      aim = "At " + clock(c.pace) + (isD ? " you finish in " + clock(est) : " you row " + metres(estM)) +
+      if (racesBest()) aim = "Your record: " + (isD ? clock(rec) : metres(rec)) + ", at " + clock(bestPace()) + " per 500 m";
+      else aim = "At " + clock(c.pace) + (isD ? " you finish in " + clock(est) : " you row " + metres(estM)) +
         (!rec ? ". No record yet, so this one sets it." : !dif ? ", the same as your record." : ", " + by + (isD ? (dif > 0 ? " faster" : " slower") : (dif > 0 ? " more" : " less")) + " than your record.");
     }
     return {
@@ -169,7 +175,10 @@
         var r = T === "distance" || T === "time" ? record(T, amountOf(T, p[1])) : 0;
         return { name: p[0], record: r ? (T === "distance" ? clock(r) : metres(r)) : "" };
       }),
-      steps: steps[0].map(function (x) { return show(x, c[x[1]]); }), steps2: steps[1].map(function (x) { return show(x, c[x[1]]); }),
+      steps: steps[0].map(function (x) {
+        return x[1] === "pace" && racesBest() ? Object.assign(show(x, bestPace()), { label: "Pace of your record", fixed: true }) : show(x, c[x[1]]);
+      }),
+      against: T === "free" ? null : { off: st.alone, best: racesBest(), has: bestPace() > 0, name: T === "distance" || T === "time" ? "My current record" : "" }, steps2: steps[1].map(function (x) { return show(x, c[x[1]]); }),
       partSteps: partSteps(P).map(function (x) { return show(x, x[1] === "len" ? P.m || P.s : P.pace); }),
       partTitle: function (i) { return list[i].k === "rest" ? "Pause after " + list[i - 1].name.toLowerCase() : list[i].name; },
       isPause: !!P && P.k === "rest", isOwn: !!P && P.own, aim: aim, error: st.error, busy: st.busy, rower: rower[0], status: rower[1],
@@ -192,7 +201,7 @@
     api("POST", "/api/rowing/start", { type: st.type,
       parts: list.map(function (p) { return p.s ? { k: p.k, s: p.s } : { k: p.k, m: p.m }; }) }).then(function (r) {
       run = E.newRun(st.type, list, record(st.type, target), r.plan.time);
-      run.name = planName(st.type, target); run.target = target;
+      run.name = planName(st.type, target); run.target = target; run.best = racesBest(); run.alone = st.alone;
       st.busy = false; st.screen = "row"; live = null;
       keepRun(); follow(); render();
     }).catch(function (e) { st.busy = false; st.error = e.message; render(); });
@@ -250,11 +259,11 @@
     var v = live || {}, pace = v.pace_s > 0 ? v.pace_s : 0, b = E.band(run, pace ? 500 / pace : 0), p = run.parts[run.i];
     var highs = data && data.hr_highs, zone = -1, hr = v.heart_rate > 0 ? v.heart_rate : 0, waiting = !run.started;
     if (highs && hr) for (zone = 0; zone < 4 && hr > highs[zone + 1]; zone++);
-    var target = p && p.pace, off = target && pace ? Math.round(pace) - target : 0, hint = "&nbsp;";
+    var target = p && p.pace, off = target && pace ? Math.round(pace) - Math.round(target) : 0, name = run.best ? "your record " : "target ", hint = "&nbsp;";
     if (run.parts.length && !waiting && !run.fin) {
-      hint = !target ? "easy, no target" : !pace ? "target " + clock(target) : !off ? "on target " + clock(target) :
-        Math.abs(off) + " s " + (off < 0 ? "faster" : "slower") + " than target " + clock(target);
-    } else if (waiting && target) hint = "target " + clock(target);
+      hint = !target ? "easy, no target" : !pace ? name + clock(target) : !off ? (run.best ? "same as " : "on ") + name + clock(target) :
+        Math.abs(off) + " s " + (off < 0 ? "faster" : "slower") + " than " + name + clock(target);
+    } else if (waiting && target) hint = name + clock(target);
     var line = b.line, input = status && status.live && status.live.connections && status.live.connections.input;
     var up = !input || input.state === "connected";
     var tap = waiting && up && rower.ready === "tap" && Date.now() - rowAt > 2500;      // not for the moment until the tap arrives
@@ -264,7 +273,7 @@
     if (!run.parts.length && !waiting && line === b.line) line = v.kcal ? dots(v.kcal - run.base.kcal) + " kcal" : "";
     return {
       W: screenSize.w, run: run, sure: Date.now() < st.sure, waiting: waiting || !live || live.strokes - run.base.strokes < 3, band: b, line: line, tap: tap, title: waiting && live ? run.name + ", start rowing" : run.name, titleShort: run.name,
-      pace: pace ? clock(pace) : "–", hint: hint, spm: v.spm ? Math.round(v.spm) : "–", watts: v.watts ? dots(v.watts) : "–", hr: hr || "–",
+      pace: pace ? clock(pace) : "–", hint: hint, spm: v.spm ? v.spm.toFixed(1) : "–", ratio: v.ratio ? "1 : " + v.ratio.toFixed(1) : run.ratio ? "–" : "", race: E.race(run), watts: v.watts ? dots(v.watts) : "–", hr: hr || "–",
       zone: zone, zoneStarts: highs ? starts(highs.slice(1), highs[0]) : null, maxHr: data && data.athlete.max_hr, view: st.view,
       average: run.d >= 5 ? clock(run.t / run.d * 500) : "–", split: run.split ? clock(run.split) : "–"
     };
@@ -330,12 +339,12 @@
       var d = got[0].training || got[0];
       if (!d.rowing) throw new Error("This session was saved before the rowing page existed.");
       if (from !== "sum") st.tab = "fit";
-      else if (shown.id === id && shown.rowing.curve) d.rowing.curve = shown.rowing.curve;
+      else if (shown.id === id && shown.rowing.curve) { d.rowing.curve = shown.rowing.curve; d.rowing.rhythm = shown.rowing.rhythm; }
       shown = d; st.screen = "sum";
       history.replaceState(history.state, "", "#t=" + id);
       render();
-      // the power curve in full, from the training's seconds (older trainings have only a few points)
-      api("GET", "/api/trainings/" + encodeURIComponent(id) + "/graphs").then(function (g) { d.rowing.curve = g.curve; render(); }).catch(function () { /* the few points stay */ });
+      // the power curve in full and the pull of every 500 m, from the training's seconds (older trainings have only a few points)
+      api("GET", "/api/trainings/" + encodeURIComponent(id) + "/graphs").then(function (g) { d.rowing.curve = g.curve; d.rowing.rhythm = g.rhythm; render(); }).catch(function () { /* the few points stay */ });
     });
   }
 
@@ -348,7 +357,9 @@
     var earlier = rows().filter(function (x) {
       return x.start < shown.start && !free && r.done && x.done && x.type === r.type && (all ? x.target === r.target : x.same === r.same);
     }).slice(-3).reverse();
+    var x = shown.extras || {};
     var v = {
+      pull: x.drive_s && x.recovery_s ? { pull: x.drive_s, rec: x.recovery_s, rows: r.rhythm || [] } : null,
       r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
       short: name + (isRecord ? ", new record" : free ? "" : r.done ? ", done" : ", stopped early"),
       big: isT && r.done ? metres(r.distance_m) : clock(r.time_s),
@@ -371,23 +382,25 @@
     };
     v.long = v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
     var line = rows().filter(function (x) { return x.start <= shown.start && x.vo2max && x.vo2max_new; }).slice(-8).map(function (x) { return x.vo2max; });
-    v.vo = { value: row.vo2max ? Math.round(row.vo2max) : 0, isNew: !!row.vo2max_new, line: line,
+    v.vo = { value: row.vo2max ? tenth(row.vo2max) : 0, isNew: !!row.vo2max_new, line: line,
              why: whyNot(row) };
     return v;
   }
 
   // --- progress ------------------------------------------------------------------------------
 
+  function tenth(v) { return v.toFixed(1); }
+
   // [name, days, days per point]
   var RANGES = [["Week", 7, 1], ["Month", 30, 1], ["90 days", 91, 7], ["6 months", 182, 7], ["2 years", 730, 30.42]];
-  // down: lower is better; sum: added up; best / last: that row's value instead of the average; span: the chart shows at least this much
+  // sum: added up; span: the chart shows at least this much; fine: 10 for one decimal, axis: whole numbers there
   var KPIS = [
-    { key: "vo", name: "VO2max", unit: "", text: dots, up: "higher", low: "lower", last: true, span: 6, of: function (r) { return r.vo2max_new && r.vo2max; } },
+    { key: "vo", name: "VO2max", unit: "", text: tenth, axis: dots, fine: 10, up: "higher", low: "lower", span: 6, of: function (r) { return r.vo2max_row; } },
     { key: "five", name: "Time rowed", unit: "min", text: dots, sum: true, of: function (r) { return r.t / 60; } },
-    { key: "pace", name: "Average pace", unit: "", text: clock, up: "slower", low: "faster", down: true, span: 10, of: function (r) { return r.pace; } },
+    { key: "pace", name: "Average pace", unit: "", text: clock, up: "slower", low: "faster", span: 10, of: function (r) { return r.pace; } },
     { key: "watts", name: "Power", unit: "W", text: dots, up: "more", low: "less", span: 30, of: function (r) { return r.watts; } },
     { key: "hr", name: "Heart rate", unit: "bpm", text: dots, up: "higher", low: "lower", span: 15, of: function (r) { return r.hr; } },
-    { key: "spm", name: "Stroke rate", unit: "spm", text: dots, up: "higher", low: "lower", span: 6, of: function (r) { return r.spm; } },
+    { key: "spm", name: "Stroke rate", unit: "spm", text: tenth, axis: dots, fine: 10, up: "higher", low: "lower", span: 6, of: function (r) { return r.spm; } },
     { key: "m", name: "Distance rowed", unit: "m", text: dots, sum: true, of: function (r) { return r.m; } },
     { key: "kcal", name: "Calories", unit: "kcal", text: dots, sum: true, of: function (r) { return r.kcal; } }
   ];
@@ -408,12 +421,12 @@
     all = all.filter(function (n, i) { return all.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
     return [{ id: type, name: type === "distance" ? "All distances" : "All times" }].concat(all.map(function (n) { return { id: catOf(type, n), name: planName(type, n) }; }));
   }
-  // the tiles for that choice: the second is the best result for one distance or time, else the time rowed
+  // the tiles for that choice: the second is the result for one distance or time, else the time rowed
   function kpiList() {
     var c = st.cat.split(":"), type = c[0], target = Number(c[1]), list = KPIS.slice();
-    if (type === "distance" && target) list[1] = { key: "five", name: metres(target) + " time", unit: "", text: clock, up: "slower", low: "faster", down: true, best: true, span: 60,
+    if (type === "distance" && target) list[1] = { key: "five", name: metres(target) + " time", unit: "", text: clock, up: "slower", low: "faster", span: 60,
       of: function (r) { return r.done && r.t; } };
-    else if (type === "time" && target) list[1] = { key: "five", name: "Best in " + planName(type, target), unit: "m", text: dots, up: "more", low: "less", most: true, span: 200, of: function (r) { return r.done && r.m; } };
+    else if (type === "time" && target) list[1] = { key: "five", name: "Distance in " + planName(type, target), unit: "m", text: dots, up: "more", low: "less", span: 200, of: function (r) { return r.done && r.m; } };
     if (type === "free" || type === "pyramid" || type === "hiit") list[0] = { key: "vo", name: "Trainings", unit: "", text: dots, sum: true, count: true, of: function () { return 1; } };
     return list;
   }
@@ -425,7 +438,9 @@
     var age = function (r) { var d = new Date(r.start * 1000); d.setHours(0, 0, 0, 0); return Math.round((today - d) / 86400000); };
     var slot = function (r) { return N - 1 - Math.min(N - 1, Math.floor(age(r) / rg[2])); };
     var recent = rows().filter(function (r) { var a = age(r); return a >= 0 && a < rg[1] && (st.cat === "all" || st.cat === r.type || st.cat === catOf(r.type, r.target)); });
-    var info = function (k) {
+    var on = function (point) { return (rg[2] === 1 ? "on " : rg[2] === 7 ? "in the " : "in ") + point.when; };
+    // at: the point that was tapped, else the newest one (or the total, for what is added up)
+    var info = function (k, at) {
       var bins = [], j;
       for (j = 0; j < N; j++) bins.push([]);
       recent.forEach(function (r) { var x = k.of(r); if (x) bins[slot(r)].push(x); });
@@ -433,23 +448,33 @@
       bins.forEach(function (b, j) {
         if (!b.length && !k.sum) return;
         var total = b.reduce(function (p, q) { return p + q; }, 0);
-        points.push({ j: j, v: k.sum ? total : k.best ? Math.min.apply(null, b) : k.most ? Math.max.apply(null, b) : k.last ? b[b.length - 1] : total / b.length,
-          when: rg[2] === 1 ? ago(N - 1 - j) : rg[2] === 7 ? "week from " + ago((N - j) * 7 - 1) : ago((N - 1 - j) * rg[2], true) });
+        var when = rg[2] === 1 ? ago(N - 1 - j) : rg[2] === 7 ? "week from " + ago((N - j) * 7 - 1) : ago((N - 1 - j) * rg[2], true);
+        // by day every row is a point of its own, side by side; by week or month one point is the average
+        if (rg[2] === 1 && !k.sum) b.forEach(function (x, i) { points.push({ j: j + (i + 0.5) / b.length - 0.5, v: x, when: when }); });
+        else points.push({ j: j, v: k.sum ? total : total / b.length, when: when });
       });
+      if (k.sum && points[at]) return { points: points, value: dots(points[at].v), sub: on(points[at]) };
       if (k.sum) {
         var all = points.reduce(function (p, q) { return p + q.v; }, 0), n = recent.length;
         return { points: all ? points : [], value: dots(all), sub: k.count && all ? (all / rg[1] * 7 < 1 ? "in this period" : (all / rg[1] * 7).toFixed(1) + " per week") : !all ? "nothing yet" : st.range ? dots(all / rg[1] * 7) + " " + k.unit + " per week" : n + (n === 1 ? " row" : " rows") };
       }
       if (!points.length) return { points: [], value: "–", sub: "nothing yet" };
-      var a = points[0], z = points[points.length - 1], d = Math.round(z.v) - Math.round(a.v), D = Math.abs(d);
+      var a = points[0], z = points[at] || points[points.length - 1], fine = k.fine || 1, d = (Math.round(z.v * fine) - Math.round(a.v * fine)) / fine, D = k.fine ? tenth(Math.abs(d)) : Math.abs(d);
       var amount = k.text === clock ? (D < 60 ? D + " s" : clock(D) + " min") : k.unit ? D + " " + k.unit : D;
-      return { points: points, value: k.text(z.v), sub: points.length < 2 ? "only one so far" : !d ? "no change" : amount + " " + (d > 0 ? k.up : k.low) };
+      return { points: points, value: k.text(z.v), sub: points.length < 2 ? "only one so far" : z === a ? "the first in this period" : !d ? "no change" : amount + " " + (d > 0 ? k.up : k.low) };
     };
-    var list = kpiList(), K = list.filter(function (k) { return k.key === st.kpi; })[0] || list[0], I = info(K), P = I.points;
+    // the average of every row in the period; for what is added up, the average per row
+    var average = function (k) {
+      var vs = k.count ? [] : recent.map(k.of).filter(Boolean);
+      if (!vs.length) return null;
+      return { value: k.text(vs.reduce(function (p, q) { return p + q; }, 0) / vs.length), unit: k.unit,
+        name: k.sum ? "Average per row" : ["Week", "Month", "90-day", "6-month", "2-year"][RANGES.indexOf(rg)] + " average" };
+    };
+    var list = kpiList(), K = list.filter(function (k) { return k.key === st.kpi; })[0] || list[0], I = info(K, st.pick), P = I.points;
     var v = {
-      W: screenSize.w, side: screenSize.side, ranges: RANGES.map(function (r) { return r[0]; }), range: st.range, kpi: st.kpi, name: K.name, value: I.value,
-      unit: P.length ? K.unit : "", under: K.name === "VO2max" ? "ml per kg per min" : "", sub: K.sum || P.length < 2 ? I.sub : I.sub + (I.sub === "no change" ? " since " : " than " + (rg[2] === 1 ? "on " : rg[2] === 7 ? "in the " : "in ")) + P[0].when,
-      note: K.down ? "Higher in the chart is faster" : K.sum ? "Total for the period" : "",
+      W: screenSize.w, side: screenSize.side, ranges: RANGES.map(function (r) { return r[0]; }), range: st.range, kpi: st.kpi, name: K.name, value: I.value, average: average(K),
+      unit: P.length ? K.unit : "", under: K.name === "VO2max" ? "ml/kg/min" : "", sub: K.sum || P.length < 2 || !st.pick ? I.sub : I.sub + (I.sub === "no change" ? " since " + P[0].when : " than " + on(P[0])),
+      note: K.low === "faster" ? "Lower in the chart is faster" : K.sum && !P[st.pick] ? "Total for the period" : "",
       empty: K.name === "VO2max" ? "No VO2max in this period.<br>" + whyNot().replace(/\. |, (?=as)/g, "$&<br>") : "Nothing in this period yet.",
       cats: catList(), cat: st.cat.split(":")[0], targets: targetList(), target: st.cat, kpis: list.map(function (k) { var n = info(k); return { key: k.key, name: k.name, unit: n.points.length ? k.unit : "", value: n.value, sub: n.sub }; })
     };
@@ -464,7 +489,7 @@
     for (q = lo; q <= hi; q += by) grid.push(q);
     while (newest && !P[newest].v) newest--;
     var pick = st.pick >= 0 && st.pick < P.length ? st.pick : newest;
-    v.chart = { name: K.name, slots: N, lo: lo, hi: hi, down: !!K.down, bars: !!K.sum, grid: grid, text: K.text, points: P, pick: pick,
+    v.chart = { name: K.name, slots: N, lo: lo, hi: hi, bars: !!K.sum, grid: grid, axis: K.axis || K.text, text: K.text, points: P, pick: pick,
       tip: K.text(P[pick].v) + (K.unit ? " " + K.unit : "") + ", " + P[pick].when,
       labels: [0, mid].map(function (j) { return long ? ago((N - 1 - j) * rg[2], true) : ago((N - j) * rg[2] - 1); }).concat([long ? ago(0, true) : "today"]) };
     return v;
@@ -556,6 +581,7 @@
     type: function (t) { st.type = t; st.sel = -1; st.error = ""; setCfg({}); },
     preset: function (i) { st.sel = -1; setCfg(Object.assign(st.type === "pyramid" || st.type === "hiit" ? { own: {} } : {}, PRESETS[st.type][i][1])); },
     step: function (set, i, way) { doStep(set, Number(i), Number(way)); },
+    against: function (who) { st.alone = who === "off"; setCfg(st.alone ? {} : { against: who }); },      // off counts for every kind of training
     rule: function (r) {
       var c = cfg(), own = {};
       Object.keys(c.own || {}).forEach(function (k) { if (k[0] !== "p") own[k] = c.own[k]; });
@@ -614,7 +640,14 @@
     var a = status && status.athletes;
     if (!a || !data || data.athlete.id === a.current || a.current !== "guest" && !a.athletes.some(function (x) { return x.id === a.current; })) return;
     load().then(function () {
-      if (run && run.target) run.record = record(run.type, run.target);
+      if (run && run.target) {
+        run.record = record(run.type, run.target);
+        if (run.best) {      // now against the best of this athlete, or the target pace without one
+          run.best = run.record > 0;
+          var pace = paceOf(run.type, run.target, run.record) || st.cfg[run.type].pace;
+          run.parts.forEach(function (p) { p.pace = pace; });
+        }
+      }
       render();
     }).catch(function () { /* keep the last, tried again with the next status */ });
   }

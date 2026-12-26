@@ -19,6 +19,7 @@
   // "+12 W", or "same" when nothing of the difference is left in the text
   function signed(d, text) { var t = text(Math.abs(d)); return /[1-9]/.test(t.replace(/\/500 m/, "")) ? (d < 0 ? MINUS : "+") + t : "same"; }
   function fixed(n, unit) { return function (v) { return v.toFixed(n) + (unit || ""); }; }
+  function ratio(v) { return "1 : " + v.toFixed(1); }
   function litres(v) { return Math.round(v * 10) / 10 + " L"; }
   function most(list) { return Math.max.apply(null, list); }
   function least(list) { return Math.min.apply(null, list); }
@@ -33,7 +34,7 @@
       what: x.what, kind: x.kind, type: x.type, day: x.day, hour: x.hour, rower: x.rower, sr: d.interface === "sr", who: d.athlete ? d.athlete.name : "Guest", g: x.g,
       start: d.start, m: d.distance_m, s: Math.round(d.duration_s), pace: d.pace_s || null, w: d.avg_watts || null, hr: hr, spm: d.avg_spm || null, maxw: d.max_watts || null, maxhr: d.max_hr || null,
       kg: +wattsPerKg(d) || null, beat: +wattsPerBeat(d) || null, strokes: d.strokes || null, dps: d.strokes ? d.distance_m / d.strokes : null, kcal: d.kcal || null, water: d.water_l || null,
-      np: ld.np || null, tss: ld.tss == null ? null : ld.tss, force: force, fmean: e.stroke_length_cm ? e.work_j / e.stroke_length_cm * 100 : null,
+      pull: e.drive_s || null, rec: e.recovery_s || null, ratio: e.drive_s && e.recovery_s ? e.recovery_s / e.drive_s : null, rhythm: x.g && x.g.rhythm || [], np: ld.np || null, tss: ld.tss == null ? null : ld.tss, force: force, fmean: e.stroke_length_cm ? e.work_j / e.stroke_length_cm * 100 : null,
       curve: x.g && x.g.curve && x.g.curve.length > 1 ? x.g.curve : null, laps: d.splits || []
     };
     t.hz = ld.hr_zones ? ld.hr_zones.time_s.slice() : null;
@@ -71,12 +72,15 @@
       { name: "Power", unit: "W", get: "w", show: Math.round, diff: fixed(0, " W"), better: 1 },
       { name: "Power per kg", unit: "W/kg", get: "kg", show: fixed(2), diff: fixed(2), better: 1 },
       { name: "Heart rate", unit: "bpm", get: "hr", show: Math.round, diff: fixed(0, " bpm"), better: 0 },
-      { name: "Stroke rate", unit: "spm", get: "spm", show: Math.round, diff: fixed(0, " spm"), better: 0 },
+      { name: "Stroke rate", unit: "spm", get: "spm", show: fixed(1), diff: fixed(1, " spm"), better: 0 },
       { name: "Watts per beat", unit: "", get: "beat", show: fixed(2), diff: fixed(2), better: 1 },
       { name: "Max power", more: 1, unit: "W", get: "maxw", show: Math.round, diff: fixed(0, " W"), better: 1 },
       { name: "Max heart rate", more: 1, unit: "bpm", get: "maxhr", show: Math.round, diff: fixed(0, " bpm"), better: 0 },
       { name: "Strokes", more: 1, unit: "", get: "strokes", show: thousands, diff: thousands, better: 0 },
       { name: "Distance per stroke", more: 1, unit: "m", get: "dps", show: fixed(2), diff: fixed(2, " m"), better: 1 },
+      { name: "Average pull", more: 1, unit: "s", get: "pull", show: fixed(1), diff: fixed(1, " s"), better: 0 },
+      { name: "Average recovery", more: 1, unit: "s", get: "rec", show: fixed(1), diff: fixed(1, " s"), better: 0 },
+      { name: "Average pull to recovery", more: 1, unit: "", get: "ratio", show: ratio, diff: fixed(1), better: 0 },
       { name: "Calories", more: 1, unit: "kcal", get: "kcal", show: Math.round, diff: fixed(0, " kcal"), better: 0 },
       { name: "Normalized power (NP)", more: 1, unit: "W", get: "np", show: Math.round, diff: fixed(0, " W"), better: 1 },
       { name: "Training load (TSS)", more: 1, unit: "", get: "tss", show: Math.round, diff: fixed(0), better: 0 },
@@ -85,7 +89,7 @@
   }
   function shownOf(n, t) {       // as it is shown, so that the difference fits the numbers beside it
     var v = t[n.get];
-    return v == null ? null : n.get === "pace" ? Math.round(v * 10) / 10 : n.get === "dps" ? Math.round(v * 100) / 100 : n.get === "kg" || n.get === "beat" || n.get === "water" ? v : Math.round(v);
+    return v == null ? null : n.get === "pace" || n.get === "spm" || n.get === "pull" || n.get === "rec" || n.get === "ratio" ? Math.round(v * 10) / 10 : n.get === "dps" ? Math.round(v * 100) / 100 : n.get === "kg" || n.get === "beat" || n.get === "water" ? v : Math.round(v);
   }
   function difference(a, b, text, better, tag) {
     if (a == null || b == null) return "<" + tag + "></" + tag + ">";
@@ -198,7 +202,7 @@
       one("Pace", "/500 m", "pace_s", "pace", clock, 5, function (l) { return l.pace_s; }, true),
       one("Power", "W", "watts", "w", Math.round, 10, function (l) { return l.watts; }),
       one("Heart rate", "bpm", "hr", "hr", Math.round, 10, function (l) { return l.hr; }),
-      one("Stroke rate", "spm", "spm", "spm", Math.round, 5, function (l) { return l.spm; }),
+      one("Stroke rate", "spm", "spm", "spm", fixed(1), 5, function (l) { return l.spm; }),
       one("Force", "N", "force", "fmean", Math.round, 10),
       one("Distance per stroke", "m", "stroke_m", "dps", fixed(2), 1)
     ].filter(function (g) { return g.pts.some(Boolean); });
@@ -277,8 +281,8 @@
   function curves(label, f, path, across) {
     return '<p class="gnow"></p><svg class="paces big" ' + curveAxes(f.axes, across) + ' viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" aria-label="' + label + '; the numbers are in the table below">' + f.svg + set.map(function (t, i) { var d = path(t); return d ? '<path class="f c' + (i + 1) + '" d="' + d + '" data-i="' + i + '"/>' : ""; }).reverse().join("") + "</svg>";
   }
-  function row(title, get, text, better) {      // a line of a table, with the difference between two
-    return [title, set.map(function (t) { var v = get(t); return v == null ? null : text(v); }), set.length === 2 ? difference(get(other()), get(base), text, better, "td") : ""];
+  function row(title, get, text, better, diff) {      // a line of a table, with the difference between two
+    return [title, set.map(function (t) { var v = get(t); return v == null ? null : text(v); }), set.length === 2 ? difference(get(other()), get(base), diff || text, better, "td") : ""];
   }
   function forces() {
     var some = set.filter(function (t) { return t.force; }), none = set.filter(function (t) { return !t.force; });
@@ -303,6 +307,19 @@
       table("Power", [[10, "10 s"], [60, "1 min"], [300, "5 min"], [1200, "20 min"], [3600, "1 h"]].filter(function (m) { return m[0] >= from && m[0] <= to; }).map(function (m) {
         return row("Best " + m[1], function (t) { return t.curve && m[0] <= t.curve[t.curve.length - 1][0] ? Math.round(along(t.curve, m[0], 0, 1)) : null; }, fixed(0, " W"), 1);
       })) + "</section>";
+  }
+  // How long the pull and the recovery took: one bar for every training, and the ratio of every 500 m
+  function pulls() {
+    var some = set.filter(function (t) { return t.ratio; }), none = set.filter(function (t) { return !t.ratio; });
+    if (!some.length) return "";
+    var long = most(some.map(function (t) { return t.pull + t.rec; })), rows = [], i;
+    function part(s, c) { return '<b class="' + c + '" style="width: ' + (s / long * 100).toFixed(1) + '%">' + s.toFixed(1) + " s</b>"; }
+    function at(i) { return function (t) { var r = t.rhythm[i]; return r && r[0] === (i + 1) * 500 ? Math.round(r[2] / r[1] * 10) / 10 : null; }; }
+    for (i = 0; i < most(some.map(function (t) { return t.rhythm.length; })); i++) if (some.some(at(i))) rows.push(row(thousands((i + 1) * 500) + "&nbsp;m", at(i), ratio, 0, fixed(1)));
+    return '<section class="pulls">' + h("Pull and recovery, average").replace("</h3>", '</h3><span class="gkey"><i class="sw" style="background: var(--accent)"></i>Pull<i class="sw" style="background: var(--part-next)"></i>Recovery, in seconds</span>') + some.map(function (t) {
+      return "<div><span>" + mark(set.indexOf(t)) + " " + esc(name(t)) + '</span><span class="pbar">' + part(t.pull, "pull") + part(t.rec, "rec") + '</span><b class="num">' + ratio(t.ratio) + "</b><span>" + (t.spm ? t.spm.toFixed(1) + " spm" : "") + "</span></div>";
+    }).join("") + (none.length ? '<p class="hint">' + esc(none.map(name).join(", ")) + ": pull and recovery were not saved.</p>" : "") + "</section>" +
+      (rows.length ? "<section>" + h("Pull to recovery for every 500 m") + table("Ratio", rows) + "</section>" : "");
   }
   function zones(title, key, colour, why) {
     var some = set.filter(function (t) { return t[key]; });
@@ -336,11 +353,12 @@
   }
   function drawRest(ns) {
     $("c-curves").innerHTML = forces() + powers();
+    $("c-pulls").innerHTML = pulls();
     $("c-zones").innerHTML = zones("Time in heart rate zones", "hz", "hz", "No heart rate zones") + zones("Time in power zones", "pz", "pz", "No power zones");
     $("c-numbers").innerHTML = splits() + "<section>" + h("All numbers") + table("Value", ns.map(function (n) {
       return [n.name, set.map(function (t) { return t[n.get] == null ? null : n.show(t[n.get]) + (n.unit && n.get !== "pace" ? " " + n.unit : ""); }), set.length === 2 ? diffOf(n, other(), "td") : ""];
     }).concat([["Rowed with", set.map(function (t) { return esc(t.rower); })]])) + "</section>";
-    ["c-curves", "c-zones"].forEach(function (id) { $(id).hidden = !$(id).innerHTML; });
+    ["c-curves", "c-pulls", "c-zones"].forEach(function (id) { $(id).hidden = !$(id).innerHTML; });
   }
 
   function drawAll() { var ns = drawTop(); drawGraphs(); drawRest(ns); }

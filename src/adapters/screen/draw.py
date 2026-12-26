@@ -1,6 +1,8 @@
 """Drawing of the screens (128 x 64 pixels, 1 bit). Each function draws on a PIL ImageDraw."""
 
-from PIL import ImageFont
+import os
+
+from PIL import Image, ImageFont
 
 W, H = 128, 64
 ICON = dict(wifi="", play="", stop="", reboot="", dot="",
@@ -94,9 +96,9 @@ def ip_line(d, fonts, y, ip, x1=114):
 
 # ---- screens -----------------------------------------------------------------------------
 
-def home(d, fonts, status_text, route, ip, sub=None):
+def home(d, fonts, status_text, route, ip, sub=None, title="PiRowFlo"):
     """Home while PiRowFlo is not rowing: status, input > outputs, IP, key icons."""
-    title_bar(d, fonts, "PiRowFlo", "wifi" if ip else None)
+    title_bar(d, fonts, title, "wifi" if ip else None)
     ctext(d, 15, status_text, fit(d, status_text, fonts, (14, 12, 10), 110), x1=114)
     ctext(d, 33, sub or route, fonts.px(), x1=114)
     d.line((0, 46, 113, 46), fill=1)
@@ -104,16 +106,26 @@ def home(d, fonts, status_text, route, ip, sub=None):
     key_rail(d, fonts)
 
 
-def waiting(d, fonts, route, ip, text):
-    """PiRowFlo runs, no strokes yet; text says what the input does (e.g. "start rowing")."""
+def waiting(d, fonts, route, ip, text, goal=None, record=None):
+    """PiRowFlo runs, no strokes yet; text says what the input does (e.g. "start rowing"), goal is the
+    training that is set (e.g. "5.000 m") and record the best time or distance for it."""
     d.text((1, 0), route, font=fonts.px(8), fill=1)
     if ip:
         d.text((117, 0), ICON["wifi"], font=fonts.fa(8), fill=1)
     d.line((0, 9, 127, 9), fill=1)
-    ctext(d, 14, "-:--", fonts.big(20))
+    if goal:
+        f = fit(d, goal, fonts, (18, 16, 14, 12), 124)
+        if d.textlength(goal, font=f) > 124:
+            f = fonts.px()
+        ctext(d, 14 + (20 - f.size) // 2, goal, f)
+    else:
+        ctext(d, 14, "-:--", fonts.big(20))
     ctext(d, 36, text, fonts.px())
     d.line((0, 48, 127, 48), fill=1)
-    ip_line(d, fonts, 52, ip, x1=W)
+    if record:
+        ctext(d, 52, "Record " + record, fonts.px())
+    else:
+        ip_line(d, fonts, 52, ip, x1=W)
 
 
 def smartrow_text(v):
@@ -127,40 +139,67 @@ def smartrow_text(v):
     return " ".join(parts)
 
 
-def live(d, fonts, route, v, paused, note=None):
-    """Live workout: pace big (with drive time and ratio from an S4, or stroke length, work and
-    peak force from a SmartRow), then strokes/min, metres and watts."""
-    d.text((1, 0), route, font=fonts.px(8), fill=1)
+def small_line(v):
+    """The line below the pace: drive time and ratio from an S4, or stroke length, work and peak force
+    of the last stroke from a SmartRow."""
+    if v.get("work_j") or v.get("stroke_length_cm"):
+        return smartrow_text(v)
+    if v.get("ratio"):
+        return "/500m  %.1fs 1:%.1f" % (v.get("drive_s") or 0, v["ratio"])
+    return "/500m"
+
+
+def cells(d, fonts, v):
+    """The bottom row: strokes/min, metres, watts and, when it is known, the heart rate."""
+    row = [("%d" % round(v.get("spm") or 0), "spm"), (distance_text(v.get("distance_m")), "m"),
+           ("%d" % (v.get("watts") or 0), "W")]
+    edges = [0, 43, 86, 129]
+    if v.get("heart_rate"):
+        row.append(("%d" % v["heart_rate"], "bpm"))
+        edges = [0, 25, 66, 97, 129]
+    d.line((0, 40, 127, 40), fill=1)
+    for i, (value, unit) in enumerate(row):
+        x0, x1 = edges[i], edges[i + 1] - 1
+        if i:
+            d.line((x0 - 1, 40, x0 - 1, 63), fill=1)
+        size = next((s for s in (12, 10) if d.textlength(value, font=fonts.px(s)) <= x1 - x0), 8)
+        ctext(d, 43 + (12 - size) // 2, value, fonts.px(size), x0=x0, x1=x1)
+        ctext(d, 55, unit, fonts.px(8), x0=x0, x1=x1)
+
+
+def live(d, fonts, top, v, paused, note=None):
+    """Live workout: pace big with a line of details, then the bottom row. top: input > outputs, or what
+    is left of the training; note replaces the details."""
+    d.text((1, 0), top, font=fonts.px(8), fill=1)
     rtext(d, 127, 0, mmss(v.get("elapsed_s")), fonts.px(8))
     d.line((0, 9, 127, 9), fill=1)
     ctext(d, 12, pace_text(v.get("pace_s")), fonts.big(20))
+    ctext(d, 31, note or ("paused" if paused else small_line(v)), fonts.px(8))
+    cells(d, fonts, v)
+
+
+def interval(d, fonts, name, left, following, v, hard, note=None):
+    """A part of a pyramid or HIIT: what is left of it big, white while it is a hard one, with the pace
+    and the next part below."""
+    # a text with an f starts one pixel higher, which would be cut off
+    d.text((1, max(0, -fonts.px(8).getbbox(name, mode="1")[1])), name, font=fonts.px(8), fill=1)
+    rtext(d, 127, 0, mmss(v.get("elapsed_s")), fonts.px(8))
+    d.line((0, 9, 127, 9), fill=1)
+    if hard:
+        d.rectangle((0, 9, 127, 40), fill=1)
+    ink = 0 if hard else 1
+    ctext(d, 12, left, fit(d, left, fonts, (20, 18, 16), 126), fill=ink)
     if note:
-        ctext(d, 31, note, fonts.px(8))
-    elif paused:
-        ctext(d, 31, "paused", fonts.px(8))
-    elif v.get("ratio"):
-        # S4 only: drive time and recovery:drive ratio next to the pace unit
-        ctext(d, 31, "/500m  %.1fs 1:%.1f" % (v.get("drive_s") or 0, v["ratio"]), fonts.px(8))
-    elif v.get("work_j") or v.get("stroke_length_cm"):
-        # SmartRow only: stroke length, work and peak force of the last stroke
-        ctext(d, 31, smartrow_text(v), fonts.px(8))
+        ctext(d, 31, note, fonts.px(8), fill=ink)
     else:
-        ctext(d, 31, "/500m", fonts.px(8))
-    d.line((0, 40, 127, 40), fill=1)
-    d.line((42, 40, 42, 63), fill=1)
-    d.line((85, 40, 85, 63), fill=1)
-    spm = v.get("spm") or 0
-    cells = [("%d" % round(spm), "spm"), (distance_text(v.get("distance_m")), "m"),
-             ("%d" % (v.get("watts") or 0), "W")]
-    for i, (value, unit) in enumerate(cells):
-        x0 = i * 43
-        ctext(d, 43, value, fonts.px(12), x0=x0, x1=x0 + 42)
-        ctext(d, 55, unit, fonts.px(8), x0=x0, x1=x0 + 42)
+        d.text((2, 31), pace_text(v.get("pace_s")) + " /500m", font=fonts.px(8), fill=ink)
+        rtext(d, 126, 31, following, fonts.px(8), fill=ink)
+    cells(d, fonts, v)
 
 
 def summary(d, fonts, s):
     d.rectangle((0, 0, 127, 10), fill=1)
-    ctext(d, 1, "Workout done", fonts.px(), fill=0)
+    ctext(d, 1, "New record!" if s.get("record") else "Workout done", fonts.px(), fill=0)
     rows = [("Time", mmss(s["elapsed_s"])), ("Distance", "%d m" % s["distance_m"]),
             ("Avg pace", pace_text(s["avg_pace_s"])), ("Avg power", "%d W" % s["avg_watts"])]
     for i, (k, value) in enumerate(rows):
@@ -200,6 +239,34 @@ def settings_screen(d, fonts, settings, cursor, locked):
         d.text((3, y), ICON[icon], font=fonts.fa(9), fill=fg)
         d.text((16, y + 1), label, font=fonts.px(), fill=fg)
         y += 10
+
+
+MENU_ROWS = 5       # rows that fit below the title
+
+
+def menu(d, fonts, title, rows, cursor):
+    """A list to pick from: rows = [(label, picked, opens another list), ...]. It scrolls with the
+    cursor; the bar on the right shows where you are."""
+    d.rectangle((0, 0, 127, 10), fill=1)
+    d.text((2, 1), title, font=fonts.px(), fill=0)
+    first = min(max(0, cursor - MENU_ROWS // 2), max(0, len(rows) - MENU_ROWS))
+    scrolls = len(rows) > MENU_ROWS
+    right = 123 if scrolls else 127
+    for i, (label, picked, opens) in enumerate(rows[first:first + MENU_ROWS]):
+        y = 13 + i * 10
+        fg = 1
+        if first + i == cursor:
+            d.rectangle((0, y, right, y + 9), fill=1)
+            fg = 0
+        d.text((3, y), ICON["dot" if picked else "ring"], font=fonts.fa(9), fill=fg)
+        text, f = fit_text(d, fonts, label, right - 16 - (12 if opens else 2))
+        d.text((16, y + 1), text, font=f, fill=fg)
+        if opens:
+            rtext(d, right - 3, y + 1, ">", fonts.px(), fill=fg)
+    if scrolls:
+        size = 50 * MENU_ROWS // len(rows)
+        top = 13 + (50 - size) * first // (len(rows) - MENU_ROWS)
+        d.rectangle((126, top, 127, top + size - 1), fill=1)
 
 
 INPUT_STATES = {"searching": "searching", "connecting": "connecting", "connected": "connected",
@@ -277,15 +344,33 @@ def connections(d, fonts, conns, running):
         status_row(d, fonts, y, "ANT+", ok, text)
 
 
-def saver(d, fonts, line1, line2, step):
-    """Screensaver: two small lines that move every minute, so no pixel burns in."""
-    f = fonts.px()
-    w = max(d.textlength(line1, font=f), d.textlength(line2, font=f))
-    xs = max(1, int(W - w))
-    x = (step * 37) % xs
-    y = (step * 11) % (H - 20)
-    d.text((x, y), line1, font=f, fill=1)
-    d.text((x, y + 10), line2, font=f, fill=1)
+ROWER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saver", "rower.png")
+ROWER_H = 54            # height of one picture in it, see saver/make_rower.py
+_rower = None
+
+
+def rower_pictures():
+    """The pictures of the turning rower, as one strip; an empty one if the file can't be read."""
+    global _rower
+    if _rower is None:
+        try:
+            with Image.open(ROWER_FILE) as img:
+                _rower = img.convert("1")
+        except OSError:
+            _rower = Image.new("1", (W, ROWER_H))
+    return _rower
+
+
+def saver(img, d, fonts, text, picture, step):
+    """Screensaver: a turning rower and one small line. Every minute they change places and the text
+    moves sideways, so no pixel burns in."""
+    strip = rower_pictures()
+    top = ROWER_H * (picture % (strip.height // ROWER_H))
+    text_first = step % 2
+    img.paste(strip.crop((0, top, W, top + ROWER_H)), (0, H - ROWER_H if text_first else 0))
+    f = fonts.px(8)
+    x = 1 + (step * 37) % max(1, int(W - d.textlength(text, font=f) - 1))
+    d.text((x, 0 if text_first else H - 8), text, font=f, fill=1)
 
 
 def message(d, fonts, text):
