@@ -200,6 +200,39 @@ def write_choice(interface, outputs, path=None):
     os.replace(tmp, path)
 
 
+SAVER_MINUTES = (1, 5, 10, 30, 0)         # 0 = never
+
+
+def read_screen(path=None):
+    """{"saver_minutes"} of the OLED screen, or None without one."""
+    import configparser
+    path = path or SCREEN_SETTINGS
+    if not os.path.exists(path):
+        return None
+    c = configparser.ConfigParser()
+    c.read(path)
+    return {"saver_minutes": int(c.get(CHOICE_SECTION, "SaverMinutes", fallback="5"))}
+
+
+def write_saver(minutes, path=None):
+    """When the screensaver starts; the screen reads its settings.ini again when it changed."""
+    import configparser
+    path = path or SCREEN_SETTINGS
+    if minutes not in SAVER_MINUTES or isinstance(minutes, bool):
+        raise ValueError("the screensaver starts after 1, 5, 10 or 30 minutes, or never (0)")
+    if not os.path.exists(path):
+        raise ValueError("There is no small screen.")
+    c = configparser.ConfigParser()
+    c.read(path)
+    if not c.has_section(CHOICE_SECTION):
+        c.add_section(CHOICE_SECTION)
+    c.set(CHOICE_SECTION, "SaverMinutes", str(minutes))
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        c.write(f)
+    os.replace(tmp, path)
+
+
 def start_program(interface, outputs):
     name = program_name(interface, outputs)
     try:
@@ -574,6 +607,7 @@ def status():
         "athletes": athletes.load(),
         "scan": scan_status(),
         "choice": read_choice(),
+        "screen": read_screen(),
         "dates": trainings.dates(),
         "maintenance": maintenance_summary(),
     }
@@ -729,7 +763,8 @@ def maintenance_action(action, body):
     elif action == "reset_odometer":
         maintenance.reset_odometer(rid)
     elif action == "check":
-        maintenance.set_check(rid, body.get("check"), body.get("on"), body.get("km"), body.get("months"))
+        maintenance.set_check(rid, body.get("check"), body.get("on"), body.get("km"), body.get("months"),
+                              body.get("weeks"))
     elif action == "done":
         maintenance.done(rid, body.get("check"), body.get("at"), body.get("m"))
     elif action == "change_done":
@@ -817,6 +852,21 @@ def rowing_data(training=None):
             "newest": newest and {"id": newest["id"], "start": newest["start"]}}
 
 
+def rowing_menu():
+    """For the small screen: the athletes, the training rowed last and the records of the current one."""
+    store = athletes.load()
+    who = athletes.get(store, store["current"]) or dict(athletes.GUEST)
+    rows = [r for r in trainings.rows() if r["athlete"] == who["id"]]
+    last = max(rows, key=lambda r: r["start"], default=None)
+    if last:
+        parts = ((trainings.load(last["id"]) or {}).get("rowing") or {}).get("parts") or [["work"]]
+        last = rowing.plan_of(last, parts[0][0])
+    kinds = {(r["type"], r["target"]) for r in rows if r["done"] and r["type"] in ("distance", "time") and r["target"]}
+    return {"athlete": who["id"], "last": last, "clock": trainings.dates()["clock"],
+            "athletes": [{"id": a["id"], "name": a["name"]} for a in [athletes.GUEST] + store["athletes"]],
+            "records": {"%s:%d" % (kind, target): rowing.best(rows, kind, target) for kind, target in kinds}}
+
+
 def rowing_start(body):
     """Keep the plan for the next session, ending a running one first. Only with a connected rower."""
     rowing.clean_plan(body)
@@ -834,7 +884,11 @@ def rowing_start(body):
 def training_data(tid):
     """One saved training as its page shows it, or None."""
     data = athletes.with_weight(trainings.load(tid))
-    return data and dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid))
+    if not data:
+        return data
+    who = athletes.get(athletes.load(), (data.get("athlete") or {}).get("id") or "guest")
+    value, why = rowing.vo2max_of(rowing.row(data), who)
+    return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why)
 
 
 MANY = 20        # trainings in one answer, at most
@@ -936,6 +990,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_static("index.html")
         elif path == "/rowing":
             self.send_static("index.html")
+        elif path == "/api/rowing/menu":
+            self.send_json(rowing_menu())
         elif path == "/api/rowing":
             query = urllib.parse.parse_qs(self.path.partition("?")[2])
             self.send_json(rowing_data(query.get("training", [None])[0]))
@@ -1094,6 +1150,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/trainings/protect":
                 trainings.set_protect(body.get("on"))
                 self.send_json({"ok": True, "protect": trainings.protect()})
+            elif self.path == "/api/screen":
+                write_saver(body.get("saver_minutes"))
+                self.send_json({"ok": True, "screen": read_screen()})
             elif self.path == "/api/dates":
                 trainings.set_dates(body.get("clock"), body.get("dates"))
                 self.send_json({"ok": True, "dates": trainings.dates()})
@@ -1164,6 +1223,7 @@ def main():
     VERSION = git_version()
     backup.clean_up()
     threading.Thread(target=recorder.recover, name="Recover", daemon=True).start()
+    threading.Thread(target=trainings.bring_up_to_date, name="Trainings up to date", daemon=True).start()
     server = Server((args.host, args.port), Handler)
     logger.info("PiRowFlo web interface on http://%s:%d", args.host, args.port)
     try:

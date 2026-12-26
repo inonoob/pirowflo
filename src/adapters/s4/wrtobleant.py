@@ -71,6 +71,7 @@ class DataLogger(object):
         self.elapsetime = None
         self.elapsetimeprevious = None
 
+        self.clock = time.monotonic
         self.heard = {}           # the last value of each kind since the last heard.clear()
         self._reset_state()
 
@@ -104,9 +105,12 @@ class DataLogger(object):
                 'drive_time': 0.0,      # s, average drive (pull) of the last strokes
                 'recovery_time': 0.0,   # s, average recovery
                 'stroke_ratio': 0.0,    # recovery / drive, e.g. 2.0 for 1 : 2
+                # the last strokes: (stroke, time.monotonic() at the end of the pull, metres, drive s, recovery s)
+                'stroke_ends': (),
             }
         self._stroke_whole = 0
         self._stroke_pull = 0
+        self._pull_start = self._pull_end = self._pull = None      # see stroke_moment()
         self.WRValues = deepcopy(self.WRValues_rst)
         self.WRValues_standstill = deepcopy(self.WRValues_rst)
         self.BLEvalues = deepcopy(self.WRValues_rst)
@@ -120,6 +124,7 @@ class DataLogger(object):
     def on_rower_event(self, event):
         connstatus.input_data()
         self.heard[event['type']] = event['value']
+        self.stroke_moment(event['type'])
         if event['type'] in IGNORE_LIST:
             return
         if event['type'] == 'stroke_start':
@@ -166,6 +171,32 @@ class DataLogger(object):
             self.hoursWR = event['value']
         self.TimeElapsedcreator()
 
+
+    # The S4 says when the paddle starts to speed up (pull) and to slow down (recovery), also for small
+    # movements that it doesn't count as strokes. Its stroke count is read separately and can come a bit
+    # later, so a pull gets its number when the next one starts, or after COUNT_S.
+    COUNT_S = 1.0
+    MAX_RECOVERY_S = 10
+    KEEP_ENDS = 8
+
+    def stroke_moment(self, kind):
+        now = self.clock()
+        ends, stroke = self.WRValues['stroke_ends'], self.WRValues['total_strokes']
+        if ends and stroke < ends[-1][0]:                # the S4 was reset
+            ends = ()
+            self.WRValues.update({'stroke_ends': ends})
+        if self._pull and (kind == 'stroke_start' or now - self._pull[0] >= self.COUNT_S):
+            if stroke > (ends[-1][0] if ends else 0):
+                self.WRValues.update({'stroke_ends': (ends + ((stroke,) + self._pull,))[-self.KEEP_ENDS:]})
+            self._pull = None
+        if kind == 'stroke_start':
+            self._pull_start = now
+        elif kind == 'stroke_end' and self._pull_start is not None:
+            recovery = None if self._pull_end is None else self._pull_start - self._pull_end
+            if recovery is not None and recovery > self.MAX_RECOVERY_S:        # that was a rest
+                recovery = None
+            self._pull = (now, self.WRValues['total_distance_m'], now - self._pull_start, recovery)
+            self._pull_start, self._pull_end = None, now
 
     def pulse(self,event):
         # Called for every S4 event, so it also notices when the pulses stop.

@@ -13,7 +13,7 @@ Stored in maintenance.json at the top of the repository (not in git, kept by upd
          "sessions": 412, "since": 1709370000,
          "readings": [{"at": 1773000000, "m": 4210000}, ...],
          "water_l": 17, "dyed": false, "water_changed": 1773100000, "water_log": [1773100000], "tablets": 1,
-         "checks": {"bolts": {"on": true, "km": 2000, "months": 12,
+         "checks": {"strap": {"on": true, "km": 0, "months": 6, "weeks": 0,
                               "start_at": 1709370000, "start_m": 1850000,
                               "log": [{"at": 1767400000, "m": 2158000}],
                               "done_at": 1767400000, "done_m": 2158000}, ...}},
@@ -48,6 +48,7 @@ REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__
 MAINTENANCE_FILE = os.environ.get("PIROWFLO_MAINTENANCE_FILE", os.path.join(REPO_DIR, "maintenance.json"))
 
 DAY = 86400
+WEEK = 7 * DAY
 MONTH = 30.44 * DAY
 SOON = 0.9                 # "due soon" from 90 % of the interval
 MAX_ROWERS = 20
@@ -77,16 +78,32 @@ WATER_HELP = "https://waterrowerservice.com/faq/"
 WATER_L_MIN, WATER_L_MAX = 10, 19     # manual: 16 to 19 L, 17 L standard; never above 19 L
 
 ALL = tuple(TYPES)
-# id: label, rower types, km, months (defaults; each can be changed or turned off per rower)
+# id: label, rower types, km, months, weeks (defaults; each can be changed or turned off per rower)
 CHECKS = {
-    "chlorine": ("Chlorine tablet", WATER_TYPES, 0, 6),
-    "bolts": ("Tighten frame bolts", ALL, 2000, 12),
-    "seat": ("Seat rollers", ALL, 0, 12),
-    "strap": ("Strap and bungee", ALL, 1500, 12),
-    "rail": ("Clean the rail", ALL, 0, 3),
-    "fan": ("Clean the fan", ("air",), 0, 12),
-    "chain": ("Clean and oil the chain", ("air",), 600, 6),
+    "chlorine": ("Chlorine tablet", WATER_TYPES, 0, 6, 0),
+    "bolts": ("Tighten frame bolts", ALL, 2000, 12, 0),
+    "battery": ("Monitor batteries", ("waterrower",), 0, 24, 0),
+    "seat": ("Seat rollers", ALL, 0, 12, 0),
+    "strap": ("Strap and bungee", ALL, 1500, 12, 0),
+    "belt": ("Belt and monitor test", WATER_TYPES, 0, 0, 1),
+    "recoil": ("Recoil tension", WATER_TYPES, 0, 3, 0),
+    "bungee": ("Replace the bungee", WATER_TYPES, 0, 24, 0),
+    "rail": ("Clean the rail", ALL, 0, 3, 0),
+    "fan": ("Clean the fan", ("air",), 0, 12, 0),
+    "chain": ("Clean and oil the chain", ("air",), 600, 6, 0),
 }
+# Water rowers follow the times in WaterRower's maintenance guide (GUIDE). It gives no metres, and
+# "1 to 2 years" is 24 months here. The strap has the bungee as a check of its own.
+GUIDE = "WaterRower M1 Preventative Maintenance and Troubleshooting Guide (WRM7074)"
+GUIDE_URL = "https://waterrowerservice.com/wp-content/uploads/2026/09/WRM7074-M1-Maintenance-and-Troubleshooting-Guide.pdf"
+WATER_CHECKS = {
+    "bolts": ("Tighten frame bolts", 0, 0, 1),
+    "seat": ("Seat rollers", 0, 0, 1),
+    "rail": ("Clean the rail", 0, 0, 1),
+    "strap": ("Handle strap", 0, 6, 0),
+}
+DYED_MONTHS = 12           # dyed water gets no tablets, so it is changed every year
+NOTE_WEEKS = 4             # checks due more often than this are not in the Connections page's note
 
 _lock = threading.Lock()
 
@@ -108,6 +125,16 @@ def _text(value, fallback=""):
     return value[:MAX_TEXT] or fallback
 
 
+def _label(kind, cid):
+    return WATER_CHECKS[cid][0] if kind in WATER_TYPES and cid in WATER_CHECKS else CHECKS[cid][0]
+
+
+def _interval(kind, cid):
+    """The default km, months and weeks of a check on a type of rower."""
+    km, months, weeks = WATER_CHECKS[cid][1:] if kind in WATER_TYPES and cid in WATER_CHECKS else CHECKS[cid][2:]
+    return {"km": km, "months": months, "weeks": weeks}
+
+
 def empty():
     return {"enabled": False, "note": True, "current": None, "rowers": {}}
 
@@ -117,6 +144,7 @@ def _clean_check(c):
     return {"on": bool(c.get("on", True)),
             "km": int(_num(c.get("km"), 0, 100000)),
             "months": int(_num(c.get("months"), 0, 120)),
+            "weeks": int(_num(c.get("weeks"), 0, 100)),
             "done_at": _num(c.get("done_at"), 0, 4e9, None),
             "done_m": _num(c.get("done_m"), -1e10, 1e10, None),  # below 0 after Reset lifetime
             "start_at": _num(c.get("start_at"), 0, 4e9, None),
@@ -168,6 +196,35 @@ def _start_logs(r):
             c.update(start_at=min(r["since"], at), start_m=min(r["start_m"], m))
 
 
+def _new_intervals(r, before, after):
+    """The rower's type goes from before to after: checks still on the default interval get that of
+    the new type, those the user changed stay."""
+    for cid, c in r["checks"].items():
+        if {k: c[k] for k in ("km", "months", "weeks")} == _interval(before, cid):
+            c.update(_interval(after, cid))
+
+
+def _follow_guide(r):
+    """Water rowers from before WaterRower's guide was followed had the same defaults as the other
+    rowers, and one check for the strap and the bungee. The checks split off it start where it was."""
+    checks = r["checks"]
+    strap = checks.get("strap")
+    if r["type"] in WATER_TYPES and strap:
+        changed = {k: strap[k] for k in ("km", "months", "weeks")} != _interval("other", "strap")
+        for cid in ("battery", "belt", "recoil", "bungee"):
+            if cid in checks or r["type"] not in CHECKS[cid][1]:
+                continue
+            c = checks[cid] = dict(strap, log=[dict(x) for x in strap["log"]])
+            if cid == "bungee" and changed:
+                continue                      # the interval the user gave the two together
+            c.update(_interval(r["type"], cid))
+            if cid in ("belt", "recoil"):
+                c.update(log=[], start_at=c["done_at"], start_m=c["done_m"])
+            elif cid != "bungee":
+                c.update(log=[], on=True, done_at=c["start_at"], done_m=c["start_m"])
+        _new_intervals(r, "other", r["type"])
+
+
 def _settle(r, cid):
     """done_at and done_m, which a check counts from: the last time it was done, else its start. A
     chlorine tablet from before the last water change went out with the old water."""
@@ -203,6 +260,7 @@ def _clean_rower(r):
         "tablets": int(_num(r.get("tablets"), 0, 1000)),
         "readings": _clean_log(r.get("readings"), MAX_READINGS) or [],
         "checks": {},
+        "guide": True,             # its checks have the intervals of WaterRower's guide, or changed ones
         "same_as": r.get("same_as") if valid_id(r.get("same_as")) else None,
     }
     checks = r.get("checks") if isinstance(r.get("checks"), dict) else {}
@@ -210,6 +268,8 @@ def _clean_rower(r):
         if cid in checks:
             out["checks"][cid] = _clean_check(checks[cid])
     _start_logs(out)
+    if not r.get("guide"):
+        _follow_guide(out)
     return out
 
 
@@ -438,11 +498,11 @@ def odometer_m(r):
 
 def _init_checks(r, now):
     """Give the rower the checks of its type (new ones start counting now)."""
-    for cid, (_label, types, km, months) in CHECKS.items():
-        if r["type"] in types and cid not in r["checks"]:
+    for cid, check in CHECKS.items():
+        if r["type"] in check[1] and cid not in r["checks"]:
             at = r["water_changed"] if cid == "chlorine" and r["water_changed"] else now
-            r["checks"][cid] = {"on": True, "km": km, "months": months, "log": [],
-                                "start_at": at, "start_m": odometer_m(r), "done_at": at, "done_m": odometer_m(r)}
+            r["checks"][cid] = dict(_interval(r["type"], cid), on=True, log=[], start_at=at, start_m=odometer_m(r),
+                                    done_at=at, done_m=odometer_m(r))
 
 
 def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, strokes=0, path=None, now=None,
@@ -482,28 +542,36 @@ def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, str
 
 # --- states for the web page -----------------------------------------------------------------
 
+def _state(frac):
+    return "overdue" if frac >= 1 else ("soon" if frac >= SOON else "ok")
+
+
+def water_state(r, now):
+    """Dyed water is changed every year; other water when it turns cloudy, so that has no reminder."""
+    if r["type"] not in WATER_TYPES or not r["dyed"] or not r["water_changed"]:
+        return "ok"
+    return _state((now - r["water_changed"]) / (DYED_MONTHS * MONTH))
+
+
 def check_state(r, cid, now=None):
     now = now or time.time()
     c = r["checks"][cid]
-    label, _types, _km, _months = CHECKS[cid]
     since_m = max(0.0, odometer_m(r) - (c["done_m"] if c["done_m"] is not None else odometer_m(r)))
     since_s = max(0.0, now - (c["done_at"] or now))
-    parts = []
-    if c["km"]:
-        parts.append(since_m / (c["km"] * 1000.0))
-    if c["months"]:
-        parts.append(since_s / (c["months"] * MONTH))
-    frac = max(parts) if parts else 0.0
-    state = "overdue" if frac >= 1 else ("soon" if frac >= SOON else "ok")
+    every_s = c["weeks"] * WEEK or c["months"] * MONTH
+    by_m = since_m / (c["km"] * 1000.0) if c["km"] else 0.0
+    by_s = since_s / every_s if every_s else 0.0
+    frac = max(by_m, by_s)
+    state = _state(frac)
     if cid == "chlorine" and r["dyed"]:
         state = "paused"              # chlorine and blue dye cancel each other out
     # what the note says: the part that is furthest along
-    km_part = c["km"] and since_m / (c["km"] * 1000.0) >= (since_s / (c["months"] * MONTH) if c["months"] else 0)
-    if km_part:
+    if c["km"] and by_m >= by_s:
         progress = "%s m since last time" % _thousands(since_m)
     else:
         progress = _ago(since_s) + " since last time"
-    return {"id": cid, "label": label, "on": c["on"], "km": c["km"], "months": c["months"],
+    return {"id": cid, "label": _label(r["type"], cid), "on": c["on"], "km": c["km"], "months": c["months"],
+            "weeks": c["weeks"], "every_s": round(every_s),
             "done_at": c["done_at"], "done_m": c["done_m"], "since_m": round(since_m),
             "since_s": round(since_s), "frac": round(min(frac, 9.99), 3), "state": state,
             "progress": progress, "log": c["log"][::-1]}   # newest first
@@ -548,10 +616,11 @@ def view(path=None, now=None, prefer_kind=None):
                            suggested=next((t for t in (suggest_type(x["kind"], x["name"]) for x in mine) if t), None),
                            has_s4=any(x["kind"] == "s4" for x in mine),
                            parts_url=model[1] if model else None,
+                           water_state=water_state(r, now),
                            days_in_tank=int((now - r["water_changed"]) // DAY) if r["water_changed"] else None))
     return {"enabled": data["enabled"], "note": data["note"], "current": data["current"], "rowers": rowers,
             "sensors": sensors, "types": TYPES, "models": {k: v[0] for k, v in MODELS.items()},
-            "water_help": WATER_HELP, "water_l": [WATER_L_MIN, WATER_L_MAX]}
+            "water_help": WATER_HELP, "guide": GUIDE, "guide_url": GUIDE_URL, "water_l": [WATER_L_MIN, WATER_L_MAX]}
 
 
 def due_note(path=None, now=None):
@@ -566,8 +635,12 @@ def due_note(path=None, now=None):
     for cid in CHECKS:
         if cid in r["checks"] and r["checks"][cid]["on"] and r["type"] in CHECKS[cid][1]:
             st = check_state(r, cid, now)
+            if 0 < st["weeks"] < NOTE_WEEKS:
+                continue                      # it would be there all the time
             if st["state"] in ("overdue", "soon"):
                 out.append({"id": cid, "state": st["state"], "text": note_text(st)})
+    if water_state(r, now) != "ok":
+        out.append({"id": "water", "state": water_state(r, now), "text": "Change the dyed water"})
     out.sort(key=lambda x: x["state"] != "overdue")
     return out
 
@@ -681,6 +754,7 @@ def set_rower(rid, body, path=None, now=None):
         if "type" in body:
             if body["type"] not in TYPES:
                 raise ValueError("unknown rower type")
+            _new_intervals(r, r["type"], body["type"])
             r["type"] = body["type"]
             if r["type"] in WATER_TYPES and r["water_l"] is None:
                 r["water_l"] = 17
@@ -721,7 +795,8 @@ def reset_odometer(rid, path=None, now=None):
     return _change(fn, path)
 
 
-def set_check(rid, cid, on=None, km=None, months=None, path=None):
+def set_check(rid, cid, on=None, km=None, months=None, weeks=None, path=None):
+    """on, and the interval: km, and months or weeks (weeks count when both are given)."""
     def fn(data):
         r = _rower(data, rid)
         if cid not in r["checks"]:
@@ -732,9 +807,11 @@ def set_check(rid, cid, on=None, km=None, months=None, path=None):
         if km is not None:
             c["km"] = int(_num(km, 0, 100000))
         if months is not None:
-            c["months"] = int(_num(months, 0, 120))
-        if not c["km"] and not c["months"]:
-            raise ValueError("give km or months")
+            c.update(months=int(_num(months, 0, 120)), weeks=0)
+        if weeks is not None and int(_num(weeks, 0, 100)):
+            c.update(months=0, weeks=int(_num(weeks, 0, 100)))
+        if not c["km"] and not c["months"] and not c["weeks"]:
+            raise ValueError("give metres, months or weeks")
     return _change(fn, path)
 
 

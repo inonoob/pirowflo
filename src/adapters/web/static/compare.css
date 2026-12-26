@@ -66,3 +66,6 @@
   .ctab.wide.n3 td, .ctab.wide.n3 th { padding-left: 0.4rem; } .ctab.wide.n4 { font-size: 0.8125rem; } .ctab.wide.n4 th { font-size: 0.75rem; } .ctab.wide.n4 td, .ctab.wide.n4 th { padding-left: 0.3rem; } .n4 th .sw { display: block; margin: 0 0 0.2rem auto; }
   .ctab th { white-space: normal; vertical-align: bottom; } .zcmp { grid-template-columns: minmax(0, auto) minmax(0, 1fr); } .zcmp > span { white-space: normal; max-width: 7rem; }
 }
+/* pull and recovery (.pulls in app.css), with the training's name in front */
+#c-pulls .pulls > div:not(.bar) { grid-template-columns: max-content minmax(0, 1fr) 4rem 4.4rem; }
+@media (max-width: 700px) { #c-pulls .pulls > div:not(.bar) { grid-template-columns: minmax(0, 1fr) 3.4rem 3.9rem; } #c-pulls .pulls > div:not(.bar) > :first-child { grid-column: 1 / -1; margin-bottom: -0.2rem; } }

@@ -12,7 +12,7 @@ from adapters import btadapters
 from adapters import connstatus
 from adapters import ready
 from adapters import workout
-from . import smartrowreader
+from . import rhythm, smartrowreader
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,10 @@ class DataLogger():
         self.kcal = None
         self.last_elapsed = None
 
+        self.clock = time.monotonic
+        self.rhythm = rhythm.Rhythm()
+        self._pull = None         # (moment, metres) of a pull that has no number yet
+
         self.heard = set()        # which messages came since the last reset (see BackToZero)
 
         self._reset_state()
@@ -52,6 +56,7 @@ class DataLogger():
     def _reset_state(self):
         self.WRValues_rst = {
             'stroke_rate': 0,
+            'spm': 0.0,             # the same with one decimal, for the trainings and the pages
             'total_strokes': 0,
             'total_distance_m': 0,
             'instantaneous pace': 0,
@@ -66,6 +71,11 @@ class DataLogger():
             'stroke_length': 0,
             'force': 0,
             'force_curve': [],
+            # the average of the last strokes, see rhythm.py; 0 = not known
+            'drive_time': 0.0,
+            'recovery_time': 0.0,
+            'stroke_ratio': 0.0,
+            'stroke_ends': (),      # the last strokes: (stroke, time.monotonic() at the end of the pull, metres, None, None)
             'watts_avg':0,
             'pace_avg':0
         }
@@ -92,16 +102,19 @@ class DataLogger():
         halt, but not when the connection is lost: then no message comes at all."""
         values = deepcopy(self.WRValues)
         if time.time() - self.last_stroke_time >= STANDSTILL_S:
-            values.update({'stroke_rate': 0, 'instantaneous pace': 0, 'speed': 0, 'watts': 0})
+            values.update({'stroke_rate': 0, 'spm': 0.0, 'instantaneous pace': 0, 'speed': 0, 'watts': 0,
+                           'drive_time': 0.0, 'recovery_time': 0.0, 'stroke_ratio': 0.0})
         return values
 
     def forget_strokes(self):
         """Clear what the pull that woke the SmartRow left behind; a reset doesn't send it again."""
-        self._curve = None
+        self._curve = self._pull = None
+        self.rhythm.forget()
         self.kcal = 0.0
         self.WRValues.update({k: self.WRValues_rst[k] for k in (
-            'stroke_rate', 'instantaneous pace', 'speed', 'watts', 'watts_avg', 'pace_avg', 'work',
-            'stroke_length', 'force', 'force_curve', 'total_kcal')})
+            'stroke_rate', 'spm', 'instantaneous pace', 'speed', 'watts', 'watts_avg', 'pace_avg', 'work',
+            'stroke_length', 'force', 'force_curve', 'total_kcal', 'stroke_ends',
+            'drive_time', 'recovery_time', 'stroke_ratio')})
 
     def update_time_and_kcal(self, elapsed):
         # The SmartRow's own timer: it starts at the first stroke after a reset and runs on at
@@ -158,6 +171,7 @@ class DataLogger():
             return
         if part == 0:
             self._curve = [points]
+            self._pull_end = self.clock(), int(event[1:6].replace(" ", "0"))
         elif getattr(self, "_curve", None) is not None and len(self._curve) == part:
             self._curve.append(points)
         else:
@@ -167,6 +181,22 @@ class DataLogger():
             curve = self._curve[0] + self._curve[1] + self._curve[2]
             self._curve = None
             self.WRValues.update({'force_curve': curve, 'force': max(curve)})
+            self._pull = self._pull_end
+
+    # A pull gets its number from the next stroke count; without one within COUNT_S the moment is not known.
+    COUNT_S = 1.2
+    KEEP_ENDS = 8
+
+    def count_pull(self):
+        (at, metres), self._pull = self._pull, None
+        ends, stroke = self.WRValues['stroke_ends'], self.WRValues['total_strokes']
+        if self.clock() - at > self.COUNT_S:
+            return
+        if stroke > (ends[-1][0] if ends else 0):          # else the same curve once more
+            self.WRValues.update({'stroke_ends': (ends + ((stroke, at, metres, None, None),))[-self.KEEP_ENDS:]})
+            drive, recovery = self.rhythm.pull(at) or (0.0, 0.0)
+            self.WRValues.update({'drive_time': round(drive, 2), 'recovery_time': round(recovery, 2),
+                                  'stroke_ratio': round(recovery / drive, 1) if drive else 0.0})
 
     # Drop corrupted or cut-off data messages. Checking is switched off if it keeps failing.
     CHECKSUM_GIVE_UP = 50
@@ -214,6 +244,8 @@ class DataLogger():
         distance = self.WRValues['total_distance_m']
         strokes = self.WRValues['total_strokes']
         try:
+            if event[0] in "abcdefxyz":
+                self.rhythm.note(self.clock(), int(event[1:6].replace(" ", "0")))
             self.parse_event(event)
             self.heard.add(event[0])
             if self.WRValues['total_distance_m'] != distance:
@@ -252,10 +284,16 @@ class DataLogger():
             event = event.replace(" ", "0")
             self.WRValues.update({'total_distance_m': int((event[1:6]))})
             if self.SmartRowHalt == True:
-                self.WRValues.update({'stroke_rate': 0})
+                self.WRValues.update({'stroke_rate': 0, 'spm': 0.0})
             else:
-                self.WRValues.update({'stroke_rate': int(round(int(event[6:9]) / 5))})
+                tenths = int(event[6:9])
+                self.WRValues.update({'stroke_rate': int(round(tenths / 5)), 'spm': tenths / 10})
             self.WRValues.update({'total_strokes':int((event[9:13]))})
+            ends = self.WRValues['stroke_ends']
+            if ends and self.WRValues['total_strokes'] < ends[-1][0]:      # the SmartRow was reset
+                self.WRValues.update({'stroke_ends': ()})
+            if self._pull:
+                self.count_pull()
 
         if event[0] == self.PACE_MESSAGE:
             event = event.replace(" ", "0")

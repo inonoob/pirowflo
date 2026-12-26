@@ -53,6 +53,8 @@ class Settings():
         self.FTMSOn = get("FTMSOn", "0")
         self.BluetoothOn = get("BluetoothOn", "1")
         self.AntplusOn = get("AntplusOn", "0")
+        # chosen on the web page (System); 0 = never
+        self.saver_minutes = get("SaverMinutes", "5")
         if not (self.BluetoothOn or self.AntplusOn):
             self.BluetoothOn = 1
 
@@ -100,6 +102,13 @@ class Settings():
                            ("FTMSOn", self.FTMSOn), ("BluetoothOn", self.BluetoothOn),
                            ("AntplusOn", self.AntplusOn)):
             self.config.set("PiRowFloSettings", key, str(value))
+        # the web page may have changed this one since the file was read
+        fresh = configparser.ConfigParser()
+        fresh.read(self.path)
+        minutes = fresh.get("PiRowFloSettings", "SaverMinutes", fallback=None)
+        if minutes is not None:
+            self.config.set("PiRowFloSettings", "SaverMinutes", minutes)
+            self._read_choice()
         with open(self.path, "w") as f:
             self.config.write(f)
         self.mtime = self._mtime()

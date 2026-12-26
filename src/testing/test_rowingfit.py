@@ -143,12 +143,22 @@ def test_one_record_per_stroke():
         assert r["HandleForceCurve"][0] == 0 and 0.9 < max(r["HandleForceCurve"]) / max(curve(k)) <= 1
 
 
+def test_curve_past_its_end_is_missing():
+    curve24 = [100] * 24                                  # reaches 24 x 6.25 cm = 150 cm
+    assert None not in rowingfit._resample(curve24, 1.5)
+    out = rowingfit._resample(curve24, 1.6)               # 23 steps of 6.96 cm, last value at 143.75 cm
+    assert out[:21] == [100] * 21 and out[21:] == [None] * 3
+    s = feed(60, pause=None, stroke_length=160)
+    r = of(make(s), fitfile.RECORD)[5]
+    assert r["DriveLength"] == 1600 and r["InstrokePointCount"] == 24
+    assert [x == 6553.5 for x in r["HandleForceCurve"]] == [False] * 21 + [True] * 3     # 65535: no value
+
+
 def test_curve_keeps_its_shape():
     line = [16 * i for i in range(24)]                    # rises 16 N every 6.25 cm
     out = rowingfit._resample(line, 1.15)
     assert out[0] == 0 and abs(out[-1] - 1.15 / 0.0625 * 16) < 1e-6
     assert all(abs((b - a) - out[1]) < 1e-6 for a, b in zip(out, out[1:]))
-    assert max(rowingfit._resample([100] * 24, 1.6)) == 100    # longer than the curve: no error
 
 
 def test_lost_values_are_left_out():

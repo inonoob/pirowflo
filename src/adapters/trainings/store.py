@@ -19,7 +19,7 @@ import shutil
 import threading
 import time
 
-from adapters.trainings import fitfile, journal, load as training_load, rowing as rowing_page, rowingfit
+from adapters.trainings import fitfile, journal, load as training_load, rowing as rowing_page, rowingfit, session as sessions
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,8 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
         summary["load"] = _load_summary(ld)
         if rowing:
             summary["rowing"] = rowing
+        if interface == "sr":
+            summary["pull_on_time"] = True      # see fine_pull
         summary.update(id=tid, interface=interface, outputs=outputs or [], fit_bytes=len(fit),
                        splits=[{"distance_m": l["end_distance_m"], "lap_m": l["distance_m"], "time_s": l["time_s"],
                                 "total_s": round(l["end"] - s["start"], 1), "pace_s": l["pace_s"], "spm": l["avg_spm"],
@@ -140,7 +142,75 @@ def put(tid, summary, files, path=None):
         for ext, data in files.items():
             _write(os.path.join(d, tid + ext), data)
         _write(os.path.join(d, tid + ".json"), json.dumps(dict(summary, id=tid)).encode())
+    fine_rate(tid, path)
+    fine_pull(tid, path)
     return tid
+
+
+def fine_rate(tid, path=None):
+    """Trainings used to be saved with whole average stroke rates (an int). Work them out with one
+    decimal, from the seconds or, for one without them, from its strokes and time. Only once: the
+    result is a float. What doesn't fit the saved number is left as it was."""
+    s = load(tid, path)
+    if not s or not isinstance(s.get("avg_spm"), int):
+        return False
+
+    def finer(old, new):
+        return new if old and new and abs(new - old) <= 0.6 else old
+
+    rs = records(tid, path)
+    page, splits = s.get("rowing") or {}, s.get("splits") or []
+    if rs:
+        rate = sessions.average_rate(rs)
+        laps = sessions.laps(rs, 0)
+        if len(laps) >= len(splits):
+            splits = [dict(x, spm=finer(x.get("spm"), l["avg_spm"])) for x, l in zip(splits, laps)]
+        own = sessions.average_rate([r for r in rs if r["t"] <= (page.get("time_s") or 0) + 0.5])
+    else:
+        rate = own = round((s.get("strokes") or 0) * 60 / s["duration_s"], 1) if s.get("duration_s") else 0
+    with _lock:
+        s = load(tid, path)                 # it may have changed or gone meanwhile
+        if not s:
+            return False
+        s.update(avg_spm=float(finer(s["avg_spm"], rate)), splits=splits)
+        if s.get("rowing"):
+            s["rowing"]["spm"] = finer(s["rowing"].get("spm"), own)
+        _write(os.path.join(_dir(path), tid + ".json"), json.dumps(s).encode())
+        _rows.pop((_dir(path), tid), None)
+    return True
+
+
+def fine_pull(tid, path=None):
+    """The average pull and recovery of a SmartRow training used to be saved with a pull that ended too
+    late (smartrow/rhythm.py). Work them out again from its seconds, which records() corrects."""
+    s = load(tid, path)
+    if not s or s.get("interface") != "sr" or s.get("pull_on_time") or not (s.get("extras") or {}).get("drive_s"):
+        return False
+    new = sessions.average_pull(records(tid, path) or [])
+    if not new:
+        return False
+    with _lock:
+        s = load(tid, path)                 # it may have changed or gone meanwhile
+        if not s:
+            return False
+        s["extras"].update(new)
+        s["pull_on_time"] = True
+        _write(os.path.join(_dir(path), tid + ".json"), json.dumps(s).encode())
+        _rows.pop((_dir(path), tid), None)
+    return True
+
+
+def bring_up_to_date(path=None):
+    """fine_rate() and fine_pull() for all trainings; the web page does it when it starts."""
+    for work, what in ((fine_rate, "Average stroke rate with one decimal"), (fine_pull, "End of the pull corrected")):
+        done = 0
+        for tid in ids(path):
+            try:
+                done += work(tid, path)
+            except Exception as e:  # that one keeps its numbers
+                logger.warning("%s: not for %s: %s", what, tid, e)
+        if done:
+            logger.info("%s for %d trainings", what, done)
 
 
 def _zero(since):
@@ -423,9 +493,12 @@ def records(tid, path=None):
         return None
     try:
         with open(os.path.join(_dir(path), tid + ".data.gz"), "rb") as f:
-            return journal.unpack(f.read())[1]
+            facts, out = journal.unpack(f.read())
     except (OSError, EOFError, ValueError):
         return None
+    if facts.get("old_pulls") and (load(tid, path) or {}).get("interface") == "sr":
+        journal.pulls_on_time(out)          # the file itself stays as it is, so it can't happen twice
+    return out
 
 
 def has_start(start, path=None):
@@ -498,6 +571,7 @@ def rowing_fit(tid, path=None):
         maker = fitfile.manufacturer_of(f.read(64))
     for r in rs:
         r["t"] = int(round(r["t"])) + s["start"]
+        r["ends"] = [[e[0], e[1] + s["start"]] + e[2:] for e in r.get("ends") or ()]
     return rowingfit.activity(s, rs, (s.get("rowing") or {}).get("parts"), manufacturer=maker)
 
 

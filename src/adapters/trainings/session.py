@@ -24,6 +24,7 @@ MIN_DISTANCE_M = 100      # shorter sessions (a test pull on the handle) are not
 RUN_OUT_STROKES = 5
 RUN_OUT_M = 100
 RUN_OUT_REST_S = 5
+START_EARLY_S = 2         # the pull that starts a session can be over a bit before its first record
 RESET_TOLERANCE_M = 10    # distance going down by more than this = the monitor was reset
 
 
@@ -42,7 +43,7 @@ def sample(values):
         "distance_m": _num(values.get("total_distance_m")),
         "strokes": int(_num(values.get("total_strokes"))),
         "kcal": _num(values.get("total_kcal")),
-        "spm": _num(values.get("stroke_rate")) / 2,          # adapters send 0.5/min units
+        "spm": _num(values["spm"] if "spm" in values else _num(values.get("stroke_rate")) / 2),     # stroke_rate: 0.5/min units
         "watts": _num(values.get("watts")),
         "hr": int(_num(values.get("heart_rate"))),
         "speed": 500.0 / pace if 0 < pace < 3600 else 0.0,     # m/s from the pace (s per 500 m)
@@ -51,6 +52,10 @@ def sample(values):
         "work": _num(values.get("work")),
         "force": _num(values.get("force")),
         "curve": values.get("force_curve") or None,
+        # the average of the last strokes in s, S4 and SmartRow (0 = unknown)
+        "drive": _num(values.get("drive_time")),
+        "recovery": _num(values.get("recovery_time")),
+        "ends": values.get("stroke_ends") or (),             # SmartRow and S4, see _new_ends()
     }
 
 
@@ -67,6 +72,7 @@ class Tracker:
         self.last_move = None
         self.start_t = None
         self.last_t = None
+        self.last_end = 0         # the last stroke _new_ends() gave
         self.run_out = None       # [(sample, now), ...] after the finish of a set training
         self.end_reason = None    # why the last session ended: "reset", "idle" or the caller's reason
 
@@ -141,12 +147,29 @@ class Tracker:
     def _record(self, cur, now):
         b = self.base
         r = dict(cur)
+        if not self.records:
+            self.last_end = 0
+        ends = self._new_ends(r.pop("ends"), b)
+        if ends:
+            r["ends"] = ends
         r["t"] = now
         r["distance_m"] = max(0.0, cur["distance_m"] - b["distance_m"])
         r["strokes"] = max(0, cur["strokes"] - b["strokes"])
         r["kcal"] = max(0.0, cur["kcal"] - b["kcal"])
         self.records.append(r)
         self.last_t = now
+
+    def _new_ends(self, ends, base):
+        """The strokes whose pull ended since the last record: [stroke, moment, distance, drive in s, recovery in s],
+        counted from the start of the session. ends: the last few from the adapter, with time.monotonic()
+        and the monitor's totals; drive and recovery are None if the rower doesn't tell."""
+        out = []
+        for stroke, t, metres, drive, recovery in ends:
+            stroke -= base["strokes"]
+            if stroke > self.last_end and t >= self.start_t - START_EARLY_S:      # older: from before a reset
+                self.last_end = stroke
+                out.append([stroke, t, max(0.0, metres - base["distance_m"]), drive, recovery])
+        return out
 
     def finish(self, reason="stop"):
         """End the running session (PiRowFlo stops, End workout). Returns it, or None if too short
@@ -177,6 +200,8 @@ def close(records, start, last_move, offset, min_distance_m=MIN_DISTANCE_M):
         return None
     for r in records:
         r["t"] = int(round(r["t"] + offset))
+        if r.get("ends"):                # these keep their decimals
+            r["ends"] = [[e[0], e[1] + offset] + e[2:] for e in r["ends"]]
     return build(records, int(round(start + offset)))
 
 
@@ -199,11 +224,22 @@ def _max(vals):
     return max(vals) if vals else 0
 
 
+def average_pull(records):
+    """{"drive_s": ..., "recovery_s": ...}, or {} if the rower doesn't tell."""
+    drive, recovery = (_avg([r.get(k, 0) for r in records]) for k in ("drive", "recovery"))
+    return {"drive_s": round(drive, 2), "recovery_s": round(recovery, 2)} if drive and recovery else {}
+
+
+def average_rate(rs):
+    """The average stroke rate while rowing, with one decimal (always a float, see store.fine_rate)."""
+    return round(float(_avg([r["spm"] for r in rs])), 1)
+
+
 def _stats(rs):
     moving = [r for r in rs if r["speed"] > 0 or r["spm"] > 0] or rs
     hrs = [r["hr"] for r in rs if r["hr"] > 0]
     return {
-        "avg_spm": round(_avg([r["spm"] for r in moving])), "max_spm": round(_max([r["spm"] for r in rs])),
+        "avg_spm": average_rate(moving), "max_spm": round(_max([r["spm"] for r in rs])),
         "avg_watts": round(_avg([r["watts"] for r in moving])), "max_watts": round(_max([r["watts"] for r in rs])),
         "avg_hr": round(_avg(hrs)), "max_hr": _max(hrs), "min_hr": min(hrs) if hrs else 0,
         "max_speed": _max([r["speed"] for r in rs]),
@@ -213,7 +249,7 @@ def _stats(rs):
 
 def laps(records, start, split_m=SPLIT_M):
     """500 m laps, each exactly 500 m: a rower sends its distance in steps, so the moment of each mark is
-    calculated from the records before and after it. The rest is a last, shorter lap."""
+    calculated from the records before and after it. The rest is a last, shorter lap, if it has any metres."""
     out = []
     prev = before = {"t": start, "distance_m": 0.0, "strokes": 0, "kcal": 0.0}
     chunk = []
@@ -232,7 +268,7 @@ def laps(records, start, split_m=SPLIT_M):
             chunk.append(r)
         before = r
     last = records[-1] if records else prev
-    if last["distance_m"] > prev["distance_m"] or last["t"] > prev["t"]:
+    if last["distance_m"] > prev["distance_m"] or (not out and last["t"] > prev["t"]):
         out.append(_lap(prev, last, chunk or [last], False))
     return out
 
@@ -298,5 +334,6 @@ def build(records, start):
     fmax = _max([r["force"] for r in records])
     if fmax:
         extras["force_n"] = round(fmax)
+    extras.update(average_pull(records))
     s["extras"] = extras
     return {"summary": s, "laps": laps(records, start), "records": records}

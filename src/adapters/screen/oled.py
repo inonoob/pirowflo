@@ -13,9 +13,9 @@ import draw
 import hardware
 from settings import Settings
 from system import Actions, SystemStatus
+from training import Info
 from ui import App
 
-FRAME_S = 0.2
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -48,7 +48,9 @@ def main():
     status.start()
     actions = Actions(status)
     actions.start()
-    app = App(settings, fonts, status, actions)
+    info = Info()
+    info.start()
+    app = App(settings, fonts, status, actions, info)
 
     grace = Graceful()
     last_frame = None
@@ -80,7 +82,7 @@ def main():
             if errors >= 50:
                 raise  # something is badly wrong: let systemd restart the service
             time.sleep(1)
-        time.sleep(FRAME_S)
+        time.sleep(app.frame_s())
     gpio.cleanup()
 
 

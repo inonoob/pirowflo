@@ -54,9 +54,12 @@ Either way every training is saved on your Pi. No account and no cloud.
 
 - 🚣 **[Rowing page](#rowing):** just row, or set a distance, a time, a pyramid or HIIT, with a target pace and your
   record to beat. With a SmartRow you see the force curve of every stroke.
+- 🏎️ **[Race](#rowing)** against your target pace or your record: the bar shows how far you are in front or behind.
+- 🔁 **[Pull : recovery](#rowing)** live and for every training: how long you rest in a stroke compared with the pull.
+- 🖥️ **[Small screen](#oled-screen):** choose a training, see your record and heart rate, and a turning rower as screensaver.
 - 🆚 **[Compare](#compare-trainings)** two to four trainings side by side: who was in front, pace, power, heart rate and force.
 - 🏁 **Summary** after each training: new record or not, your last three, heart rate, power and an estimated VO2max.
-- 📈 **[Progress](#progress):** your fitness, times and distances, from the last week to two years.
+- 📈 **[Progress](#progress):** your fitness, times and distances, from the last week to two years, with a dot for every training.
 - 📊 **[Trainings](#trainings):** graphs of pace, power, force and heart rate, FIT files for Garmin Connect or Strava, and all
   of them in one download. New: watts per kg and watts per heartbeat.
 - 🗂️ **Prepared for the new rowing FIT files:** PiRowFlo already writes the open
@@ -64,6 +67,7 @@ Either way every training is saved on your Pi. No account and no cloud.
   Trade Association, with every single stroke. See [Rowing FIT](#trainings).
 - ✋ **[Ready](#connections):** nothing counts until you tap it, then your first pull starts the timer.
 - 🔧 **[Maintenance](#maintenance):** a drawing of your rower shows what needs care, and keeps the date of everything you did.
+  Water rowers now follow the times in WaterRower's own guide.
 - 💾 **[Backup](#system)** of everything in one file, and protection against power cuts while you row.
 - 🎨 **New look** for all pages: day or night, eight colours, full screen, and your own way to write times and dates.
 
@@ -223,10 +227,18 @@ Your first pull starts the clock. Without a connected rower the button says **St
 
 In a pyramid or HIIT training, tap a step or a pause to change only that one.
 
+**Race against** adds a rival to the bar at the top: your **target pace**, or **My current record** for that distance or
+time. Pyramid and HIIT race against the target pace. **Off** rows without one.
+
 **While you row** (picture under [What's new](#whats-new)) you see what is left, the time, pace, stroke rate, power and
 heart rate, and when you will finish compared with your record. With a SmartRow you also see the **force curve**: how
 hard you pull from the start to the end of each stroke.
 
+- **The race:** the bar is light green while you are in front of your rival and light red while you are behind. The gap is
+  written below it. Every finished part stays green or red.
+- **Pull : recovery** compares the time you pull with the time you roll back, as an average of the last strokes: 1 : 2.0
+  means the way back takes twice as long. It needs a SmartRow or an S4. The summary, the details of a training and Compare
+  show it too, also for every 500 m.
 - A set training stops and saves by itself at the end, exactly at the distance or time you set.
 - **Stop session** saves what you rowed so far. Sessions under 100 m are not kept.
 - **Dismiss session** ends it without keeping it.
@@ -236,9 +248,10 @@ hard you pull from the start to the end of each stroke.
   <img src="docs/webserver/web-summary.png" width="620" alt="Summary after rowing: result, record and VO2max">
 </p>
 
-**The summary** shows your result, whether it is a new record, your last three of the same kind, and four tabs:
-**Fitness** (an estimated VO2max), **Heart rate**, **Power** and **Stroke**. For the VO2max PiRowFlo needs your weight
-and sex under [Athletes](#athletes), and a Distance or Time training of at least 4 minutes and 1.000 m rowed to its end.
+**The summary** shows your result, whether it is a new record, your last three of the same kind, and these tabs:
+**Fitness** (an estimated VO2max), **Heart rate**, **Power**, **Stroke** and **Pull and recovery**. For the VO2max
+PiRowFlo needs your weight and sex under [Athletes](#athletes), and a Distance or Time training of at least 4 minutes
+and 1.000 m rowed to its end.
 
 ### Trainings
 
@@ -251,14 +264,15 @@ without rowing.
 
 - **On top:** what you rowed in the last 7 days, in the last 30 days and in total.
 - **Find a training:** filter by kind and by week or month, and sort by newest, distance, pace or TSS.
-- **Click a training** to see it beside the list. **Details** opens the full page with graphs of pace, power, force and
-  heart rate, the time in each zone, watts per kg (with your weight under [Athletes](#athletes)) and watts per
-  heartbeat. **Summary** opens the summary you saw after rowing.
+- **Click a training** to see it beside the list. **Details** opens the full page with graphs of pace, power, force,
+  heart rate, stroke rate, distance per stroke, and pull and recovery, the time in each zone, watts per kg (with your
+  weight under [Athletes](#athletes)) and watts per heartbeat. **Summary** opens the summary you saw after rowing.
 - **FIT** downloads the training for Garmin Connect (**Import data**), Strava and other sites: indoor rowing with
   strokes, pace, power, heart rate and a lap every 500 m.
 - **Rowing FIT** is a second file for rowing programs that read the
   [Rowing Data Standard](https://github.com/Rowing-Industry-Trade-Association/rowing-data-standard), with every single
-  stroke. Upload only one of the two files.
+  stroke. With a SmartRow or S4 it also has the exact time of each stroke, and with the S4 the time of the pull and
+  the recovery. Upload only one of the two files.
 - **Download** saves all trainings shown in the list as one ZIP file.
 - **Delete** removes a training. The totals stay, like an odometer.
 
@@ -290,6 +304,11 @@ are then deleted first.
 Pick all trainings, one kind, or one distance or time such as 5.000 m, and a period from the last week to two years. Tap
 a tile to see it as a graph: VO2max, time rowed or your best time, pace, power, heart rate, stroke rate, distance and
 calories. The small line in each tile compares with the time before.
+
+- **Every dot** is a training in Week and Month, and the average of a week or a month in the longer periods. Tap one to see
+  its value.
+- **Faster is lower:** times and pace go down when you get faster. Everything else goes up.
+- **The average** of the period is below the large number.
 
 ### Athletes
 
@@ -330,7 +349,7 @@ strap). A strap needs the ANT+ stick and the ANT+ output switched on. Changes ap
 
 ### Maintenance
 
-Off until you turn it on under **System**. It reminds you to look after the rower, by distance or by months.
+Off until you turn it on under **System**. It reminds you to look after the rower, by distance or by time.
 
 <p align="center">
   <img src="docs/webserver/web-maintenance.png" width="720" alt="Maintenance page: drawing of the rower with the state of its parts">
@@ -341,9 +360,13 @@ Off until you turn it on under **System**. It reminds you to look after the rowe
 - **The date is saved** each time you tap **Done**, and listed under the part with the metres on the rower at that moment.
   Tapped by mistake? **Change** or **Remove** puts it right. **Add a date** is for work done
   before PiRowFlo: fill in the day and the metres.
-- **The checks follow your rower:** bolts, seat rollers, strap and rail for all of them, water and chlorine for water
-  rowers, fan and chain for air rowers. Set the type under **My rower**, **Edit**.
+- **The checks follow your rower:** bolts, seat rollers, strap and rail for all of them, water, chlorine, belt, recoil,
+  bungee and monitor batteries for water rowers, fan and chain for air rowers. Set the type under **My rower**, **Edit**.
+- **Standard times for water rowers** come from the
+  [WaterRower M1 Preventative Maintenance and Troubleshooting Guide (WRM7074)](https://waterrowerservice.com/wp-content/uploads/2026/09/WRM7074-M1-Maintenance-and-Troubleshooting-Guide.pdf).
+  Checks that are due every week only show on the Maintenance page. Intervals you changed yourself stay.
 - **Water:** note the date of each water change (it goes by date, not by metres), the level and the chlorine tablets.
+  Dyed water gets a reminder after 12 months.
 - **Lifetime:** everything rowed on this rower. You can add what was rowed before PiRowFlo.
 - **More than one rower:** add it, and say which connection belongs to which rower.
 
@@ -358,6 +381,8 @@ When something is due, the Connections page shows a short note.
 - **Night or day** and **Colour** change the look, on this device only.
 - **Time** and **Date** set how all pages and the names of downloads write them, on all devices: 18:05 or 6:05 PM, and
   31 Dec 2026 or Dec 31, 2026.
+- **Screensaver** sets when the [small screen](#oled-screen) dims and shows the turning rower: after 1, 5, 10 or 30
+  minutes, or never.
 - **Power cut protection** saves the running session every 30 seconds. After a power cut it is in your trainings when the
   Pi starts again.
 - **Backup:** **Download backup** saves everything in one ZIP file: trainings, athletes, devices, maintenance and
@@ -415,26 +440,44 @@ If several FTMS rowers are around, save the right one under [Devices](#devices).
 
 ## OLED screen
 
+<p align="center">
+  <img src="docs/Screen/screensaver.gif" width="528" alt="The screensaver of the small screen: a rower that turns round while someone rows on it">
+  <br><sub>The screensaver: a small rower that turns round while it is rowed.</sub>
+</p>
+
 With the OLED screen HAT (installed with `--screen`) you can do the same on the Pi itself:
 
-- **KEY1** starts PiRowFlo and, once the rower is connected, says that you are ready to row (see [Connections](#connections)). **KEY2** stops it and saves the session first. **KEY3** pressed twice
-  restarts the Pi.
-- **Joystick left/right** switches between Home, Input / Output and Connections. On Input / Output, move
-  up/down to highlight and press to select.
+- **KEY1** starts PiRowFlo and, once the rower is connected, says that you are ready to row (see
+  [Connections](#connections)). While you row, pressing it twice ends and saves the session.
+- **KEY2** stops PiRowFlo and saves the session first.
+- **KEY3** and then KEY3 again restarts the Pi; KEY3 and then KEY2 shuts it down.
+- **Joystick left/right** switches between Home, Training, Input / Output and Connections. On Training and
+  Input / Output, move up/down to highlight and press to select.
+- **Training** sets the next session: the last one again, Just row, a distance, a time, HIIT or a pyramid. It also
+  picks the athlete. In a list, joystick left goes back. The training starts after KEY1 (ready); Home then shows
+  what is left of it, or of its current part, and how far you are ahead of or behind your record. The session ends
+  and is saved by itself at the end.
 - **Home** shows the status and the IP address, and the live data while you row. After a pause of 60 s it
   shows a summary of the workout.
 - **Connections** shows the rower, Bluetooth and ANT+ status, like the web page.
-- The screen dims after 5 minutes without use; the first press only wakes it.
+- **The screensaver** starts after 5 minutes without use, or the time set on the [System](#system) page. Below the turning
+  rower you see the status, the IP address and the time, one after the other. The first press only wakes the screen. A joystick
+  press on Home starts it at once.
 
 <table>
   <tr>
     <td align="center"><img src="docs/Screen/screen-home.png" width="200"><br><sub>Home: ready, input &gt; output, IP address</sub></td>
-    <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>Live: pace, strokes per minute, metres, watts</sub></td>
-    <td align="center"><img src="docs/Screen/screen-connections.png" width="200"><br><sub>Connections: rower, BLE, ANT+</sub></td>
+    <td align="center"><img src="docs/Screen/screen-training.png" width="200"><br><sub>Training: choose what to row</sub></td>
+    <td align="center"><img src="docs/Screen/screen-live.png" width="200"><br><sub>Live: pace, strokes per minute, metres, watts, heart rate</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/Screen/screen-record.png" width="200"><br><sub>A set distance, against your record</sub></td>
+    <td align="center"><img src="docs/Screen/screen-hiit.png" width="200"><br><sub>HIIT: what is left of the hard part</sub></td>
+    <td align="center"><img src="docs/Screen/screen-summary.png" width="200"><br><sub>Summary after the workout</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/Screen/screen-settings.png" width="200"><br><sub>Input / Output page</sub></td>
-    <td align="center"><img src="docs/Screen/screen-summary.png" width="200"><br><sub>Summary after the workout</sub></td>
+    <td align="center"><img src="docs/Screen/screen-connections.png" width="200"><br><sub>Connections: rower, BLE, ANT+</sub></td>
     <td></td>
   </tr>
 </table>

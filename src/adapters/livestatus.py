@@ -49,7 +49,7 @@ def snapshot(values):
     if not values:
         return {}
     return {
-        "spm": values.get("stroke_rate", 0) / 2,            # adapters send 0.5/min units
+        "spm": values.get("spm", values.get("stroke_rate", 0) / 2),     # stroke_rate: 0.5/min units
         "strokes": values.get("total_strokes", 0),
         "distance_m": values.get("total_distance_m", 0),
         "pace_s": values.get("instantaneous pace", 0),      # s per 500 m, 0 = standing still
@@ -58,8 +58,8 @@ def snapshot(values):
         "heart_rate": values.get("heart_rate", 0),
         "elapsed_s": values.get("elapsedtime", 0),
         "kcal": values.get("total_kcal", 0),
-        "drive_s": values.get("drive_time", 0),             # S4 only, 0 = unknown
-        "ratio": values.get("stroke_ratio", 0),             # recovery / drive, S4 only
+        "drive_s": values.get("drive_time", 0),             # S4 and SmartRow, average, 0 = unknown
+        "ratio": values.get("stroke_ratio", 0),             # recovery / drive
         "stroke_length_cm": values.get("stroke_length", 0),  # SmartRow only, 0 = unknown
         "work_j": values.get("work", 0),                     # per stroke, SmartRow only
         "force_n": values.get("force", 0),                   # peak force of the last stroke, N
@@ -115,6 +115,7 @@ class LiveStatus(threading.Thread):
         data = {"time": time.time(), "interface": self.interface, "outputs": self.outputs,
                 "values": snapshot(values),
                 "workout": workout.current.snapshot(),
+                "goal": workout.current.goal,
                 "rower": rower_state(),
                 "connections": connstatus.snapshot(self.interface, "BLE" in self.outputs,
                                                    "ANT+" in self.outputs, self.ble_clients)}
@@ -132,7 +133,7 @@ class LiveStatus(threading.Thread):
         while not self.stop_event.wait(FAST_S if fast else INTERVAL_S):
             try:
                 now = time.monotonic()
-                state = (snapshot(self.shown()), workout.current.snapshot(), rower_state())
+                state = (snapshot(self.shown()), workout.current.snapshot(), workout.current.goal, rower_state())
                 if state != written or now - written_at >= INTERVAL_S:
                     self.write_once()
                     written, written_at = state, now

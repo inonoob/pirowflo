@@ -53,6 +53,7 @@ class Workout:
         self.short = False   # the session has not reached the metres it needs to be saved
         self.result = None   # of the last session, as it was saved: the small screen shows it
         self.limit_m = None  # the rower's total at the end of a set distance: the outputs stop there
+        self.goal = None     # the training that is set and what is left of it, for the small screen
         self.listeners = []
         self.end_requested = threading.Event()
         self.requested_reason = None

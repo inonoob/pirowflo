@@ -111,6 +111,15 @@
       marks.map(function (m) { return '<circle cx="' + X(m[0]) + '" cy="' + Y(m[1]) + '" r="4.5" fill="var(--text)"/>' + word(X(m[0]), +Y(m[1]) - f * 0.7, "middle", m[1], 'font-weight="600" fill="var(--text)" stroke="var(--halo, var(--band))" stroke-width="4" paint-order="stroke"'); }).join("") + "</svg>";
   };
 
+  // Pull and recovery of every 500 m: [[metres at the end, pull s, recovery s, spm], ...]. A long row
+  // gets longer pieces, so that there are never more than ten: {metres: of a piece, rows: the same as above}
+  root.pullPieces = function (rows) {
+    var n = [1, 2, 4, 10, 20, 40, 100].filter(function (n) { return rows.length / n <= 10; })[0] || 200, out = [], i;
+    function mean(part, k) { return part.reduce(function (a, r) { return a + (r[k] || 0); }, 0) / part.length; }
+    for (i = 0; i < rows.length; i += n) { var part = rows.slice(i, i + n); out.push([part[part.length - 1][0], mean(part, 1), mean(part, 2), mean(part, 3)]); }
+    return { metres: n * 500, rows: out };
+  };
+
   // The pace of each piece of a training as bars, the lower the faster, with the time for 500 m on top.
   // paces: seconds for 500 m; names: what stands below each bar (its end); unit: what the names are.
   // W, H: size, f: size of the letters.

@@ -112,7 +112,7 @@ def setup_waterrower(path, now=T0):
 def test_type_gives_checks(path):
     setup_waterrower(path)
     r = rower_of(path, "s4")
-    assert set(r["checks"]) == {"chlorine", "bolts", "seat", "strap", "rail"}
+    assert set(r["checks"]) == {"chlorine", "bolts", "battery", "seat", "strap", "belt", "recoil", "bungee", "rail"}
     assert r["water_l"] == 17
     m.set_rower("s4", {"type": "air"}, path=path, now=T0)
     v = m.view(path, now=T0)["rowers"][0]
@@ -139,17 +139,19 @@ def test_reset_odometer(path):
 def test_states_by_km_and_months(path):
     setup_waterrower(path)
     assert m.due_note(path, now=T0 + DAY) == []
-    # 1 900 km later: strap (1 500 km) overdue, listed first, bolts (2 000 km) due soon
-    m.count_session("s4", None, None, 1900000, 0, 0, path=path, now=T0 + 2 * DAY)
-    note = m.due_note(path, now=T0 + 2 * DAY)
-    assert note == [{"id": "strap", "state": "overdue", "text": "Strap and bungee: 1.900.000 m since last time"},
-                    {"id": "bolts", "state": "soon", "text": "Tighten frame bolts: 1.900.000 m since last time"}]
+    # 1 400 km later: a strap set to 1 500 km is due soon; the weekly bolts are due, but not in the note
+    m.set_check("s4", "strap", km=1500, path=path)
+    m.count_session("s4", None, None, 1400000, 0, 0, path=path, now=T0 + 8 * DAY)
+    assert m.due_note(path, now=T0 + 8 * DAY) == [
+        {"id": "strap", "state": "soon", "text": "Handle strap: 1.400.000 m since last time"}]
+    assert m.check_state(rower_of(path, "s4"), "bolts", T0 + 8 * DAY)["state"] == "overdue"
     # 6 months later: chlorine overdue, listed first
     later = T0 + 190 * DAY
     m.count_session("s4", None, None, 200000, 0, 0, path=path, now=later)
+    m.set_check("s4", "bolts", km=1500, months=12, path=path)
     note = m.due_note(path, now=later)
     assert note[0] == {"id": "chlorine", "state": "overdue", "text": "Chlorine tablet due"}
-    assert {"id": "bolts", "state": "overdue", "text": "Tighten frame bolts: 2.100.000 m since last time"} in note
+    assert {"id": "bolts", "state": "overdue", "text": "Tighten frame bolts: 1.600.000 m since last time"} in note
     # Done resets it
     m.done("s4", "bolts", path=path, now=later)
     assert "bolts" not in [n["id"] for n in m.due_note(path, now=later)]
@@ -341,7 +343,8 @@ def test_file_from_before_the_log(path):
     m.save(data, path)
     now = T0 + 10 * DAY
     assert {c["id"]: days(c) for c in m.view(path, now=now)["rowers"][0]["checks"]} == {
-        "chlorine": [], "bolts": [T0 + 9 * DAY], "seat": [], "strap": [], "rail": []}
+        "chlorine": [], "bolts": [T0 + 9 * DAY], "battery": [], "seat": [], "strap": [], "belt": [],
+        "recoil": [], "bungee": [], "rail": []}
     m.remove_done("s4", "bolts", T0 + 9 * DAY, path=path)
     c = bolts(path, now)
     assert c["done_at"] == T0 and c["since_m"] == 5000 and c["log"] == []
@@ -383,6 +386,85 @@ def test_check_settings(path):
         m.set_check("s4", "fan", on=True, path=path)
     # an off check never shows in the note
     assert "rail" not in [n["id"] for n in m.due_note(path, now=T0 + 400 * DAY)]
+
+
+def every(r, cid):
+    return tuple(r["checks"][cid][k] for k in ("km", "months", "weeks"))
+
+
+def test_intervals_follow_the_rower_type(path):
+    setup_waterrower(path)
+    r = rower_of(path, "s4")
+    assert {c: every(r, c) for c in r["checks"]} == {
+        "chlorine": (0, 6, 0), "bolts": (0, 0, 1), "battery": (0, 24, 0), "seat": (0, 0, 1),
+        "strap": (0, 6, 0), "belt": (0, 0, 1), "recoil": (0, 3, 0), "bungee": (0, 24, 0), "rail": (0, 0, 1)}
+    m.set_check("s4", "seat", km=0, months=2, weeks=0, path=path)
+    m.set_rower("s4", {"type": "air"}, path=path, now=T0)
+    r = rower_of(path, "s4")
+    assert every(r, "bolts") == (2000, 12, 0) and every(r, "seat") == (0, 2, 0)      # a changed one stays
+    m.set_rower("s4", {"type": "water"}, path=path, now=T0)
+    assert every(rower_of(path, "s4"), "bolts") == (0, 0, 1)
+    assert "battery" not in [c["id"] for c in m.view(path, now=T0)["rowers"][0]["checks"]]
+
+
+def test_weeks_and_months(path):
+    setup_waterrower(path)
+    m.set_check("s4", "bolts", km=0, months=0, weeks=5, path=path)
+    st = m.check_state(rower_of(path, "s4"), "bolts", T0 + 35 * DAY)
+    assert (st["weeks"], st["months"], st["state"]) == (5, 0, "overdue")
+    assert "bolts" in [n["id"] for n in m.due_note(path, now=T0 + 35 * DAY)]         # not that often: in the note
+    m.set_check("s4", "bolts", months=3, path=path)
+    assert every(rower_of(path, "s4"), "bolts") == (0, 3, 0)
+    with pytest.raises(ValueError):
+        m.set_check("s4", "bolts", km=0, months=0, weeks=0, path=path)
+
+
+def old_file(path, **changed):
+    """A water rower as saved before WaterRower's guide was followed."""
+    setup_waterrower(path)
+    data = m.load(path)
+    r = data["rowers"]["rower-1"]
+    old = {"chlorine": (0, 6), "bolts": (2000, 12), "seat": (0, 12), "strap": (1500, 12), "rail": (0, 3)}
+    old.update(changed)
+    r["checks"] = {cid: dict(r["checks"][cid], km=km, months=months) for cid, (km, months) in old.items()}
+    for c in r["checks"].values():
+        del c["weeks"]
+    r["checks"]["strap"].update(log=[{"at": T0 + DAY, "m": 3000}])
+    r["checks"]["strap"].update(done_at=T0 + DAY, done_m=3000)
+    del r["guide"]
+    m.save(data, path)
+
+
+def test_file_from_before_the_guide(path):
+    old_file(path, rail=(0, 4))
+    r = rower_of(path, "s4")
+    assert every(r, "bolts") == (0, 0, 1) and every(r, "strap") == (0, 6, 0) and every(r, "bungee") == (0, 24, 0)
+    assert every(r, "rail") == (0, 4, 0)                                             # changed by the user
+    # the strap's dates were for the bungee too; the other new checks start without dates
+    assert days(r["checks"]["strap"]) == days(r["checks"]["bungee"]) == [T0 + DAY]
+    assert r["checks"]["belt"]["log"] == [] and r["checks"]["belt"]["done_at"] == T0 + DAY
+    assert r["checks"]["battery"]["done_at"] == T0
+    # only once: the old values, chosen later, stay
+    m.set_check("s4", "bolts", km=2000, months=12, weeks=0, path=path)
+    m.remove_done("s4", "bungee", T0 + DAY, path=path)
+    r = rower_of(path, "s4")
+    assert every(r, "bolts") == (2000, 12, 0) and days(r["checks"]["strap"]) == [T0 + DAY] and days(r["checks"]["bungee"]) == []
+
+
+def test_changed_strap_interval_stays_for_the_bungee_too(path):
+    old_file(path, strap=(1000, 0))
+    r = rower_of(path, "s4")
+    assert every(r, "strap") == every(r, "bungee") == (1000, 0, 0)
+
+
+def test_dyed_water_is_changed_every_year(path):
+    setup_waterrower(path)
+    m.water_change("s4", at=T0, dyed=True, path=path, now=T0)
+    note = {"id": "water", "state": "overdue", "text": "Change the dyed water"}
+    assert note not in m.due_note(path, now=T0 + 300 * DAY) and note in m.due_note(path, now=T0 + 366 * DAY)
+    assert m.view(path, now=T0 + 340 * DAY)["rowers"][0]["water_state"] == "soon"
+    m.set_rower("s4", {"dyed": False}, path=path)
+    assert note not in m.due_note(path, now=T0 + 366 * DAY)
 
 
 def test_note_off(path):

@@ -23,6 +23,7 @@ if "serial" not in sys.modules:
                             "serial.tools.list_ports": fake.tools.list_ports})
 
 from adapters.livestatus import snapshot  # noqa: E402
+from adapters.trainings.session import sample  # noqa: E402
 from adapters.s4 import waterrowerinterface as wri  # noqa: E402
 from adapters.s4 import wrtobleant  # noqa: E402
 
@@ -147,3 +148,9 @@ def test_smartrow_stroke_rate_keeps_tenths():
     d.SmartRowHalt = False
     d.parse_event(_with_checksum("d00300245  31 "))
     assert d.WRValues['stroke_rate'] == 49
+    d.parse_event(_with_checksum("d00310243  32 "))
+    v = d.values()
+    assert v['stroke_rate'] == 49 and v['spm'] == 24.3          # the apps and the watch get steps of 0.5
+    assert snapshot(v)["spm"] == 24.3 and sample(v)["spm"] == 24.3
+    d.last_stroke_time -= 60
+    assert sample(d.values())["spm"] == 0                       # nobody rows

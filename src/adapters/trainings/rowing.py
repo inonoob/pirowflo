@@ -335,7 +335,6 @@ def analyze(session, plan=None, athlete=None):
         effort = [r for r in counted if any(a < r["t"] - start <= b + 0.5 for a, b in spans)] or counted
     watts = per_second(counted, start, "watts")
     hrs = [r["hr"] for r in counted if r["hr"] > 0]
-    moving = [r["spm"] for r in counted if r["spm"] > 0]
     seconds = max(seconds, 1)
     out = {
         "type": kind, "planned": planned, "done": done, "time_s": round(seconds, 1), "distance_m": round(metres, 1),
@@ -345,7 +344,7 @@ def analyze(session, plan=None, athlete=None):
         "same": ",".join("%s%g%s" % (p["k"][0], p.get("s") or p["m"], "s" if "s" in p else "m") for p in parts)
                 if parts and not whole else None,
         "pace_s": round(seconds / metres * 500, 1) if metres else 0,
-        "spm": round(sum(moving) / len(moving)) if moving else 0,
+        "spm": sessions.average_rate(counted),
         "watts": round(sum(watts) / len(watts)) if watts else 0, "max_watts": round(max(watts)) if watts else 0,
         "hr": round(sum(hrs) / len(hrs)) if hrs else 0, "max_hr": max(hrs) if hrs else 0,
         "kcal": round(counted[-1]["kcal"]), "strokes": counted[-1]["strokes"], "paces": hard[-60:],
@@ -407,6 +406,22 @@ def vo2max(seconds, metres, athlete):
     return round(litres * 1000 / kg, 1)
 
 
+def vo2max_of(r, athlete):
+    """(VO2max, None) of one training (its short row, see below), or (None, why there is none)."""
+    if not athlete:
+        return None, "The athlete was removed"
+    if athlete["id"] == "guest":
+        return None, "Not for Guest"
+    if not athlete.get("weight_kg") or not athlete.get("sex"):
+        return None, "Needs your weight and sex"
+    if r["type"] not in ("distance", "time"):
+        return None, "Only for Distance and Time"
+    if not r["done"]:
+        return None, "Stopped before the end"
+    value = vo2max(r["t"], r["m"], athlete)
+    return value, None if value else "Needs 4 min and 1.000 m"
+
+
 # --- all sessions, for records, comparisons and the progress page --------------------------
 
 def row(s):
@@ -433,17 +448,39 @@ def row(s):
     return out
 
 
+def best(rows, kind, target):
+    """The best finished result of these rows: seconds for a distance, metres for a time; None without one."""
+    done = [r["t" if kind == "distance" else "m"] for r in rows
+            if r["type"] == kind and r["target"] == target and r["done"]]
+    return (min if kind == "distance" else max)(done) if done else None
+
+
+def plan_of(row, first="work"):
+    """The training of a row, to set it again: {"type", "amount"} or, for pyramid and HIIT, {"type",
+    "parts"}. first: the kind of its first part; "same" only has the first letter of warm and work."""
+    kind = row["type"]
+    if kind in ("distance", "time") and row["target"]:
+        return {"type": kind, "amount": round(row["target"])}
+    if kind not in ("pyramid", "hiit") or not row["same"]:
+        return {"type": "free", "amount": 0}
+    names, parts = {"w": "work", "r": "rest", "c": "cool"}, []
+    for text in row["same"].split(","):
+        parts.append({"k": names[text[0]], text[-1]: float(text[1:-1])})
+    parts[0]["k"] = first
+    return {"type": kind, "parts": parts}
+
+
 def history(rows, athlete):
     """Rows of one athlete, oldest first, with VO2max (the best of the 90 days up to then)."""
     out, seen = [], []
     for r in sorted((r for r in rows if r["athlete"] == athlete["id"]), key=lambda r: r["start"]):
         r = dict(r)
-        flat_out = r["done"] and r["type"] in ("distance", "time")
-        own = vo2max(r["t"], r["m"], athlete) if flat_out else None
+        own = vo2max_of(r, athlete)[0]
         if own:
             seen.append((r["start"], own))
         seen = [x for x in seen if r["start"] - x[0] <= VO2_DAYS * 86400]
         r["vo2max"] = max((v for _t, v in seen), default=None)
         r["vo2max_new"] = bool(own)
+        r["vo2max_row"] = own                         # of this row alone, for the Progress page
         out.append(r)
     return out

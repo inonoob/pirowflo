@@ -311,6 +311,16 @@ def test_splits_with_a_gap_and_on_the_mark():
     assert [l["distance_m"] for l in laps] == [500] * 4 and abs(sum(l["time_s"] for l in laps) - 400) < 0.05
 
 
+def test_no_empty_lap_after_the_last_mark():
+    """A record after the last 500 m mark with no more metres is not a lap; rowed metres are."""
+    def row(seconds, more=()):
+        return [dict(session.sample({}), t=T0 + i, distance_m=min(4.0 * i, 3000) + m, strokes=i // 3, kcal=0)
+                for i, m in [(i, 0) for i in range(1, seconds + 1)] + list(more)]
+    assert [l["distance_m"] for l in session.laps(row(751), T0)] == [500] * 6
+    assert [l["distance_m"] for l in session.laps(row(750, [(800, 200)]), T0)] == [500] * 6 + [200]
+    assert len(session.laps([dict(r, distance_m=0) for r in row(30)], T0)) == 1       # no distance at all
+
+
 def test_exact_splits_in_the_files(tmp_path):
     tr = session.Tracker(wall=lambda: T0)
     data = [(1000 + i, dict(v, total_distance_m=v["total_distance_m"] // 7 * 7)) for i, v in rows(seconds=700)]
@@ -646,3 +656,32 @@ def test_how_times_and_dates_are_written(tmp_path):
     for wrong in ({}, {"clock": 24}, {"dates": "ymd"}, {"dates": ["dmy"]}):
         with pytest.raises(ValueError):
             store.set_dates(path=path, **wrong)
+
+
+def test_stroke_rate_with_one_decimal(tmp_path):
+    path = str(tmp_path)
+    def rowed():
+        rs = [dict(r, spm=20.5 if i % 4 else 20.0, strokes=i // 3) for i, r in enumerate(stepped(1100))]
+        return session.build(rs, T0)
+    def change(tid, **new):
+        name = os.path.join(path, tid + ".json")
+        with open(name) as f:
+            s = json.load(f)
+        s.update(new, splits=[dict(x, spm=round(x["spm"])) for x in s["splits"]])
+        with open(name, "w") as f:
+            json.dump(s, f)
+    tid = store.save(rowed(), "sr", ["ble"], path=path)
+    assert store.load(tid, path)["avg_spm"] == 20.4
+    assert not store.fine_rate(tid, path)                       # nothing to do
+    change(tid, avg_spm=20)                                     # as it was saved before
+    store.bring_up_to_date(path)
+    s = store.load(tid, path)
+    assert s["avg_spm"] == 20.4 and {x["spm"] for x in s["splits"]} == {20.4}
+    change(tid, avg_spm=24)                                     # doesn't fit its seconds: stays
+    assert store.fine_rate(tid, path) and store.load(tid, path)["avg_spm"] == 24
+    os.remove(os.path.join(path, tid + ".data.gz"))             # an older one without its seconds
+    s = store.load(tid, path)
+    exact = round(s["strokes"] * 60 / s["duration_s"], 1)
+    change(tid, avg_spm=round(exact))
+    store.fine_rate(tid, path)
+    assert store.load(tid, path)["avg_spm"] == exact
