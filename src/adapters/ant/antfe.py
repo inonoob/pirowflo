@@ -54,6 +54,23 @@ class FinishLast:
             self.count += 1
 
 
+class RunningTotal:
+    """A total that never steps back. The pages carry it as one rolling byte and a watch adds up the
+    differences modulo 256, so a rower set back to 0 at 150 m during a session read as 106 m more
+    (a Garmin Fenix counted 356 m for 250 m). After a reset the total goes on from where it was."""
+
+    def __init__(self):
+        self.before = 0     # rowed before the last reset
+        self.last = 0
+
+    def update(self, value):
+        if value < self.last / 2:       # the rower was set back
+            self.before += self.last
+            self.last = value
+        self.last = max(self.last, value)   # a small step back is no reset: hold the total
+        return self.before + self.last
+
+
 class antFE(object):
     def __init__(self, ant_dongle):
         self._ant_dongle = ant_dongle
@@ -68,6 +85,9 @@ class antFE(object):
         self.Rollovercount = 0
         self.AccumlatedElapsedTime = 0
         self.AccumlatedDistanceTravelled = 0
+        self.distance = RunningTotal()
+        self.time = RunningTotal()
+        self.strokes = RunningTotal()
 
     def BroadcastTrainerDataMessage(self,WaterrowerValuesRaw, state=None, distance_only=False):
         """state: the FE state, else that of the workout. distance_only: page 16 whatever its turn."""
@@ -83,6 +103,10 @@ class antFE(object):
         self.InstPower = WaterrowerValuesRaw['watts']
         self.InstPower = max(0, self.InstPower)  # Not negative
         self.InstPower = min(65533, self.InstPower)  # Limit to 4093
+        # every message, not only when its page is sent: a reset between two pages counts too
+        distance = self.distance.update(self.DistanceTravelled)
+        elapsed = self.time.update(self.ElapsedTime)
+        strokes = self.strokes.update(self.StrokeCount)
 
 
 
@@ -96,13 +120,13 @@ class antFE(object):
 
         elif not distance_only and (self.EventCounter % 3 == 0 or self.EventCounter % 4 == 0):
 
-            self.AccumlatedStrokecount = self.Rollovercalc(self.StrokeCount,256)
+            self.AccumlatedStrokecount = self.Rollovercalc(strokes,256)
             self.info = self._ant_dongle.msgPage22_RowingData(self._ant_dongle.channel_FE, self.AccumlatedStrokecount, self.Cadence, self.InstPower, state)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
         else:
-            self.AccumlatedElapsedTime = self.Rollovercalc(self.ElapsedTime,256)
-            self.AccumlatedDistanceTravelled = self.Rollovercalc(self.DistanceTravelled,256)
+            self.AccumlatedElapsedTime = self.Rollovercalc(elapsed,256)
+            self.AccumlatedDistanceTravelled = self.Rollovercalc(distance,256)
             self.info = self._ant_dongle.msgPage16_GeneralFEdata(self._ant_dongle.channel_FE, self.AccumlatedElapsedTime, self.AccumlatedDistanceTravelled, self.Speed, self.Heart, state)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
