@@ -156,6 +156,8 @@
     if (!st) return;
     renderSystem(st.system);
     markSaver(st.screen);
+    markTrainer(st);
+    drawTrainer();
     renderBackup();
     renderLive();
     renderDevices(st, running);
@@ -863,7 +865,7 @@
     trainings.forEach(function (t) { if (t.id === id) fetchPast(t); });
     try { sessionStorage.setItem("pirowflo-training", id); } catch (e) { /* private mode */ }
     api("GET", "/api/trainings/" + encodeURIComponent(id)).then(function (data) {
-      if (tSel === id) { tDetail = tKnown[id] = data; renderTrainings(); }
+      if (tSel === id) { tDetail = tKnown[id] = data; renderTrainings(); if (coached(data)) compared(data).catch(function () { /* the full page says so */ }); }
     }).catch(function (e) { tError("Could not load the training: " + e.message); if (tFull) location.replace("#trainings"); });
     renderTrainings();
   }
@@ -1025,8 +1027,57 @@
     $("tf-curves").hidden = !curves;
     setHtml("tf-zones", zonesOf(d));
     setHtml("tf-numbers", allNumbers(d));
+    drawTrainer();
     showDown();
   }
+
+  // The trainer (rowing-trainer.js) as the last part of the full page, as in the summary. Nothing of it
+  // while it is off (System page), or for a training without force curves or without its seconds
+  var coach = { id: "", sizes: "", data: null, box: -1, slow: true, fault: -1 };
+  var coachKept = {};         // what the Pi worked out: it takes a Pi Zero some seconds, so it is asked for with the tap in the list already
+  function coached(d) { return !!d && !!forceOf(d) && !!last && !!last.trainer && last.trainer !== "off"; }
+  function compared(d) {
+    var key = d.id + " " + window.athleteSizes(last);
+    if (!coachKept[key]) {
+      coachKept[key] = api("GET", "/api/trainings/" + encodeURIComponent(d.id) + "/trainer");
+      coachKept[key].catch(function () { delete coachKept[key]; });       // asked for again the next time
+    }
+    return coachKept[key];
+  }
+  function drawTrainer() {
+    var el = $("tf-trainer"), d = tFull && tDetail && tDetail.id === tFull ? tDetail : null, on = coached(d);
+    if (!tFull && coach.failed) coach.id = "";
+    if (on && (coach.id !== d.id || coach.sizes !== window.athleteSizes(last))) {
+      if (coach.id !== d.id) coach = { id: d.id, data: null, box: -1, slow: coach.slow, fault: -1 };
+      coach.sizes = window.athleteSizes(last);
+      var mine = coach;
+      compared(d).then(function (data) { mine.data = data; }, function (e) { mine.failed = e.message; }).then(drawTrainer);
+    }
+    el.hidden = !on || !coach.data && coach.failed === "no force curves";
+    if (el.hidden) return;
+    if (!coach.data) {
+      setHtml("tf-trainer", '<h3>Trainer *</h3><p class="soft" role="status">' + (coach.failed ? "Could not load the trainer: " + esc(coach.failed) + ". Go back and open the training again." : "Comparing your strokes. This can take a few seconds.") + "</p>");
+      return;
+    }
+    var room = getComputedStyle(el), W = Math.floor(el.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight)), small = W < 1080;
+    var t = coach.data.none ? coach.data : window.RowingTrainer.page(coach.data, coach.box), o = { rower: (last.figure || "off") !== "off", slow: coach.slow, fault: coach.fault, right: coach.right, id: "-full", high: 400 };
+    var V = window.RowingViews;
+    setHtml("tf-trainer", (small ? "" : '<div class="bar"><h3>Trainer *</h3><div class="keys">' + V.trainerKeys(t, o, false) + "</div></div>") + V.trainerPage(t, small, small ? Math.min(W, 640) + 44 : W, o));
+  }
+  $("tf-trainer").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-do]"), a = b && b.dataset.do.split(":");
+    if (!b) return;
+    if (a[0] === "box") coach.box = Number(a[1]);
+    if (a[0] === "slow") coach.slow = !coach.slow;
+    var turn = a[0] === "fault" && (coach.fault < 0 || Number(a[1]) < 0);
+    if (a[0] === "right") coach.right = !coach.right; else if (turn) coach.right = false;
+    if (a[0] === "fault") coach.fault = Number(a[1]);
+    drawTrainer();
+    if (turn) this.scrollIntoView({ block: "start" });
+    var same = this.querySelector('[data-do="' + b.dataset.do + '"]') || this.querySelector("button");
+    if (same) same.focus({ preventScroll: true });           // it was drawn again
+  });
+  window.addEventListener("resize", drawTrainer);
 
   function summaryKey(d) {  // the page that comes up after rowing; older trainings have none
     return d.rowing ? '<a class="key" data-summary="' + esc(d.id) + '" href="/rowing#t=' + encodeURIComponent(d.id) + '">Summary</a>' : "";
@@ -2007,6 +2058,7 @@
     if (a.max_hr) p.push("Max HR " + a.max_hr + (a.hr_zones ? " (own zones)" : ""));
     if (a.ftp) p.push("FTP " + a.ftp + " W");
     if (a.weight_kg) p.push(a.weight_kg + " kg");
+    if (a.height_cm) p.push(a.height_cm + " cm");
     if (a.hr_strap) p.push(strapName(devs, a.hr_strap));
     return p.join(", ") || "No zones yet";
   }
@@ -2064,7 +2116,7 @@
     setText("ath-form-title", a ? "Edit " + a.name : "New athlete");
     f.elements.name.value = a ? a.name : "";
     f.elements.max_hr.value = a && a.max_hr ? a.max_hr : "";
-    ["ftp", "weight_kg", "sex"].forEach(function (k) { f.elements[k].value = a && a[k] ? a[k] : ""; });
+    ["ftp", "weight_kg", "height_cm", "sex"].forEach(function (k) { f.elements[k].value = a && a[k] ? a[k] : ""; });
     for (var i = 1; i <= 5; i++) f.elements["z" + i].value = a && a.hr_zones ? a.hr_zones[i - 1] : "";
     renderPowerZones();
     var devs = (last && last.devices) || { saved: [] };
@@ -2103,7 +2155,7 @@
     var any = zones.some(function (z) { return z !== ""; });
     if (any && zones.some(function (z) { return z === ""; })) { athError("Fill in all 5 zones, or leave them all empty."); return; }
     var body = { name: f.elements.name.value, max_hr: f.elements.max_hr.value || null, ftp: f.elements.ftp.value || null,
-                 weight_kg: f.elements.weight_kg.value || null, sex: f.elements.sex.value || null,
+                 weight_kg: f.elements.weight_kg.value || null, height_cm: f.elements.height_cm.value || null, sex: f.elements.sex.value || null,
                  hr_strap: f.elements.hr_strap.value || null, hr_zones: any ? zones.map(Number) : null };
     if (athEditing) body.id = athEditing;
     athAction(athEditing ? "update" : "add", body).then(function () {
@@ -2166,6 +2218,25 @@
   document.querySelectorAll("#o-saver button").forEach(function (b) {
     b.addEventListener("click", function () {
       api("POST", "/api/screen", { saver_minutes: Number(b.dataset.v) }).then(function (data) { markSaver(data.screen); }).catch(function (e) { toast("Could not save: " + e.message); });
+    });
+  });
+
+  // --- Settings: the trainer (trainings/trainer.py) ---
+  function markTrainer(s) {            // s.figure: the rower beside the curve (rowing-figure.js)
+    var mode = s.trainer || "off", figure = s.figure || "off", live = mode === "live", hr = live && figure === "always";
+    setSeg("o-trainer", mode);
+    $("o-figure-row").hidden = mode === "off";
+    setSeg("o-figure", !live && figure === "always" ? "tip" : figure);
+    $("o-figure").querySelector('[data-v="always"]').hidden = !live;        // after the row there is only on or off
+    setText("o-figure-tip", live ? "To correct me" : "On");
+    setText("o-figure-note", figure === "off" ? "Only the trainer, with its tips and curves." : !live ? "The rower repeats your strokes in slow motion, in the summary and on the details page." :
+      hr ? "The rower repeats every stroke you make, with or without a tip." : "The rower comes with a tip for 5 strokes, to correct your posture. Then the heart rate graph is back.");
+    $("o-figure-hr").hidden = !hr;
+  }
+  document.querySelectorAll("#o-trainer button, #o-figure button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var one = b.closest("#o-trainer") ? { mode: b.dataset.v } : { figure: b.dataset.v };
+      api("POST", "/api/trainer", one).then(function (data) { if (last) { last.trainer = data.trainer; last.figure = data.figure; } markTrainer(data); }).catch(function (e) { toast("Could not save: " + e.message); });
     });
   });
 

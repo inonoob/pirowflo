@@ -310,6 +310,17 @@ def test_classify_bluetooth():
     assert scan.classify("Bike", [scan.FTMS_SERVICE_UUID], bike) is None
     assert scan.classify(scan.OWN_NAME, [scan.FTMS_SERVICE_UUID], {}) is None
     assert scan.classify("Phone", [], {}) is None
+    # known FTMS rowers that leave the service out of their advertisement
+    assert scan.classify("SR500 - 1A2B", [], {}) == "ftms"
+    assert scan.classify("SmartRower", [], {}) == "ftms"
+    # the SmartRow handle is an FTMS rower, also when it shows the pulley's service or maker id
+    handle = {scan.FTMS_SERVICE_UUID: bytes([1, 0x10, 0])}
+    both = [scan.FTMS_SERVICE_UUID, scan.SMARTROW_SERVICE_UUID]
+    for name in ("SmartRowFTMS 01", "AA-BB-CC-DD-EE-02"):
+        assert scan.classify(name, both, handle, {0x1234: b"\x30\x31"}) == "ftms"
+    assert scan.classify("SmartRowFTMS 01", [scan.SMARTROW_SERVICE_UUID], {}) == "ftms"
+    assert scan.classify("SmartRow", both, {}) == "sr"
+    assert scan.classify("Xebex", [scan.FTMS_SERVICE_UUID], bike) is None  # the service data wins
     # pulley before BlueZ has its name: service 0x1234 or manufacturer id 0x1234
     assert scan.classify("AA-BB-CC-DD-EE-01", [scan.SMARTROW_SERVICE_UUID], {}) == "sr"
     assert scan.classify("AA-BB-CC-DD-EE-01", [], {}, {0x1234: b"\x30\x31"}) == "sr"

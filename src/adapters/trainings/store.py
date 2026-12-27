@@ -437,6 +437,36 @@ def set_dates(clock=None, dates=None, path=None):
     _save_settings(new, path)
 
 
+TRAINER = ("off", "after", "live")               # see trainer.py; the first one is the default
+
+
+def trainer(path=None):
+    """Whether the trainer is off, has a page in the summary ("after") or gives tips while rowing too ("live")."""
+    mode = _settings(path).get("trainer")
+    return mode if mode in TRAINER else TRAINER[0]
+
+
+def set_trainer(mode, path=None):
+    if mode not in TRAINER:
+        raise ValueError("off, after or live is needed")
+    _save_settings({"trainer": mode}, path)
+
+
+FIGURE = ("off", "tip", "always")                # the first one is the default
+
+
+def figure(path=None):
+    """The rower beside the trainer's curve (web/static/rowing-figure.js): off, with a new tip, or all the time."""
+    show = _settings(path).get("figure")
+    return show if show in FIGURE else FIGURE[0]
+
+
+def set_figure(show, path=None):
+    if show not in FIGURE:
+        raise ValueError("off, tip or always is needed")
+    _save_settings({"figure": show}, path)
+
+
 def file_date(ymd, path=None):
     """"20261223" as it is in the name of a download: "23-12-2026", or "12-23-2026"."""
     y, m, d = ymd[:4], ymd[4:6], ymd[6:8]

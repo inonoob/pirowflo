@@ -48,7 +48,7 @@ PRESETS = {
                 ("250-1.000 m", pyramid("m", 250, 1000)), ("500-2.000 m", pyramid("m", 500, 2000))],
 }
 AMOUNTS = {
-    "distance": [500, 1000, 2000, 3000, 5000, 6000, 10000, 15000, 21097],
+    "distance": [500, 1000, 2000, 3000, 5000, 6000, 10000, 15000, 21097, 42195],
     "time": [m * 60 for m in (5, 10, 15, 20, 30, 45, 60)],
     "hiit": [parts for _name, parts in PRESETS["hiit"]],
     "pyramid": [parts for _name, parts in PRESETS["pyramid"]],

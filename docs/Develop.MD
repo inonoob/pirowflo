@@ -95,7 +95,11 @@ hci numbers change after a reboot.
 Other settings:
 
 - **Heart rate:** with FTMS input it comes from the rower (or its Heart Rate service), otherwise from an ANT+ strap.
-- **FTMS connection:** nothing is written to the rower. If the connection is lost, PiRowFlo searches again
+- **Finding an FTMS rower:** by the FTMS service in its advertisement. If none is found in 10 seconds, also by the
+  names in `src/adapters/ftms/rowernames.py`, for rowers that leave the service out. A rower that is still not found
+  can be set by its MAC address with `PIROWFLO_FTMS_DEVICE`.
+- **FTMS connection:** normally nothing is written to the rower. Only if it sends no data for 5 seconds after
+  connecting, it gets the standard FTMS start command once. If the connection is lost, PiRowFlo searches again
   while the apps stay connected.
 - **iOS connection parameters:** `services/update-bt-cfg.sh` sets them on the BLE output radio. For another
   radio, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (e.g.

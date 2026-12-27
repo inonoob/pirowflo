@@ -2,14 +2,15 @@
 // rowing-engine.js runs the training, rowing-views.js draws the screens as HTML text.
 (function () {
   "use strict";
-  var E = window.RowingEngine, V = window.RowingViews;
+  var E = window.RowingEngine, V = window.RowingViews, T = window.RowingTrainer;
   var dots = E.dots, metres = E.metres, clock = E.clock, span = E.span;
   var stage = document.getElementById("stage");
 
   var TYPES = [["free", "Just row"], ["distance", "Distance"], ["time", "Time"], ["pyramid", "Pyramid"], ["hiit", "HIIT"]];
   var PRESETS = {
     free: [],
-    distance: [["2.000 m", { m: 2000 }], ["5.000 m", { m: 5000 }], ["6.000 m", { m: 6000 }], ["10.000 m", { m: 10000 }]],
+    distance: [["2.000 m", { m: 2000 }], ["5.000 m", { m: 5000 }], ["6.000 m", { m: 6000 }], ["10.000 m", { m: 10000 }],
+               ["Half marathon", { m: 21097 }], ["Marathon", { m: 42195 }]],
     time: [["20 min", { min: 20 }], ["30 min", { min: 30 }], ["45 min", { min: 45 }], ["60 min", { min: 60 }]],
     pyramid: [["1 to 4 min", { unit: "time", lo: 60, hi: 240 }], ["1 to 5 min", { unit: "time", lo: 60, hi: 300 }],
               ["250 to 1.000 m", { unit: "dist", lo: 250, hi: 1000 }], ["500 to 2.000 m", { unit: "dist", lo: 500, hi: 2000 }]],
@@ -25,7 +26,7 @@
 
   var saved = recall("pirowflo-rowing") || {};
   var st = { screen: "setup", type: E.DEFAULTS[saved.type] ? saved.type : "distance", cfg: {}, sel: -1, view: saved.view || "force", alone: !!saved.alone,
-             tab: "fit", range: 1, kpi: "vo", cat: "all", pick: -1, busy: false, sure: 0, error: "", text: "", button: false };
+             tab: "fit", box: -1, slow: true, fault: -1, right: false, seen: 0, range: 1, kpi: "vo", cat: "all", pick: -1, busy: false, sure: 0, error: "", text: "", button: false };
   TYPES.forEach(function (t) { st.cfg[t[0]] = Object.assign({}, E.DEFAULTS[t[0]], (saved.cfg || {})[t[0]]); });
   var lastProgress = recall("pirowflo-progress");      // what the progress page showed last
   if (lastProgress && /^(all|free|pyramid|hiit|(distance|time)(:\d+)?)$/.test(lastProgress.cat)) { st.cat = lastProgress.cat; st.kpi = String(lastProgress.kpi); st.range = Number(lastProgress.range) || 0; }
@@ -93,7 +94,7 @@
     var pace = ["Target pace", "pace", 1, 90, 210, clock], easy = [["Warm-up", "warm", 1, 0, 15, minutes], ["Cool-down", "cool", 1, 0, 15, minutes]];
     return {
       free: [[], []],
-      distance: [[["Distance", "m", 500, 100, 42000, metres], pace], []],
+      distance: [[["Distance", "m", 500, 100, 42195, metres], pace], []],
       time: [[["Time", "min", 5, 5, 120, minutes], pace], []],
       pyramid: [[["First step", "lo", D ? 250 : 30, D ? 250 : 30, D ? 500 : 120, size], ["Top step", "hi", c.lo, c.lo, c.lo * 6, size], pace].concat(beside ? every : []),
                 (c.rule === "fixed" && !beside ? every : []).concat(easy)],
@@ -118,7 +119,9 @@
     var s = stepList()[set === "main" ? 0 : 1][i], c = cfg(), ch = {}, by = s[2];
     if (s[1] === "pace" && racesBest()) return;
     if (s[1] === "m" && (way < 0 ? c.m <= 500 : c.m < 500)) by = 100;      // short distances in steps of 100 m
-    ch[s[1]] = between(c[s[1]] + way * by, s[3], s[4]);
+    // back to round numbers from 21.097 m or 42.195 m
+    var from = s[1] === "m" ? (way > 0 ? Math.floor : Math.ceil)(c.m / by) * by : c[s[1]];
+    ch[s[1]] = between(from + way * by, s[3], s[4]);
     if (s[1] === "lo") ch.hi = ch.lo * between(Math.round(c.hi / ch.lo), 1, 6);
     // another number of steps or rounds: single changes would end up on the wrong part
     if (s[1] === "lo" || s[1] === "hi") ch.own = {};
@@ -164,7 +167,7 @@
     var show = function (x, value) { return { label: x[0], text: x[5](value), less: x[1] === "pace" ? "faster" : "less", more: x[1] === "pace" ? "slower" : "more" }; };
     var rower = rowerState(), steps = stepList(), P = list[st.sel];
     if (T === "distance" || T === "time") {
-      var isD = T === "distance", rec = record(T, amountOf(T, c)), dif = Math.round(isD ? rec - est : estM - rec), by = isD ? Math.abs(dif) + " s" : metres(Math.abs(dif));
+      var isD = T === "distance", rec = record(T, amountOf(T, c)), dif = Math.round(isD ? rec - est : estM - rec), by = isD ? E.gap(dif) : metres(Math.abs(dif));
       if (racesBest()) aim = "Your record: " + (isD ? clock(rec) : metres(rec)) + ", at " + clock(bestPace()) + " per 500 m";
       else aim = "At " + clock(c.pace) + (isD ? " you finish in " + clock(est) : " you row " + metres(estM)) +
         (!rec ? ". No record yet, so this one sets it." : !dif ? ", the same as your record." : ", " + by + (isD ? (dif > 0 ? " faster" : " slower") : (dif > 0 ? " more" : " less")) + " than your record.");
@@ -192,7 +195,7 @@
   }
 
   function start() {
-    var c = cfg(), list = parts(), target = amountOf(st.type, c);
+    var c = cfg(), list = parts(), target = amountOf(st.type, c), mode = trainerMode();
     if (rowerState()[0] !== "ok") return;
     fromTrainings = false;
     st.busy = true; st.error = "";
@@ -202,6 +205,11 @@
       parts: list.map(function (p) { return p.s ? { k: p.k, s: p.s } : { k: p.k, m: p.m }; }) }).then(function (r) {
       run = E.newRun(st.type, list, record(st.type, target), r.plan.time);
       run.name = planName(st.type, target); run.target = target; run.best = racesBest(); run.alone = st.alone;
+      if (mode === "live") {
+        run.coach = T.coach([]);
+        var mine = run;            // its easy strokes come from the saved rows, a slow Pi needs a moment for them
+        api("GET", "/api/trainer").then(function (d) { mine.coach.easy = d.easy.concat(mine.coach.easy); mine.coach.shortest = d.shortest; }).catch(function () { /* it learns them from this row */ });
+      }
       st.busy = false; st.screen = "row"; live = null;
       keepRun(); follow(); render();
     }).catch(function (e) { st.busy = false; st.error = e.message; render(); });
@@ -245,7 +253,9 @@
       // before the reset to 0: these values are not where the training starts from
       if (holds() && !run.started) { run.base = null; live = null; render(); return; }
       live = d.values; liveAt = now;
-      if (E.feed(run, live, now, w.state === "active" && ours ? d.time - w.since : 0)) partEnded();
+      var ended = E.feed(run, live, now, w.state === "active" && ours ? d.time - w.since : 0);
+      if (run.coach) T.follow(run);
+      if (ended) partEnded();
       render();
     };
   }
@@ -270,11 +280,16 @@
     if (waiting) line = tap ? "Put the handle back, then tap Ready" : up && holds() ? "One moment, the rower goes back to 0…" :
       live && up ? (rower.monitor_workout ? "Ready! The S4 has a workout of its own too" : "Ready! Your first pull starts the clock") : status && !status.supervisor ? rowerState()[1] : "Connecting to the rower…";
     else if (Date.now() - liveAt > 5000) line = "No values from the rower, trying again…";
+    // the rower (System page): all the time in place of the heart rate graph, or for some strokes with a new tip
+    var now = T.now(run), tip = now && now.tip, always = !!run.coach && trainerMode() === "live" && figureMode() === "always", man = null, cur = run.strokes[run.strokes.length - 1];
+    if (now && trainerMode() === "live" && (always ? !screenSize.phone || st.view === "hr" : figureMode() === "tip" && tip && !tip.good && tip.fresh && tip.nth !== st.seen))
+      man = { stroke: cur, word: tip ? tip.word : "", want: now.want, short: !!tip && tip.word === "Length", back: v.ratio, n: run.n };
     if (!run.parts.length && !waiting && line === b.line) line = v.kcal ? dots(v.kcal - run.base.kcal) + " kcal" : "";
     return {
       W: screenSize.w, run: run, sure: Date.now() < st.sure, waiting: waiting || !live || live.strokes - run.base.strokes < 3, band: b, line: line, tap: tap, title: waiting && live ? run.name + ", start rowing" : run.name, titleShort: run.name,
       pace: pace ? clock(pace) : "–", hint: hint, spm: v.spm ? v.spm.toFixed(1) : "–", ratio: v.ratio ? "1 : " + v.ratio.toFixed(1) : run.ratio ? "–" : "", race: E.race(run), watts: v.watts ? dots(v.watts) : "–", hr: hr || "–",
       zone: zone, zoneStarts: highs ? starts(highs.slice(1), highs[0]) : null, maxHr: data && data.athlete.max_hr, view: st.view,
+      rower: man, always: always, tip: tip,
       average: run.d >= 5 ? clock(run.t / run.d * 500) : "–", split: run.split ? clock(run.split) : "–"
     };
   }
@@ -338,8 +353,9 @@
       if (now !== visit || st.screen !== from) return;       // something else was opened meanwhile
       var d = got[0].training || got[0];
       if (!d.rowing) throw new Error("This session was saved before the rowing page existed.");
-      if (from !== "sum") st.tab = "fit";
-      else if (shown.id === id && shown.rowing.curve) { d.rowing.curve = shown.rowing.curve; d.rowing.rhythm = shown.rowing.rhythm; }
+      if (from !== "sum") { st.tab = "fit"; st.box = st.fault = -1; }
+      if (shown && shown.id === id) { d.trainer = shown.trainer; d.sizes = shown.sizes; }
+      if (from === "sum" && shown.id === id && shown.rowing.curve) { d.rowing.curve = shown.rowing.curve; d.rowing.rhythm = shown.rowing.rhythm; }
       shown = d; st.screen = "sum";
       history.replaceState(history.state, "", "#t=" + id);
       render();
@@ -348,17 +364,43 @@
     });
   }
 
+  // The trainer's page: only with force curves, and unless it is off (System page). Asked for once
+  function trainerMode() { return status && status.trainer || data && data.trainer || "off"; }
+  function figureMode() { return status && status.figure || data && data.figure || "off"; }
+  function trainerOn() { return trainerMode() !== "off" && !!shown.rowing.force; }
+  function trainerMissing() {
+    if (shown.trainer && status && shown.sizes === undefined) shown.sizes = window.athleteSizes(status);
+    return trainerOn() && (shown.trainer === undefined || !!status && !!shown.trainer && shown.sizes !== window.athleteSizes(status));
+  }
+  function trainerData() {
+    if (!trainerOn()) return null;
+    if (trainerMissing()) {
+      var id = shown.id;
+      shown.trainer = shown.trainer || null; shown.sizes = status ? window.athleteSizes(status) : undefined;
+      api("GET", "/api/trainings/" + encodeURIComponent(id) + "/trainer").then(function (d) {
+        if (!shown || shown.id !== id) return;
+        shown.trainer = d; render();
+      }).catch(function () {
+        if (!shown || shown.id !== id) return;
+        shown.trainer = { none: "The trainer needs every second of a training, and this one was saved without them." }; render();
+      });
+    }
+    // the tab is there at once; the Pi can need a moment to read the last rows
+    return !shown.trainer ? { none: "One moment, looking at your strokes…" } : shown.trainer.none ? shown.trainer : T.page(shown.trainer, st.box);
+  }
+
   function summaryView() {
     var r = shown.rowing, isD = r.type === "distance", isT = r.type === "time", all = isD || isT, name = r.type === "free" && r.planned === false ? "Rower only" : planName(r.type, r.target);
     var row = rows().filter(function (x) { return x.id === shown.id; })[0] || {};
     var old = all ? record(r.type, r.target, shown.start) : 0, better = !old ? 0 : isD ? old - r.time_s : r.distance_m - old;
-    var isRecord = all && r.done && (!old || better > 0), by = isD ? Math.round(Math.abs(better)) + " s" : metres(Math.abs(better));
+    var isRecord = all && r.done && (!old || better > 0), by = isD ? E.gap(better) : metres(Math.abs(better));
     var free = r.type === "free", ok = all && r.done;
     var earlier = rows().filter(function (x) {
       return x.start < shown.start && !free && r.done && x.done && x.type === r.type && (all ? x.target === r.target : x.same === r.same);
     }).slice(-3).reverse();
     var x = shown.extras || {};
     var v = {
+      trainer: trainerData(), coach: { rower: figureMode() !== "off", slow: st.slow, fault: st.fault, right: st.right },
       pull: x.drive_s && x.recovery_s ? { pull: x.drive_s, rec: x.recovery_s, rows: r.rhythm || [] } : null,
       r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
       short: name + (isRecord ? ", new record" : free ? "" : r.done ? ", done" : ", stopped early"),
@@ -368,7 +410,7 @@
       lastName: "Your last " + (["", "", "two ", "three "][earlier.length] || "") + (all ? name : r.type === "hiit" ? "HIIT" : "pyramids").replace("pyramids", earlier.length === 1 ? "pyramid" : "pyramids"),
       last3: earlier.map(function (x) {
         var q = Math.round(isD ? x.t - r.time_s : r.distance_m - x.m), a = Math.abs(q);
-        return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? a + " s " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more") };
+        return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? E.gap(a) + " " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more") };
       }),
       pacesName: isT ? "Pace per 500 m, every 5 minutes" : free || isD ? "Time for every 500 m" : "Pace per 500 m of the hard blocks",
       paceNames: r.paces.map(function (_, i) {       // where each bar ends; the last one can be shorter
@@ -499,7 +541,7 @@
 
   // The page is drawn at a fixed size and scaled to the screen; what is left over is given to the drawing.
   var screenSize = { w: 1280, h: 800, side: 48, phone: false };
-  var HEIGHTS = { setup: [742, 784], sum: [772, 844], wait: [772, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
+  var HEIGHTS = { setup: [742, 784], sum: [788, 844], wait: [788, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
   var top = document.getElementById("top"), tabs = document.getElementById("tabs"), menu = document.getElementById("menu"), fitted = "";
   function openMenu(open) { tabs.classList.toggle("open", open); menu.setAttribute("aria-expanded", String(open)); }      // on a phone
   function fit() {
@@ -535,7 +577,7 @@
         var i, at;
         for (i = a.attributes.length - 1; i >= 0; i--) if (!b.hasAttribute(a.attributes[i].name)) a.removeAttribute(a.attributes[i].name);
         for (i = 0; i < b.attributes.length; i++) { at = b.attributes[i]; if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); }
-        patch(a, b);
+        if (!b.hasAttribute("data-rower")) patch(a, b);        // rowing-figure.js moves what is in it
       }
       a = nextA; b = nextB;
     }
@@ -610,8 +652,22 @@
       run = null; keepRun(); st.screen = "setup";
       if (stream) { stream.close(); stream = null; }
     },
-    view: function (v) { st.view = v; setCfg({}); },
+    view: function (v) {
+      var c = run && run.coach;
+      st.view = v; st.seen = c && c.tips || 0;        // a tap puts the rower of this tip away
+      setCfg({});
+    },
     tab: function (t) { st.tab = t; },
+    box: function (i) { st.box = Number(i); },
+    slow: function () { st.slow = !st.slow; },
+    right: function () { st.right = !st.right; },
+    fault: function (i) {      // on a phone the other page starts at its top
+      var turn = st.fault < 0 || Number(i) < 0;
+      if (turn) st.right = false;
+      st.fault = Number(i); render();
+      var top = turn && screenSize.phone && stage.querySelector("[data-coach]");
+      if (top) top.scrollIntoView({ block: "start" });
+    },
     done: function () {
       if (fromTrainings) { history.back(); return; }
       st.screen = "setup"; shown = null; history.replaceState(null, "", location.pathname); load().then(render).catch(function () { /* keep the last */ });
@@ -690,7 +746,7 @@
       status = s; window.PiRowFloPages.status(s);
       if (st.screen === "row") { follow(); connectionGone(); }
       if (st.screen === "setup" || st.screen === "row" || st.screen === "prog") followAthlete();
-      if (st.screen === "setup") render();
+      if (st.screen === "setup" || st.screen === "sum" && trainerMissing()) render();
     }).catch(function () { status = null; }).then(function () { polling = false; pollTimer = setTimeout(poll, 2500); });
   }
 
@@ -707,7 +763,7 @@
     else if (link) {
       // Trainings has fetched it already: there at once, and brought up to date below
       var ahead = window.PiRowFloPages.ahead(link[1]);
-      if (ahead) { shown = ahead.training; data = ahead.rowing; st.tab = "fit"; }
+      if (ahead) { shown = ahead.training; data = ahead.rowing; st.tab = "fit"; st.box = st.fault = -1; }
       st.screen = shown && shown.id === link[1] && data ? "sum" : "wait";
     }
     else st.screen = location.hash === "#progress" ? "prog" : "setup";

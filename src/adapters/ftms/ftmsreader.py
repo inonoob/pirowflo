@@ -1,7 +1,12 @@
 """Connect to an FTMS rower (Fitness Machine Service, 0x1826) as a client.
 
-The rower is found by the FTMS service UUID in its advertisement, not by name, so any FTMS
-rower works (for example a WaterRower S4 with the Bluetooth ComModule, or a CityRow).
+The rower is found by the FTMS service UUID in its advertisement, so any FTMS rower works (for
+example a WaterRower S4 with the Bluetooth ComModule, or a CityRow). Some rowers speak FTMS but
+leave the service out of the advertisement. When no rower was found after NAME_SEARCH_AFTER_S,
+the search therefore also takes rowers with a known name (rowernames.py), and the one whose
+address is set in PIROWFLO_FTMS_DEVICE. One that turns out to have no Rower Data is let go and
+left alone for NO_ROWER_S.
+
 Devices that announce another machine type (bike, treadmill) are skipped, and so is
 PiRowFlo's own advertisement. Which rower is taken follows the saved devices and the rower
 mode from the web page (Auto, Favourites, Manual; see adapters/devices.py). Set
@@ -13,26 +18,44 @@ enabled on all of them, and the first one that sends a non-zero value is used fr
 Set PIROWFLO_FTMS_SERVICE to 1, 2, ... to always use that Rower Data characteristic instead.
 
 Rower Data (0x2AD1) is read, and the Heart Rate Measurement (0x2A37) when the rower has a
-Heart Rate service (the ComModule advertises one). Nothing is written to the Fitness Machine
-Control Point: some rowers (like the ComModule) only send data and cannot be controlled.
+Heart Rate service (the ComModule advertises one). Normally nothing is written to the rower. Some
+rowers send nothing until they are told to start: when no Rower Data came for START_AFTER_S after
+connecting, "request control" and "start or resume" are written once to the Fitness Machine
+Control Point (0x2AD9), if the rower has one.
 """
 
 import logging
 import os
 import threading
+import time
 
 import dbus
 import gatt
 
 from adapters import btadapters, connstatus, devices
 from .rowerdata import is_rower
+from .rowernames import is_known_rower
 
 logger = logging.getLogger(__name__)
 
 FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
 ROWER_DATA_UUID = "00002ad1-0000-1000-8000-00805f9b34fb"
 HEART_RATE_MEASUREMENT_UUID = "00002a37-0000-1000-8000-00805f9b34fb"
+CONTROL_POINT_UUID = "00002ad9-0000-1000-8000-00805f9b34fb"
 OWN_NAME = "PiRowFlo"
+
+NAME_SEARCH_AFTER_S = 10   # search for the FTMS service only for this long, then by name too
+NO_ROWER_S = 600           # leave a device found by name alone this long if it is no FTMS rower
+START_AFTER_S = 5          # a rower that sent nothing for this long gets the start command
+START_STEP_S = 1           # between the steps of the start command
+
+REQUEST_CONTROL = b"\x00"
+START_OR_RESUME = b"\x07"
+RESPONSE_CODE = 0x80
+RESULTS = {1: "OK", 2: "not supported", 3: "invalid parameter", 4: "failed", 5: "control not permitted"}
+
+_found_by_name = set()     # addresses taken without the FTMS service in the advertisement
+_no_rower = {}             # address -> when it turned out not to be an FTMS rower
 
 
 def _local_addresses():
@@ -66,6 +89,10 @@ class FTMSRower(gatt.Device):
         self._rower_chars = []    # every Rower Data characteristic, in service order
         self._active = None       # the one whose data is passed on
         self._service_pin = os.environ.get("PIROWFLO_FTMS_SERVICE", "").strip()
+        self._control_point = None
+        self._got_data = False    # any Rower Data message since connecting
+        self._start_step = 0      # of start_if_silent
+        self._start_due = None
 
     def ready(self):
         with self.lock:
@@ -109,16 +136,22 @@ class FTMSRower(gatt.Device):
         super().services_resolved()
         rower_chars = []
         heart_rate = None
+        control_point = None
         for service in self.services:
             logger.info("[%s] Service [%s]", self.mac_address, service.uuid)
             for characteristic in service.characteristics:
                 logger.info("[%s]     Characteristic [%s]", self.mac_address, characteristic.uuid)
                 if service.uuid == FTMS_SERVICE_UUID and characteristic.uuid == ROWER_DATA_UUID:
                     rower_chars.append(characteristic)
+                if (service.uuid == FTMS_SERVICE_UUID and characteristic.uuid == CONTROL_POINT_UUID
+                        and control_point is None):
+                    control_point = characteristic
                 if characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
                     heart_rate = characteristic
         if not rower_chars:
             logger.error("[%s] has no FTMS Rower Data characteristic", self.mac_address)
+            if self.mac_address.lower() in _found_by_name:
+                _no_rower[self.mac_address.lower()] = time.monotonic()
             self._set_lost()
             return
         active = None
@@ -138,12 +171,46 @@ class FTMSRower(gatt.Device):
         with self.lock:
             self._rower_chars = rower_chars
             self._active = active
+            self._control_point = control_point
+            self._got_data = False
+            self._start_step = 0
+            self._start_due = time.monotonic() + START_AFTER_S
         for characteristic in rower_chars if active is None else [active]:
             characteristic.enable_notifications()
         if heart_rate is not None:
             heart_rate.enable_notifications()
         with self.lock:
             self.is_ready = True
+
+    def start_if_silent(self):
+        """Called again and again while connected: starts a rower that sends no Rower Data.
+
+        One step per call, START_STEP_S apart: the answers of the control point are switched on
+        (the FTMS spec asks for that first), then "request control", then "start or resume".
+        Done once per connection, and stopped as soon as the rower sends something."""
+        with self.lock:
+            if (not self.is_ready or self._got_data or self._start_step > 2
+                    or time.monotonic() < self._start_due):
+                return
+            step = self._start_step
+            control_point = self._control_point
+            self._start_step = 3 if control_point is None else step + 1
+            self._start_due = time.monotonic() + START_STEP_S
+        if control_point is None:
+            logger.info("[%s] No Rower Data yet, and the rower has no control point to start it",
+                        self.mac_address)
+            return
+        try:
+            if step == 0:
+                logger.info("[%s] No Rower Data yet, sending the start command", self.mac_address)
+                control_point.enable_notifications()
+            else:
+                control_point.write_value(REQUEST_CONTROL if step == 1 else START_OR_RESUME)
+        except Exception as e:  # never lose the connection for this
+            logger.warning("[%s] Start command failed: %s", self.mac_address, e)
+
+    def characteristic_write_value_failed(self, characteristic, error):
+        logger.warning("[%s] Writing to %s failed: %s", self.mac_address, characteristic.uuid, error)
 
     def _pass_on(self, characteristic, value):
         """Whether Rower Data from this characteristic is passed on; picks the active one."""
@@ -163,6 +230,7 @@ class FTMSRower(gatt.Device):
         super().characteristic_value_updated(characteristic, value)
         if characteristic.uuid == ROWER_DATA_UUID:
             value = bytes(value)
+            self._got_data = True
             if not self._pass_on(characteristic, value):
                 return
             for cb in list(self._callbacks):
@@ -170,6 +238,11 @@ class FTMSRower(gatt.Device):
         elif characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
             for cb in list(self._hr_callbacks):
                 cb(bytes(value))
+        elif characteristic.uuid == CONTROL_POINT_UUID:
+            value = bytes(value)
+            if len(value) >= 3 and value[0] == RESPONSE_CODE:
+                logger.info("[%s] The rower answered command 0x%02x: %s", self.mac_address, value[1],
+                            RESULTS.get(value[2], "result %d" % value[2]))
 
     def register_callback(self, cb):
         self._callbacks.add(cb)
@@ -179,7 +252,8 @@ class FTMSRower(gatt.Device):
 
 
 class FTMSRowerManager(gatt.DeviceManager):
-    """Discovers devices that advertise the FTMS service and picks the first rower."""
+    """Discovers devices that advertise the FTMS service, later also known rowers by name, and
+    picks the first rower."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -190,6 +264,8 @@ class FTMSRowerManager(gatt.DeviceManager):
         self.skipped = set()
         self.chooser = devices.RowerChooser("ftms")
         self.fallback_name = None
+        self.by_name = False        # also take rowers that don't advertise the FTMS service
+        self.search_start = time.monotonic()
         if self.pin:
             connstatus.rower_mode("pinned", [self.pin])
         else:
@@ -207,9 +283,22 @@ class FTMSRowerManager(gatt.DeviceManager):
         if self.found:
             return
         uuids = [str(u).lower() for u in _device_property(device, "UUIDs", [])]
-        if FTMS_SERVICE_UUID not in uuids:
+        advertised = FTMS_SERVICE_UUID in uuids
+        if not advertised and not self.by_name:
             return
+        address = device.mac_address.lower()
+        if address in _no_rower:
+            if time.monotonic() - _no_rower[address] < NO_ROWER_S:
+                self._skip(device, "no FTMS rower when it was tried")
+                return
+            del _no_rower[address]
         name = str(device.alias())
+        if not advertised:
+            if address != self.pin.lower() and not is_known_rower(name):
+                return
+            if _device_property(device, "RSSI") is None:   # known from earlier, not heard now
+                return
+            _found_by_name.add(address)
         if self.pin:
             if self.pin.lower() not in (device.mac_address.lower(), name.lower()):
                 self._skip(device, "not PIROWFLO_FTMS_DEVICE")
@@ -242,8 +331,25 @@ class FTMSRowerManager(gatt.DeviceManager):
         connstatus.set_input("connecting", name=name, address=address)
         self.stop()
 
+    def _search_by_name(self):
+        """Drop the discovery filter, so rowers without the FTMS service are reported too."""
+        self.by_name = True
+        logger.info("No FTMS rower announced itself in %d s, looking for known names too",
+                    NAME_SEARCH_AFTER_S)
+        try:
+            self.stop_discovery()
+            self.start_discovery()
+        except Exception as e:
+            logger.warning("Restarting the search failed: %s; trying again in %d s", e, NAME_SEARCH_AFTER_S)
+            self.by_name = False
+            self.search_start = time.monotonic()
+
     def check_fallback(self):
-        """Called every second by find_rower: Favourites gives up waiting for a saved rower."""
+        """Called every second by find_rower: the search by name starts, and Favourites gives up
+        waiting for a saved rower."""
+        if (not self.found and not self.by_name
+                and time.monotonic() - self.search_start >= NAME_SEARCH_AFTER_S):
+            self._search_by_name()
         if not self.found and self.chooser.fallback_due():
             logger.info("Devices: no saved rower found in %d s, taking the first one found",
                         self.chooser.wait_s)
@@ -262,6 +368,7 @@ def find_rower(adapter_name):
     ticker.start()
     manager.run()  # returns when device_discovered or check_fallback calls stop()
     ticker.stop_event.set()
+    ticker.join(5)  # it may be restarting the discovery right now
     try:
         manager.stop_discovery()
     except Exception:  # discovery may already have ended

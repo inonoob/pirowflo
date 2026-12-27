@@ -40,6 +40,7 @@ from adapters import devices  # noqa: E402  (saved devices, shared with the rowe
 from adapters import athletes  # noqa: E402  (athlete settings, read by the rower process)
 from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
 from adapters.trainings import recorder  # noqa: E402  (saves what a power cut left unsaved)
+from adapters.trainings import trainer  # noqa: E402  (compares strokes with the rower's easy stroke)
 from adapters.trainings import graphs  # noqa: E402  (a training's values over the session)
 from adapters.trainings import rowing  # noqa: E402  (plans and summaries of the rowing page)
 from adapters.web import zipstream  # noqa: E402  (many files as one download)
@@ -609,6 +610,8 @@ def status():
         "choice": read_choice(),
         "screen": read_screen(),
         "dates": trainings.dates(),
+        "trainer": trainings.trainer(),
+        "figure": trainings.figure(),
         "maintenance": maintenance_summary(),
     }
 
@@ -847,7 +850,7 @@ def rowing_data(training=None):
     who = next((r["athlete"] for r in rows if r["id"] == training), store["current"])
     athlete = athletes.get(store, who) or dict(athletes.GUEST)
     newest = max(rows, key=lambda r: r["start"], default=None)
-    return {"athlete": athlete, "hr_highs": athletes.hr_zone_highs(athlete),
+    return {"athlete": athlete, "trainer": trainings.trainer(), "figure": trainings.figure(), "hr_highs": athletes.hr_zone_highs(athlete),
             "rows": rowing.history(rows, athlete),
             "newest": newest and {"id": newest["id"], "start": newest["start"]}}
 
@@ -1009,6 +1012,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             query = urllib.parse.parse_qs(self.path.partition("?")[2])
             found = [training_data(tid) for tid in query.get("ids", [""])[0].split(",")[:MANY]]
             self.send_json({"trainings": [t for t in found if t]})
+        elif path == "/api/trainer":                   # the easy strokes of who rows now, for the tips while rowing
+            who = athletes.load()
+            low = trainer.shortest(athletes.get(who, who["current"]))
+            self.send_json({"easy": trainer.easy(who["current"], least=low["len"]), "shortest": low})
         elif path == "/api/backup":
             self.send_json(backup.info())
         elif path == "/api/backup/file":
@@ -1038,6 +1045,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if tid.endswith("/graphs"):
                 data = graphs.lines(trainings.records(tid[:-len("/graphs")]))
                 self.send_json(data or {"error": "its seconds were not saved"}, 200 if data else 404)
+                return
+            if tid.endswith("/trainer"):
+                data = trainer.analyze(tid[:-len("/trainer")], athlete=lambda who: athletes.get(athletes.load(), who))
+                self.send_json(data or {"error": "no force curves"}, 200 if data else 404)
                 return
             data = training_data(tid)
             self.send_json(data or {"error": "not found"}, 200 if data else 404)
@@ -1153,6 +1164,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/screen":
                 write_saver(body.get("saver_minutes"))
                 self.send_json({"ok": True, "screen": read_screen()})
+            elif self.path == "/api/trainer":
+                if "figure" in body:
+                    trainings.set_figure(body["figure"])
+                else:
+                    trainings.set_trainer(body.get("mode"))
+                self.send_json({"ok": True, "trainer": trainings.trainer(), "figure": trainings.figure()})
             elif self.path == "/api/dates":
                 trainings.set_dates(body.get("clock"), body.get("dates"))
                 self.send_json({"ok": True, "dates": trainings.dates()})
@@ -1224,6 +1241,7 @@ def main():
     backup.clean_up()
     threading.Thread(target=recorder.recover, name="Recover", daemon=True).start()
     threading.Thread(target=trainings.bring_up_to_date, name="Trainings up to date", daemon=True).start()
+    threading.Thread(target=trainer.get_ready, name="Trainer", daemon=True).start()
     server = Server((args.host, args.port), Handler)
     logger.info("PiRowFlo web interface on http://%s:%d", args.host, args.port)
     try:

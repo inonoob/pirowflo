@@ -4,6 +4,7 @@ import threading
 import time
 
 from adapters import btadapters, connstatus, devices
+from adapters.ftms.rowernames import is_pulley_name
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +119,8 @@ class SmartRowManager(gatt.DeviceManager):
     """Finds a SmartRow pulley by name ("SmartRow", some show a number after it).
 
     Which pulley is taken follows the saved devices and the rower mode from the web page
-    (Auto, Favourites, Manual; see adapters/devices.py).
+    (Auto, Favourites, Manual; see adapters/devices.py). The SmartRow handle is not a pulley: it
+    is read as an FTMS rower.
     """
 
     def __init__(self, *args, **kwargs):
@@ -141,7 +143,7 @@ class SmartRowManager(gatt.DeviceManager):
 
     def device_discovered(self, device):
         name = str(device.alias() or "")
-        if self.discovered or not name.startswith("SmartRow"):
+        if self.discovered or not is_pulley_name(name):
             return
         rssi = address_type = None
         try:

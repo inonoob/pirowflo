@@ -403,6 +403,10 @@ def restore(path, settings=True, progress=lambda done, total: None):
             if isinstance(chosen, dict):
                 if isinstance(chosen.get("protect"), bool):
                     store.set_protect(chosen["protect"])
+                if chosen.get("trainer") in store.TRAINER:
+                    store.set_trainer(chosen["trainer"])
+                if chosen.get("figure") in store.FIGURE:
+                    store.set_figure(chosen["figure"])
                 for key, known in (("clock", store.CLOCKS), ("dates", store.DATES)):
                     if chosen.get(key) in known:
                         store.set_dates(**{key: chosen[key]})
