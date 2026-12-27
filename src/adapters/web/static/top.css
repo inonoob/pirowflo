@@ -10,6 +10,7 @@
   --ok: #6FD39A; --warn: #E8A24A; --danger: #FFC2B5; --red: #FF4B45; --note: #4A3A16; --note-text: #FFE9B8;
   --z1: #8A9BA4; --z2: #4FA3E0; --z3: #6FD39A; --z4: #E8A24A; --z5: #E8705A;
   --p4: #E3CF57; --p5: #E8A24A; --p6: #E8705A; --p7: #A678D8;
+  --rower-tip: #8D6F73; --fault-wrong: #E6BDB6; --fault-right: #6FD39A;
   color-scheme: dark;
 }
 /* Day: light colours for a bright room */
@@ -17,6 +18,7 @@
   --ok: #1E8A4C; --warn: #995600; --danger: #A82A1C; --red: #D0181A; --note: #FFEFC2; --note-text: #523C00;
   --z1: #7A8B94; --z2: #2F86C6; --z3: #35A868; --z4: #DB8A22; --z5: #D2513A;
   --p4: #C7AE1E; --p5: #DB8A22; --p6: #D2513A; --p7: #8A56C2;
+  --rower-tip: #D2B8BA; --fault-wrong: #A8564A; --fault-right: #1B7F4B;
   color-scheme: light;
 }
 * { box-sizing: border-box; }

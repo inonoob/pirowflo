@@ -32,6 +32,10 @@
   // Average power of a training per kg of body weight and per heartbeat a minute, as text; "" when the
   // weight or the heart rate is missing. The summary's averages where there are some.
   function per(watts, by) { return watts && by ? (watts / by).toFixed(2) : ""; }
+  // What the trainer's verdict takes from the athletes: it has to be asked for again when one of them changes
+  root.athleteSizes = function (status) {
+    return (((status || {}).athletes || {}).athletes || []).map(function (a) { return a.id + ":" + a.height_cm + ":" + a.sex; }).join();
+  };
   root.wattsPerKg = function (d) { return per((d.rowing || {}).watts || d.avg_watts, d.weight_kg); };
   root.wattsPerBeat = function (d) { return per((d.rowing || {}).watts || d.avg_watts, (d.rowing || {}).hr || d.avg_hr); };
 

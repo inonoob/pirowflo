@@ -291,6 +291,7 @@ def main(in_q, ble_out_q, ant_out_q):
                     rower.clear_lost()
                 else:
                     break
+            rower.start_if_silent()
             publisher.step()
             time.sleep(0.1)
 

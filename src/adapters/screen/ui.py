@@ -237,8 +237,8 @@ class App:
         n = abs(round(lead))
         if not n:
             return "level with record"
-        return "record: %s %s" % ("%d s" % n if goal["type"] == "distance" else training.dots(n) + " m",
-                                  "ahead" if lead > 0 else "behind")
+        by = training.dots(n) + " m" if goal["type"] != "distance" else "%d s" % n if n < 60 else "%d:%02d" % divmod(n, 60)
+        return "record: %s %s" % (by, "ahead" if lead > 0 else "behind")
 
     def new_record(self, result):
         """Whether the saved training is better than the record from before it."""

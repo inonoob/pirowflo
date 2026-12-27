@@ -3,12 +3,13 @@
 // rowing.js handles. Sizes that differ between tablet and phone are arguments.
 (function (root) {
   "use strict";
-  var E = root.RowingEngine, strokePath = root.strokePath, dots = E.dots, metres = E.metres, clock = E.clock;
+  var E = root.RowingEngine, strokePath = root.strokePath, dots = E.dots, metres = E.metres, clock = E.clock, F = root.RowingFigure;
   var HR_COLORS = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--z4)", "var(--z5)"];
   var POWER_COLORS = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--p4)", "var(--p5)", "var(--p6)", "var(--p7)"];
   var PART_COLORS = { work: "var(--accent)", rest: "var(--part-rest)", warm: "var(--part-easy)", cool: "var(--part-easy)" };
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var LOST = "#E6BDB6";                 // the force you lose, and the boxes of the trainer that need work
   function n1(x) { return Number(x).toFixed(1); }
   function cm(m) { return Math.round(m * 100) + " cm"; }
   function each(list, fn) { return list.map(fn).join(""); }
@@ -108,7 +109,7 @@
 
   // --- rowing ------------------------------------------------------------------------------
 
-  function forceCurve(run, w, h, p, waiting) {
+  function forceCurve(run, w, h, p, waiting, rower) {
     var strokes = run.strokes;
     var g = p ? { x0: 50, end: w - 32, y0: h - 34, gap: 12, t: 13, s: 4, l: 15, n: 27, wy: 32, ly: 56, dx: -4 } :
       { x0: 70, end: w - 40, y0: h - 34, gap: 14, t: 16, s: 6, l: 18, n: 38, wy: 36, ly: 42, dx: 20 };
@@ -122,18 +123,40 @@
     }) + each([0, 0.5, 1, 1.5, 2], function (m) {
       return `<line x1="${X(m)}" x2="${X(m)}" y1="${g.y0}" y2="${g.y0 + 8}" stroke="var(--axis)" stroke-width="2"/><text x="${X(m)}" y="${g.y0 + 10 + g.t}" text-anchor="middle" font-size="${g.t}" fill="var(--band-muted)">${m * 100}${m === 2 ? " cm" : ""}</text>`;
     });
-    var cur = strokes[strokes.length - 1], svg = function (body) { return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Force curve of the last stroke over the five before it">${axis}${body}</svg>`; };
+    var cur = strokes[strokes.length - 1], svg = function (body) { return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Force curve of the last stroke over the five before it">${axis}${body}${rower ? F.dot(g.x0, g.y0, perM, perN, g.s + 3) : ""}</svg>`; };
     if (!cur) return svg(`<text x="${g.x0}" y="${g.y0 - 60}" font-size="${g.l}" fill="var(--soft)">${waiting ? "Your force curve appears with the first stroke." : "The force curve needs a SmartRow pulley."}</text>`);
     var d = strokePath(cur, X, Y), px = X(cur.f.indexOf(cur.peak) * 0.0625), py = Y(cur.peak), ex = X(cur.len), mx = X(cur.len * 0.47), lx = Math.min(ex + g.dx, w - g.n * 2.7);
     var big = function (x, y, text, more) { return `<text class="num" x="${n1(x)}" y="${n1(y)}" fill="var(--text)" font-size="${g.n}" ${more}>${text}</text>`; };
     var small = function (x, y, text, more) { return `<text x="${n1(x)}" y="${n1(y)}" fill="var(--soft)" font-size="${g.l}" ${more}>${text}</text>`; };
-    return svg(`<path d="${d}Z" fill="var(--accent)" fill-opacity="0.26"/>` + each(strokes.slice(0, -1), function (s, i) {
+    var T = root.RowingTrainer.now(run);
+    if (T && (T.easy || T.tip)) return svg(easyStroke(T, cur, { w: w, p: p, g: g, X: X, Y: Y, d: d, px: px, py: py, ex: ex, mx: mx, big: big, small: small }));
+    return svg((T && T.learning ? `<text x="${w - 12}" y="${p ? 72 : 22}" text-anchor="end" font-size="${g.t}" fill="var(--soft)">Trainer: getting to know your easy stroke</text>` : "") + `<path d="${d}Z" fill="var(--accent)" fill-opacity="0.26"/>` + each(strokes.slice(0, -1), function (s, i) {
       return `<path d="${strokePath(s, X, Y)}" fill="none" stroke="var(--soft)" stroke-width="2" stroke-opacity="${(0.14 + i * 0.09).toFixed(2)}"/>`;
     }) + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="${g.s}" stroke-linejoin="round" stroke-linecap="round"/>` +
       `<circle cx="${n1(px)}" cy="${n1(py)}" r="${g.s + 3}" fill="var(--text)"/><circle cx="${n1(ex)}" cy="${g.y0}" r="${g.s + 3}" fill="var(--text)"/>` +
       `<text x="${n1(Math.max(px, g.x0 + g.n * 2.1))}" y="${n1(py - g.gap)}" text-anchor="middle" fill="var(--text)" font-size="${g.l}">Peak <tspan class="num" font-size="${g.n}">${Math.round(cur.peak)} N</tspan></text>` +
       big(mx, g.y0 - g.wy, Math.round(cur.work) + " J", 'text-anchor="middle"') + small(mx, g.y0 - g.wy + g.l + 6, "work", 'text-anchor="middle"') +
       big(lx, g.y0 - g.ly, cm(cur.len), "") + small(lx, g.y0 - g.ly + g.l + 4, "length", ""));
+  }
+
+  // The force curve with the trainer: over your easy stroke (dashed, with the same peak) instead of the strokes
+  // before, with the force you lose and the tip of the moment. o: what forceCurve() worked out
+  function easyStroke(T, cur, o) {
+    var g = o.g, p = o.p, w = o.w, k = T.easy ? cur.peak / T.easy.peak : 1, tip = T.tip, dash = p ? "5 4" : "8 6";
+    var easy = T.easy && strokePath({ f: T.easy.f.map(function (x) { return x * k; }), len: T.easy.len }, o.X, o.Y);
+    var lacks = tip && tip.word === "Length" && cur.len < T.want;
+    var right = Math.min(Math.max(o.ex, T.easy ? o.X(T.easy.len) : 0, lacks ? o.X(T.want) : 0) + (p ? 8 : 16), w - g.n * 2.7), box = p ? { x: w - 146, y: 58, w: 136, h: 66, a: 19, b: 14 } : { x: w - 262, y: 4, w: 250, h: 94, a: 34, b: 19 };
+    var keyY = box.y + box.h + (p ? 19 : 20), keyX = box.x + (p ? 0 : 28), low = tip && tip.lines.length === 1 ? (p ? 5 : 10) : 0, ink = tip && tip.good ? "var(--text)" : "var(--on-fill)";
+    return `<defs><mask id="own"><rect width="${w}" height="${g.y0 + 2}" fill="#fff"/><path d="${o.d}Z" fill="#000"/></mask></defs>` + (easy ? `<path d="${easy}Z" fill="${LOST}" fill-opacity="0.75" mask="url(#own)"/>` : "") + (lacks ? lacking(o.ex, Math.min(w - 4, o.X(T.want)), g.y0, g.y0 - 70, g.s) : "") +
+      `<path d="${o.d}Z" fill="var(--accent)" fill-opacity="0.26"/><path d="${o.d}" fill="none" stroke="var(--accent)" stroke-width="${g.s}" stroke-linejoin="round" stroke-linecap="round"/>` +
+      (easy ? `<path d="${easy}" fill="none" stroke="var(--text)" stroke-width="${p ? 2 : 3}" stroke-dasharray="${dash}"/>` : "") +
+      `<circle cx="${n1(o.px)}" cy="${n1(o.py)}" r="${g.s + 3}" fill="var(--text)"/><circle cx="${n1(o.ex)}" cy="${g.y0}" r="${g.s + 3}" fill="var(--text)"/>` +
+      `<text x="${n1(Math.max(o.px, g.x0 + g.n * 2.1))}" y="${n1(o.py - g.gap)}" text-anchor="middle" fill="var(--text)" font-size="${g.l}">Peak <tspan class="num" font-size="${g.n}">${Math.round(cur.peak)} N</tspan></text>` +
+      o.big(o.mx, g.y0 - g.wy, Math.round(cur.work) + " J", 'text-anchor="middle"') + o.small(o.mx, g.y0 - g.wy + g.l + 6, "work", 'text-anchor="middle"') +
+      o.big(right, g.y0 - g.ly + 14, cm(cur.len), "") + o.small(right, g.y0 - g.ly + g.l + 18, "length", "") +
+      (!tip ? "" : `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" rx="10" fill="${tip.good ? "var(--band)" : "var(--fill)"}" stroke="${tip.good ? "var(--band-line)" : "var(--fill)"}" stroke-width="2"/>` +
+        `<text x="${box.x + box.w / 2}" y="${box.y + (p ? 22 : 36) + low}" text-anchor="middle" font-weight="600" font-size="${box.a}" fill="${ink}">${tip.name}</text>` + each(tip.lines, function (line, i) { return `<text x="${box.x + box.w / 2}" y="${box.y + (p ? 41 + i * 17 : 60 + i * 22) + low}" text-anchor="middle" font-size="${p ? 13 : box.b}" fill="${ink}">${line}</text>`; })) +
+      (!easy ? "" : `<line x1="${keyX}" x2="${keyX + (p ? 22 : 34)}" y1="${keyY - 5}" y2="${keyY - 5}" stroke="var(--text)" stroke-width="${p ? 2 : 3}" stroke-dasharray="${dash}"/><text x="${keyX + (p ? 28 : 44)}" y="${keyY}" font-size="${p ? 14 : 18}" fill="var(--text)">Your easy stroke</text>`);
   }
 
   // Heart rate over the session, on the zones. starts: where zones 1 to 5 begin (null without a
@@ -210,6 +233,13 @@
     }) + `</div>`;
   }
 
+  // The rower on a phone: over the curve of the stroke, with the tip beside it
+  function rowerPhone(v) {
+    var tip = v.tip;
+    return `<div class="col" style="padding: 58px 0 0 6px" data-rower-box>${F.html(v.rower, 256, 56)}</div>` + (!tip ? "" :
+      `<div style="position: absolute; right: 12px; top: 66px; width: 122px; padding: 8px 4px; border-radius: 10px; text-align: center; line-height: 1.2; background: ${tip.good ? "transparent" : "var(--fill)"}; color: ${tip.good ? "var(--text)" : "var(--on-fill)"}"><b style="font-size: 18px; font-weight: 600">${tip.name}</b><div style="font-size: 14px; margin-top: 3px">${tip.lines.join(" ")}</div></div>`);
+  }
+
   function rowing(v, p) {
     var b = v.band, long = v.run.t >= 3600, wide = v.W;
     var colors = `background: ${b.hard ? "var(--fill)" : "var(--track)"}; color: ${b.hard ? "var(--on-fill)" : "var(--text)"}`;
@@ -236,14 +266,14 @@
       `<div class="col fix nw" style="height: 178px; padding: 14px 22px 0; gap: 10px; ${colors}">${head}${marks(v, 9, 16)}${below}</div>` +
       `<div class="fix" style="padding: 14px 22px 0">${stat("Pace per 500 m", v.pace, "", 84, 16, diff)}</div>` +
       `<div class="fix spread" style="padding: 18px 22px">${stat("Stroke rate", v.spm, "spm", 48, 15)}${stat("Power", v.watts, "W", 48, 15)}${stat("Heart" + zone, v.hr, "bpm", 48, 15)}</div>` +
-      `<div class="band fix" style="position: relative; height: 270px"><div class="row" style="position: absolute; left: 20px; top: 10px; gap: 6px">${btn("view:force", "Force curve", 15, 44, 14, pressed(v.view === "force"))}${btn("view:hr", "Heart rate", 15, 44, 14, pressed(v.view === "hr"))}</div>` +
-      (v.view === "hr" ? `<div style="padding: 62px 20px 0">${graph(wide - 40, 206)}</div>` : forceCurve(v.run, wide, 270, true, v.waiting)) + `</div>` +
+      `<div class="band fix" style="position: relative; height: 270px"><div class="row" style="position: absolute; left: 20px; top: 10px; gap: 6px">${btn("view:force", "Force curve", 15, 44, 14, pressed(v.view === "force" && !v.rower))}${v.always ? btn("view:hr", "Rower", 15, 44, 14, pressed(v.view === "hr")) : btn("view:hr", "Heart rate", 15, 44, 14, pressed(v.view === "hr" && !v.rower))}</div>` +
+      (v.rower ? rowerPhone(v) : v.view === "hr" ? `<div style="padding: 62px 20px 0">${graph(wide - 40, 206)}</div>` : forceCurve(v.run, wide, 270, true, v.waiting)) + `</div>` +
       `<div class="fill spread" style="padding: 0 22px; align-items: center">${stat("Distance", dots(Math.floor(v.run.d)), "m", small, 14, "", 8)}${stat("Average", v.average, "", small, 14, "", 8)}${stat("Last 500 m", v.split, "", small, 14, "", 8)}${v.ratio ? stat("Pull : recovery", v.ratio, "", small, 14, "", 8) : ""}</div>`;
     var foot = function (label, value, unit) { return `<div class="row nw" style="align-items: baseline; gap: 12px"><span class="lab" style="font-size: 18px">${label}</span><span class="num" style="font-size: 38px">${value}</span>${unit ? `<span class="lab" style="font-size: 17px; margin-left: -6px">${unit}</span>` : ""}</div>`; };
     return `<div class="row fix" style="height: 60px; padding: 0 48px; gap: 12px">${top}</div>` +
       `<div class="col fix" style="height: 296px; padding: 0 48px; justify-content: center; gap: 11px; ${colors}">${head}${marks(v, 14, 24)}${below}</div>` +
       `<div class="fix" style="height: 170px; padding: 12px 48px 0; display: grid; grid-template-columns: 240px 235px 180px 219px; justify-content: space-between">${stat("Pace per 500 m", v.pace, "", 100, 20, diff, 8)}${stat("Stroke rate", v.spm, "spm", 100, 20, "", 8)}${stat("Power", v.watts, "W", 100, 20, "", 8)}${stat("Heart rate" + zone, v.hr, "bpm", 100, 20, zoneLine, 8)}</div>` +
-      `<div class="band fix row" style="height: 222px; align-items: flex-start">${forceCurve(v.run, 690, 222, false, v.waiting)}<div class="col" style="padding-top: 8px; gap: 4px"><div class="soft" style="font-size: 17px; line-height: 20px">Heart rate</div>${v.run.hrs.length ? graph(wide - 738, 188) : para(v.hr === "–" ? "No heart rate. Wear an ANT+ strap to see it here." : "The graph starts with your first stroke.", 18)}</div></div>` +
+      `<div class="band fix row" style="height: 222px; align-items: flex-start" data-rower-box>${forceCurve(v.run, 690, 222, false, v.waiting, !!v.rower)}` + (v.rower ? `<div style="margin: 4px 0 0 ${Math.round((wide - 738 - 368) / 2)}px">${F.html(v.rower, 368)}</div>` : v.always ? `<div style="padding: 60px 48px 0 0">${para("The rower comes with your first strokes.", 18)}</div>` : `<div class="col" style="padding-top: 8px; gap: 4px"><div class="soft" style="font-size: 17px; line-height: 20px">Heart rate</div>${v.run.hrs.length ? graph(wide - 738, 188) : para(v.hr === "–" ? "No heart rate. Wear an ANT+ strap to see it here." : "The graph starts with your first stroke.", 18)}</div>`) + `</div>` +
       `<div class="fill spread" style="padding: 0 48px; align-items: center">${foot("Distance", dots(Math.floor(v.run.d)), "m")}${foot("Average pace", v.average, "")}${foot("Last 500 m", v.split, "")}${v.ratio ? foot("Pull : recovery", v.ratio, "") : ""}</div>`;
   }
 
@@ -282,9 +312,9 @@
   }
 
   function twoCurves(force, w, h, l, f) {
-    var a = force.avg, s = force.best, b = h - f - 10, max = Math.max(a.peak, s.peak) * 1.16, long = Math.max(root.CURVE_M, a.len, s.len);
+    var a = force.avg, s = force.best, b = h - f - 10, most = Math.max(a.peak, s.peak), high = Math.ceil(most / 200) * 200, max = Math.max(most * 1.16, high * 1.04), long = Math.max(root.CURVE_M, a.len, s.len);
     var X = function (m) { return l + m / long * (w - l - 12); }, Y = function (n) { return b - n / max * (b - 4); }, grid = "", n;
-    for (n = 0; n < max * 0.96; n += 200) grid += `<line x1="${l}" x2="${w - 12}" y1="${n1(Y(n))}" y2="${n1(Y(n))}" stroke="var(--grid)"/><text x="${l - 8}" y="${n1(Y(n) + 5)}" text-anchor="end" font-size="${f}" fill="var(--band-muted)">${n}${n ? " N" : ""}</text>`;
+    for (n = 0; n <= high; n += 200) grid += `<line x1="${l}" x2="${w - 12}" y1="${n1(Y(n))}" y2="${n1(Y(n))}" stroke="var(--grid)"/><text x="${l - 8}" y="${n1(Y(n) + 5)}" text-anchor="end" font-size="${f}" fill="var(--band-muted)">${n}${n ? " N" : ""}</text>`;
     var top = function (st) { return [X(st.f.indexOf(st.peak) * 0.0625), Y(st.peak)]; }, at = top(a), st = top(s);
     var dot = function (q, c) { return `<circle cx="${n1(q[0])}" cy="${n1(q[1])}" r="6" fill="${c}" stroke="var(--band)" stroke-width="2"/>`; };
     var word = function (x, y, t) { return `<text x="${n1(x)}" y="${n1(y)}" text-anchor="middle" font-size="${f + 1}" font-weight="600" fill="var(--text)">${t}</text>`; };
@@ -319,11 +349,117 @@
     return p ? `<div class="col" style="gap: 26px">${all}${bars}</div>` : `<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); column-gap: 76px">${all}${bars}</div>`;
   }
 
+  // The length that a short stroke lacks: a band from its end to where it should end
+  function lacking(from, to, y0, y1, line) {
+    return `<rect x="${n1(from)}" y="${y1}" width="${n1(to - from)}" height="${n1(y0 - y1)}" fill="${LOST}" fill-opacity="0.22"/><path d="M${n1(from)} ${y0}H${n1(to)}V${y1}" fill="none" stroke="${LOST}" stroke-width="${line}"/>`;
+  }
+
+  // The trainer's curve: some strokes over the easy stroke, with the same peak
+  function trainerGraph(t, p, w, id, rower) {
+    var l = p ? 48 : 56, f = p ? 14 : 16, c = t.stroke, e = t.easy, long = Math.max(c.len, e ? e.len : 0, t.short ? t.want : 0) * 1.12, high = Math.ceil(c.peak / 200) * 200 || 200;
+    var t0 = 26, h = p ? 220 : 214, b = h - f - 14;
+    var X = function (m) { return l + m / long * (w - l - 12); }, Y = function (n) { return b - n / high * (b - t0); }, d = strokePath(c, X, Y), k = e ? c.peak / e.peak : 1;
+    var easy = e && strokePath({ f: e.f.map(function (x) { return x * k; }), len: e.len }, X, Y);
+    var ticks = [0, 0.5, 1, 1.5].filter(function (m) { return m < long * 0.95; }), last = ticks[ticks.length - 1], px = X(c.f.indexOf(Math.max.apply(null, c.f)) * 0.0625);
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Force curve compared with your easy stroke, peak ${Math.round(c.peak)} newton" class="fix">` + each(root.forceTicks(high), function (n) {
+        return (n ? `<line x1="${l}" x2="${w - 12}" y1="${n1(Y(n))}" y2="${n1(Y(n))}" stroke="var(--grid)"/>` : "") + `<text x="${l - 8}" y="${n1(Y(n) + f * 0.35)}" text-anchor="end" font-size="${f}" fill="var(--band-muted)">${n}${n ? " N" : ""}</text>`;
+      }) + `<line x1="${l}" x2="${w - 12}" y1="${b}" y2="${b}" stroke="var(--axis)" stroke-width="2"/>` +
+      (t.short ? lacking(X(c.len), X(t.want), b, t0, 3) : "") +
+      (e && !t.unsure ? `<defs><mask id="${id}"><rect width="${w}" height="${h}" fill="#fff"/><path d="${d}Z" fill="#000"/></mask></defs><path d="${easy}Z" fill="${LOST}" fill-opacity="0.75" mask="url(#${id})"/>` : "") +
+      `<path d="${d}" fill="var(--accent)" fill-opacity="0.28" stroke="var(--accent)" stroke-width="4"/>` + (e ? `<path d="${easy}" fill="none" stroke="var(--text)" stroke-width="2.5" stroke-dasharray="7 5"/>` : "") +
+      `<text x="${n1(px)}" y="${n1(Y(c.peak) - 8)}" text-anchor="middle" font-size="${f}" fill="var(--text)" stroke="var(--band)" stroke-width="4" paint-order="stroke">Peak <tspan font-weight="600" font-size="${f + 2}">${Math.round(c.peak)} N</tspan></text>` +
+      each(ticks, function (m) { return `<line x1="${n1(X(m))}" x2="${n1(X(m))}" y1="${b}" y2="${b + 7}" stroke="var(--axis)" stroke-width="2"/><text x="${n1(X(m))}" y="${b + f + 9}" text-anchor="middle" font-size="${f}" fill="var(--band-muted)">${m * 100}${m === last ? " cm" : ""}</text>`; }) +
+      each(t.tiny ? [] : [[0.18, "Legs"], [0.51, "Back"], [0.8, "Arms"]], function (q) { return `<text x="${n1(X(q[0] * (e || c).len))}" y="${b - 12}" text-anchor="middle" font-size="${f + 2}" font-weight="600" fill="var(--text)">${q[1]}</text>`; }) + (rower ? F.dot(l, b, X(1) - X(0), (b - t0) / high, 7) : "") + `</svg>`;
+  }
+
+  // What the lines of that graph mean: beside it, above it on a phone. Never on it, a curve can be anywhere
+  function trainerKey(t, p) {
+    var key = function (line, text) { return `<span class="row nw" style="gap: 8px; font-size: ${p ? 14 : 16}px; line-height: 1.2"><svg aria-hidden="true" width="24" height="14" viewBox="0 0 24 14" class="fix">${line}</svg>${text}</span>`; };
+    return `<div class="${p ? "row" : "col"}" style="gap: ${p ? "6px 16px" : "7px"}; flex-wrap: wrap">` + key(`<path d="M0 7H24" stroke="var(--accent)" stroke-width="4"/>`, t.name[0].toUpperCase() + t.name.slice(1)) +
+      (t.easy ? key(`<path d="M0 7H24" stroke="var(--text)" stroke-width="2.5" stroke-dasharray="7 5"/>`, t.easy.late ? "Your usual sprint" : "Your easy stroke") + (t.short || t.unsure ? "" : key(`<rect width="24" height="14" rx="2" fill="${LOST}" fill-opacity="0.75"/>`, "Force you lose")) : "") +
+      (t.short ? key(`<rect width="22" height="14" fill="${LOST}" fill-opacity="0.22"/><path d="M0 12.500H22V0" fill="none" stroke="${LOST}" stroke-width="3"/>`, "Missing: " + Math.round((t.want - t.stroke.len) * 100) + " cm") : "") + `</div>`;
+  }
+
+  // The rhythm of the rower in the trainer, as a bar and in seconds: the measured one of the strokes on the curve
+  function rhythmLine(s, p) {
+    var fs = p ? 16 : 15, sw = function (c) { return `<span aria-hidden="true" style="display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; background: ${c}"></span>`; };
+    var known = s.pull && s.rec, bar = `<div style="width: ${p ? "100%" : "auto"}; margin: ${p ? "0 0 10px" : "3px 0 6px"}">${F.beat(known ? s.pull : 1, known ? s.rec : F.BACK, p ? 14 : 10)}</div>`;
+    if (!known) return bar + `<span class="nw" style="font-size: ${fs}px; line-height: 1; color: var(--band-muted)">Rhythm not measured, shown as 1 : ${F.BACK}</span>`;
+    return bar + `<span class="nw" style="display: flex; gap: ${p ? 16 : 11}px; font-size: ${fs}px; line-height: 1"><span>${sw("var(--accent)")}Pull ${s.pull.toFixed(1)} s</span><span>${sw("var(--soft)")}Recovery ${s.rec.toFixed(1)} s</span><b style="font-weight: 600">${ratio(s.pull, s.rec)}</b></span>`;
+  }
+
+  // Where a text comes from, as links. list: [[name, address], ...]
+  function sourceLine(list, fs) {
+    return !list || !list.length ? "" : `<span style="font-size: ${fs}px; color: var(--band-muted)">Source: ${list.map(function (x) { return `<a href="${x[1]}" target="_blank" rel="noopener noreferrer" style="color: var(--accent)">${x[0]}</a>`; }).join(", ")}</span>`;
+  }
+
+  // What stands beside the tabs, or below the page on a phone. o: see trainerPage
+  function trainerKeys(t, o, p) {
+    var fs = p ? 16 : 17, high = p ? 46 : 48;
+    return (o.rower && t.stroke && o.fault < 0 ? btn("slow", "Slow motion", fs, high, 16, pressed(o.slow)) : "") + (o.fault < 0 ? btn("fault:0", "Common mistakes", fs, high, 16) : btn("fault:-1", "Back to the trainer", fs, high, 16));
+  }
+  // The example curve of a mistake over the good one. both: the right rower is on the page too
+  function faultGraph(i, both, w) {
+    var f = F.FAULTS[i], wrong = F.example(i, false), good = F.example(i, true), same = wrong === good, l = 58, b = 176, perCm = 2.15, perN = 0.325;
+    var X = function (m) { return l + m * perCm; }, Y = function (n) { return b - n * perN; }, line = function (q) { return "M" + q.map(function (x) { return n1(X(x[0])) + " " + n1(Y(x[1])); }).join("L"); };
+    return `<svg viewBox="0 0 420 208" style="width: 100%; max-width: ${w}px; height: auto; display: block" role="img" aria-label="${esc(f.shape)}">` + each([0, 200, 400], function (n) {
+        return `<path d="M${l} ${Y(n)}H412" stroke="var(--${n ? "grid" : "axis"})" stroke-width="${n ? 1 : 2}"/><text x="${l - 8}" y="${Y(n) + 5}" text-anchor="end" font-size="15" fill="var(--band-muted)">${n}${n ? " N" : ""}</text>`;
+      }) + each([0, 50, 100, 150], function (m) { return `<path d="M${X(m)} ${b}v6" stroke="var(--axis)" stroke-width="2"/><text x="${X(m)}" y="${b + 24}" text-anchor="middle" font-size="15" fill="var(--band-muted)">${m}${m === 150 ? " cm" : ""}</text>`; }) +
+      (wrong && !(both && same) ? `<path d="${line(wrong)}Z" fill="var(--fault-wrong)" fill-opacity="0.24"/>` : "") +
+      (same && !both ? "" : `<path d="${line(good)}" fill="none" ${both ? 'stroke="var(--fault-right)" stroke-width="4"' : 'stroke="var(--text)" stroke-width="2.5" stroke-dasharray="7 5"'}/>`) +
+      (wrong && !(both && same) ? `<path d="${line(wrong)}" fill="none" stroke="var(--fault-wrong)" stroke-width="4" stroke-linejoin="round"/>` : "") +
+      (both ? F.faultDot(l, b, perCm, perN, 7, true, "var(--fault-right)") : "") + (wrong ? F.faultDot(l, b, perCm, perN, 7, false, both ? "var(--fault-wrong)" : "var(--text)") : "") + `</svg>`;
+  }
+  // The help with common mistakes, for everyone: the curve, the rower who does it wrong and what it is about.
+  // o.right: the rower who does it right in place of the text
+  function faultPage(o, p, W) {
+    var i = o.fault, both = !!o.right, f = F.FAULTS[i], fs = p ? 16 : 17, same = F.example(i, false) === F.example(i, true);
+    var key = function (colour, name, dash) { return `<span class="row nw" style="gap: 6px"><svg aria-hidden="true" width="24" height="8" viewBox="0 0 24 8" class="fix"><path d="M0 4H24" stroke="${colour}" stroke-width="${dash ? 2.5 : 4}" ${dash ? 'stroke-dasharray="7 5"' : ""}/></svg>${name}</span>`; };
+    var keys = both ? (F.example(i, false) && !same ? key("var(--fault-wrong)", "Wrong") : "") + key("var(--fault-right)", same ? "The same for both" : "Right") : same ? "" : key("var(--text)", "A good stroke", true);
+    var head = function (text, more) { return `<div class="row" style="gap: 9px; font-size: 20px; line-height: 1; margin-bottom: 8px">${more}<b style="font-weight: 600">${text}</b></div>`; };
+    var curve = `<div style="min-width: 0"><div class="row" style="justify-content: space-between; align-items: baseline; gap: 12px; max-width: 420px">${head("Force curve", "")}<span class="row" style="gap: 14px; font-size: 15px; line-height: 1; color: var(--band-muted)">${keys}</span></div>${faultGraph(i, both, 420)}</div>`;
+    var narrow = p && both, w = p ? both ? Math.floor((Math.min(W, 640) - 12) / 2) : Math.min(W, 380) : both && f.back && !o.high ? 270 : 300;      // the summary on a tablet has no more room
+    var one = function (right) {
+      return `<div style="min-width: 0" data-rower-box>${head(right ? "Right" : "Wrong", `<span aria-hidden="true" class="fix" style="width: 14px; height: 14px; border-radius: 50%; background: var(--fault-${right ? "right" : "wrong"})"></span>`)}${F.html({ fault: i, right: right, pair: both }, w)}` +
+        (f.back ? `<div style="max-width: ${w}px; margin-top: 6px">${F.beat(0.9, right ? 1.8 : f.back, 10)}</div>` : "") + (both ? `<div class="soft" style="margin-top: 6px; font-size: ${narrow ? 15 : 16}px; line-height: 1.3">${right ? f.right : f.wrong}</div>` : "") + `</div>`;
+    };
+    var word = function (name, text) { return `<div class="col" style="gap: 2px; line-height: 1.3"><b style="font-size: ${fs + 1}px; font-weight: 600">${name}</b><span class="soft" style="font-size: ${fs}px">${text}</span></div>`; };
+    var text = word(f.shape, f.wrong) + word("Right", f.right) + sourceLine(root.RowingTrainer.sources(f.by), 15) + word("Can PiRowFlo notice it?", f.sees) + `<span style="font-size: 15px; line-height: 1.25; color: var(--band-muted)">The curves are drawn examples, not measured.</span>`;
+    var tabs = each(F.FAULTS, function (x, n) { return btn("fault:" + n, x.name, p ? 15 : 17, p ? 44 : 46, p ? 11 : 17, pressed(n === i)); });
+    var swap = `<button type="button" data-do="right" style="font-size: 17px; min-height: 46px; padding: 0 12px; ${p ? "width: 100%" : "width: 256px; margin-left: auto"}; background: var(--fill); border-color: var(--fill); color: var(--on-fill)">${both ? "Back to the mistake" : "Compare with the right way"}</button>`;
+    if (p) return `<div class="col" style="gap: 16px" data-coach data-fault-box>${title("Common mistakes", 18)}<div class="row" style="gap: 8px; flex-wrap: wrap">${tabs}${swap}</div>${curve}${both ? `<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">${one(false)}${one(true)}</div>` : one(false) + text}</div>`;
+    return `<div class="col" style="gap: 14px" data-fault-box><div class="row" style="gap: 8px; flex-wrap: wrap">${tabs}${swap}</div><div style="display: grid; grid-template-columns: minmax(0, 420px) 320px 330px; justify-content: space-between; align-items: start">${curve}${one(false)}${both ? one(true) : `<div class="col scroll" style="gap: 10px; max-height: ${o.high || 240}px">${text}</div>`}</div></div>`;
+  }
+
+  // t: RowingTrainer.page(). o.rower: with the rower beside the curve, o.slow: in slow motion; o.fault: the
+  // common mistake that is open, -1 for none, o.right: with the right way beside it; o.id: for a second one in the same document
+  function trainerPage(t, p, W, o) {
+    var early = `<span style="font-size: 15px; line-height: 1.25; color: var(--band-muted)">* Still experimental, this part needs more work.</span>`;
+    var keys = p ? `<div class="row" style="gap: 8px; flex-wrap: wrap">${trainerKeys(t, o, p)}</div>` : "";
+    if (o.fault >= 0) return p ? `<div class="col" style="gap: 18px">${faultPage(o, p, W - 44)}${keys}</div>` : faultPage(o, p, W);
+    if (t.none) return p ? `<div class="col" style="gap: 12px" data-coach>${title("Trainer *", 18)}${early}${para(t.none, 16)}${keys}</div>` : `<div class="col" style="gap: 12px">${para(t.none, 18)}${early}</div>`;
+    // the whole row and its parts look the same, so nothing jumps with a tap
+    var rower = o.rower && t.stroke, w = p ? W - 44 : rower ? 390 : 440, manW = o.high ? 250 : 206;      // the summary on a tablet has 232 px below the boxes
+    var man = rower ? F.html({ stroke: t.stroke, word: t.word, want: t.want, short: t.short, slow: o.slow }, p ? Math.min(w, 380) : manW) : "", key = t.stroke ? trainerKey(t, p) : "";
+    var found = `<div class="col" style="gap: ${p ? 12 : 7}px; min-width: 0">${title(t.head, p ? 20 : 23)}` + each(t.found, function (x) { return `<div class="col" style="gap: 1px; line-height: 1.25"><b style="font-weight: 600; font-size: 18px">${x[0]}</b><span class="soft" style="font-size: 16px">${x[1]}</span>${sourceLine(x[2], 14)}</div>`; }) +
+      (t.note ? `<span style="font-size: ${p ? 14 : 15}px; line-height: 1.25; color: var(--band-muted)">${t.note}</span>` : "") + (!t.inside ? "" : `<div class="col" style="gap: 6px; margin-top: 2px"><b style="font-weight: 600; font-size: 18px">${t.insideName}</b><div style="display: grid; grid-template-columns: repeat(${p ? 5 : 10}, minmax(0, 1fr)); gap: 4px">` + each(t.inside, function (q) { var grey = q.word === "Curve OK", bad = !grey && q.word && q.word !== "Good"; return `<span class="nw" style="text-align: center; padding: 6px 0; font-size: 15px; line-height: 1; border-radius: 4px; background: ${bad ? LOST : grey ? "var(--part-next)" : "var(--band-row)"}; color: ${bad ? "#0D1117" : "var(--text)"}">${q.name}</span>`; }) + `</div></div>`) + `</div>`;
+    var box = function (i, name, word, more) {
+      var on = i === t.pick, grey = word === "Curve OK", bad = !grey && word && word !== "Good";
+      return `<button type="button" data-do="box:${i}" ${pressed(on)} style="${more || ""}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: ${p ? 52 : 58}px; min-width: 0; padding: 0; box-sizing: border-box; border-radius: 8px; border: 3px solid ${on ? "var(--text)" : "transparent"}; background: ${bad ? LOST : grey ? "var(--part-next)" : i < 0 ? "var(--bg)" : "var(--band-row)"}; color: ${bad ? "#0D1117" : "var(--text)"}; line-height: 1"><span class="nw" style="font-size: ${p ? 14 : 16}px; font-weight: 400">${name}</span>${word === null ? "" : `<b class="nw" style="font-size: ${p ? 16 : 18}px; font-weight: 600">${p && grey ? "OK" : word || "–"}</b>`}</button>`;
+    };
+    var boxes = `<div style="display: grid; grid-template-columns: ${p ? "repeat(5, minmax(0, 1fr))" : "120px repeat(" + t.boxes.length + ", minmax(0, 1fr))"}; gap: 6px">${box(-1, "Whole row", null, p ? "grid-column: 1 / -1; height: 40px" : "")}` +
+      each(t.boxes, function (q, i) { return box(i, (t.blocks && !p ? "Block " : "") + q.name + (t.blocks || p ? "" : " m"), q.word); }) + `</div>`;
+    var graph = t.stroke ? trainerGraph(t, p, w, "part" + (o.id || ""), rower) : "<span></span>";
+    if (p) return `<div class="col" style="gap: 16px" data-coach><div class="col" style="gap: 4px">${title("Trainer *, tap a part to see its curve", 18)}${early}</div>${boxes}${rower ? `<div class="col" style="gap: 6px; align-items: center" data-rower-box><div class="col" style="gap: 10px; margin-bottom: 8px">${key}${graph}</div>${man}${rhythmLine(t.stroke, p)}</div>` : `<div class="col" style="gap: 10px">${key}${graph}</div>`}${found}${keys}</div>`;
+    if (rower) return `<div class="col" style="gap: 10px">${boxes}<div style="display: grid; grid-template-columns: ${w}px 250px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 28px" data-rower-box>${graph}<div class="col" style="grid-row: 1 / 3; grid-column: 2; justify-content: space-between; ${o.high ? "gap: 8px" : "height: 232px"}">${key}<div>${man}${rhythmLine(t.stroke, p)}</div></div><div class="scroll" style="grid-row: 1 / 3; grid-column: 3; max-height: ${o.high || 232}px">${found}</div><div style="grid-row: 2; grid-column: 1; margin-top: -5px">${early}</div></div></div>`;
+    return `<div class="col" style="gap: 10px">${boxes}<div style="display: grid; grid-template-columns: ${w}px 172px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 24px">${graph}<div>${key}</div><div style="grid-row: 1 / 3; grid-column: 3; min-width: 0">${found}</div><div style="grid-row: 2; grid-column: 1 / 3; margin-top: -5px">${early}</div></div></div>`;
+  }
+
   function summary(v, p) {
     var r = v.r, h = p ? 18 : 22, fs = p ? 16 : 18, wide = v.W, graphW = v.W - 440 - 2 * v.side, gap = `gap: ${p ? 12 : 14}px`;
     var buttons = `<div class="row" style="gap: ${p ? 8 : 12}px">${btn("done", "Done", p ? 17 : 20, p ? 44 : 50, p ? 20 : 34, 'class="go"')}</div>`;
     var colors = `background: ${v.record ? "var(--fill)" : "var(--track)"}; color: ${v.record ? "var(--on-fill)" : "var(--text)"}`;
-    var tabs = `<div class="row fix" style="gap: 8px">` + each([["fit", "Fitness"], ["hr", "Heart rate"], ["pw", "Power"], ["st", "Stroke"]].concat(v.pull && !p ? [["pull", "Pull and recovery"]] : []), function (t) { return btn("tab:" + t[0], t[1], p ? 16 : 19, p ? 46 : 48, p ? 11 : 24, pressed(v.tab === t[0])); }) + `</div>`;
+    var tabs = `<div class="row fix" style="gap: 8px; flex-wrap: wrap">` + each([["fit", "Fitness"], ["hr", "Heart rate"], ["pw", "Power"], ["st", "Stroke"]].concat(v.pull ? [["pull", "Pull and recovery"]] : [], v.trainer ? [["coach", "Trainer *"]] : []), function (t) { return btn("tab:" + t[0], t[1], p ? 16 : 19, p ? 46 : 48, p ? 11 : 24, pressed(v.tab === t[0])); }) + (v.trainer && v.tab === "coach" && !p ? `<span class="fill"></span>${trainerKeys(v.trainer, v.coach, p)}` : "") + `</div>`;
     var section = function (name, body, small) { return `<div class="col" style="${gap}; min-width: 0">${title(name, h)}${body}</div>`; };
     var none = function (text) { return para(text, fs); };
     var body;
@@ -347,13 +483,14 @@
         var curve = section("Power curve, best average (W)", p ? powerCurve(r, 15, 360, 165) : powerCurve(r, 17, 660, 225));
         body = p ? `<div class="col" style="gap: 26px">${zones}${curve}</div>` : `<div style="display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 56px">${curve}${zones}</div>`;
       }
-    } else if (v.tab === "pull" && v.pull && !p) {
+    } else if (v.tab === "pull" && v.pull) {
       body = pullPage(v.pull, p);
+    } else if (v.tab === "coach" && v.trainer) {
+      body = trainerPage(v.trainer, p, p ? wide : wide - 2 * v.side, v.coach);
     } else {
       var note = r.force && para(dots(r.strokes) + (r.type === "pyramid" || r.type === "hiit" ? " strokes, average of the hard blocks" : " strokes in this session"), p ? 15 : 18);
       body = !r.force ? none("The force curve needs a SmartRow pulley.") : p ? `<div class="col" style="gap: 12px">${title("Force curve", h)}${twoCurves(r.force, wide - 44, 230, 50, 14)}${strokeTable(r.force, 15, 24, 10)}${note}</div>` :
         `<div style="display: grid; grid-template-columns: ${graphW}px minmax(0, 1fr); column-gap: 48px">${twoCurves(r.force, graphW, 262, 58, 16)}<div class="col" style="gap: 14px">${title("Force curve", h)}${strokeTable(r.force, 18, 30, 14)}${note}</div></div>`;
-      if (p && v.pull) body = `<div class="col" style="gap: 30px">${body}${pullPage(v.pull, p)}</div>`;      // no room for a fifth tab
     }
     var sub = function (text, s) { return `<div class="soft nw" style="font-size: ${s}px; line-height: 1.2">${text}</div>`; };
     var dash = "–", rate = r.spm ? r.spm.toFixed(1) : dash, big = v.kg || v.beat ? 50 : 56;
@@ -416,5 +553,5 @@
     return `<div class="col fill" style="align-items: center; justify-content: center; gap: 28px; padding: 40px; text-align: center"><div style="font-size: ${p ? 24 : 40}px; font-weight: 600; max-width: 900px; line-height: 1.25">${esc(v.text)}</div>${v.watch ? `<div role="alert" style="font-size: ${p ? 40 : 76}px; font-weight: 600; line-height: 1.1; color: var(--red)">Stop your watch now<div class="soft" style="margin-top: ${p ? 10 : 16}px; font-size: ${p ? 17 : 26}px; font-weight: 400; line-height: 1.35">${v.metres >= 100 ? (v.time ? "Your time is " + clock(v.time) + ". " : "") + "Set the distance to " + metres(v.metres) + " in Garmin Connect" : "Garmin watches ignore the ANT+ stop signal"}</div></div>` : ""}${v.button ? btn("done", "Back to the training setup", p ? 18 : 24, p ? 56 : 72, 32, 'class="go"') : ""}</div>`;
   }
 
-  root.RowingViews = { esc: esc, setup: setup, rowing: rowing, summary: summary, progress: progress, message: message };
+  root.RowingViews = { esc: esc, setup: setup, rowing: rowing, summary: summary, trainerPage: trainerPage, trainerKeys: trainerKeys, progress: progress, message: message };
 })(window);

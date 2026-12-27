@@ -14,6 +14,8 @@
     return h ? h + ":" + p(m) + ":" + p(x % 60) : m + ":" + p(x % 60);
   }
   function span(x) { return x < 60 ? x + " s" : x % 60 ? clock(x) + " min" : x / 60 + " min"; }
+  // a difference between two times: "9 s", from a minute on "2:06"
+  function gap(x) { x = Math.round(Math.abs(x)); return x < 60 ? x + " s" : clock(x); }
   function amount(p) { return p.s ? span(p.s) : metres(p.m); }
 
   var DEFAULTS = {
@@ -195,10 +197,10 @@
     if (!f || !f.length || !v.stroke_length_cm) return;
     var last = run.strokes[run.strokes.length - 1];
     var same = last && last.f.join() === f.join();
-    var st = { f: f, len: v.stroke_length_cm / 100, work: v.work_j, peak: Math.max.apply(null, f) };
+    var st = { f: f, len: v.stroke_length_cm / 100, work: v.work_j, spm: v.spm, peak: Math.max.apply(null, f) };
     run.peak = Math.max(run.peak || 0, st.peak);          // the strongest of the whole session sets the force axis
     if (same) run.strokes[run.strokes.length - 1] = st;   // length and work can arrive a moment later
-    else run.strokes = run.strokes.slice(-5).concat([st]);
+    else { run.strokes = run.strokes.slice(-5).concat([st]); run.n = (run.n || 0) + 1; }
   }
 
   // Seconds until so many metres are rowed. The distance comes in steps, about once a second: what was
@@ -226,7 +228,7 @@
       var total = isD ? sum(run.parts, "m") : sum(run.parts, "s");
       if (run.fin) {
         var f = run.fin, better = rec ? (isD ? rec - f.t : f.d - rec) : 0;
-        var by = isD ? Math.round(Math.abs(better)) + " s" : metres(Math.abs(better));
+        var by = isD ? gap(better) : metres(Math.abs(better));
         o.hard = !rec || better > 0;
         o.head = o.hard ? "New record" : "Finished";
         o.big = isD ? clock(f.t) : metres(f.d);
@@ -246,15 +248,15 @@
         var end = isD ? run.t + left / v : run.d + left * v;
         var lead = !rec ? 0 : isD ? rec * share - run.t : run.d - rec * share, L = Math.round(Math.abs(lead));
         o.line = "Finish " + (isD ? "in " + clock(end) : "at " + metres(end)) +
-          (!rec || run.best ? "" : L < 1 ? ", level with your record" : ", " + (isD ? L + " s" : metres(L)) + (lead > 0 ? " ahead of" : " behind") + " your record");
+          (!rec || run.best ? "" : L < 1 ? ", level with your record" : ", " + (isD ? gap(L) : metres(L)) + (lead > 0 ? " ahead of" : " behind") + " your record");
       }
       if (left <= (isD ? 1000 : 300) && total > (isD ? 1000 : 300)) o.line2 = isD ? "Last 1.000 m, start to push" : "Last 5 minutes, start to push";
       if (last && left <= (isD ? 100 : 20)) o.line2 = "Everything you have left!";
       else if (last && total > (isD ? 500 : 120)) o.line2 = isD ? "Last 500 m, empty the tank!" : "Last 2 minutes, empty the tank!";
-      var gap = ahead(run);
-      if (gap) {
-        var g = Math.round(Math.abs(isD ? gap.secs : gap.lead)), other = run.best ? "your record" : "the target";
-        o.gap = !g ? "level with " + other : (isD ? g + " s" : metres(g)) + (gap.lead > 0 ? " ahead of" : " behind") + " " + other;
+      var boat = ahead(run);
+      if (boat) {
+        var g = Math.round(Math.abs(isD ? boat.secs : boat.lead)), other = run.best ? "your record" : "the target";
+        o.gap = !g ? "level with " + other : (isD ? gap(g) : metres(g)) + (boat.lead > 0 ? " ahead of" : " behind") + " " + other;
         // beside the push message, without its "Last 500 m": there is no room for both
         o.line2 = o.line2.replace(/^Last .*?, /, "").replace(/!?$/, o.line2 ? ", " : "") + o.gap;
         o.line2 = o.line2[0].toUpperCase() + o.line2.slice(1);
@@ -274,7 +276,7 @@
     return o;
   }
 
-  root.RowingEngine = { dots: dots, metres: metres, clock: clock, span: span, amount: amount, DEFAULTS: DEFAULTS,
+  root.RowingEngine = { dots: dots, metres: metres, clock: clock, span: span, gap: gap, amount: amount, DEFAULTS: DEFAULTS,
     build: build, planSeconds: planSeconds, planMetres: planMetres, newRun: newRun, whole: whole, feed: feed, tick: tick,
     skip: skip, band: band, race: race };
   if (typeof module !== "undefined") module.exports = root.RowingEngine;

@@ -56,6 +56,9 @@ Either way every training is saved on your Pi. No account and no cloud.
   record to beat. With a SmartRow you see the force curve of every stroke.
 - 🏎️ **[Race](#rowing)** against your target pace or your record: the bar shows how far you are in front or behind.
 - 🔁 **[Pull : recovery](#rowing)** live and for every training: how long you rest in a stroke compared with the pull.
+- 🧑‍🏫 **[Trainer](#trainer):** compares your strokes with your own easy stroke and tells you what to do better: legs, back or
+  arms (SmartRow only, experimental, off until you switch it on). With a moving rower in your own rhythm, and six common mistakes
+  beside the right way.
 - 🖥️ **[Small screen](#oled-screen):** choose a training, see your record and heart rate, and a turning rower as screensaver.
 - 🆚 **[Compare](#compare-trainings)** two to four trainings side by side: who was in front, pace, power, heart rate and force.
 - 🏁 **Summary** after each training: new record or not, your last three, heart rate, power and an estimated VO2max.
@@ -106,7 +109,7 @@ The steps in detail are below.
 - [What's new](#whats-new)
 - [Which rowers work](#which-rowers-work)
 - [Installation](#installation): [what you need](#what-you-need), [step by step](#step-by-step)
-- [Using the web page](#using-the-web-page): [Connections](#connections), [Rowing](#rowing),
+- [Using the web page](#using-the-web-page): [Connections](#connections), [Rowing](#rowing), [Trainer](#trainer),
   [Trainings](#trainings), [Progress](#progress), [Athletes](#athletes), [Devices](#devices),
   [Maintenance](#maintenance), [System](#system)
 - [FTMS rowers](#ftms-rowers): any rower with Bluetooth FTMS
@@ -181,7 +184,7 @@ screen stays on while you row.
 | [Devices](#devices) | find and save your rower and heart rate strap |
 | [Maintenance](#maintenance) | reminders to look after the rower (optional) |
 | [System](#system) | colours, backup, update, shut down, log |
-| [Your name](#athletes) | the athletes: heart rate, FTP, weight |
+| [Your name](#athletes) | the athletes: heart rate, FTP, weight, height |
 
 ### Connections
 
@@ -220,7 +223,7 @@ Your first pull starts the clock. Without a connected rower the button says **St
 | Training | What you set |
 |---|---|
 | **Just row** | nothing, row as long as you like |
-| **Distance** | 2.000, 5.000, 6.000, 10.000 m or your own, and a target pace |
+| **Distance** | 2.000, 5.000, 6.000, 10.000 m, a half marathon (21.097 m), a marathon (42.195 m) or your own, and a target pace |
 | **Time** | 20, 30, 45, 60 min or your own, and a target pace |
 | **Pyramid** | steps that get longer and shorter again, by time or distance, with pauses, warm-up and cool-down |
 | **HIIT** | hard parts and pauses, the number of rounds, warm-up and cool-down |
@@ -252,6 +255,79 @@ hard you pull from the start to the end of each stroke.
 **Fitness** (an estimated VO2max), **Heart rate**, **Power**, **Stroke** and **Pull and recovery**. For the VO2max
 PiRowFlo needs your weight and sex under [Athletes](#athletes), and a Distance or Time training of at least 4 minutes
 and 1.000 m rowed to its end.
+
+#### Trainer
+
+Still experimental: this part needs more work, so take its tips as a hint.
+
+The trainer tells you which part of your stroke to work on. It is off until you switch it on under **System** →
+**Trainer**: **After the row** adds a page to the summary, **While rowing too** also gives you tips on the rowing page. It
+needs the force curve of a SmartRow.
+
+It knows your **easy stroke**: the average of your calm strokes, half from your last five rows and half from the first
+minutes of today. A few strokes of a short test row don't change it: at one stroke rate it needs 60 of them. Every stroke
+is compared with it at the nearest stroke rate, and drawn over it with the same peak, so only the shape and the length count,
+not how hard you pull. From the second half of your rows it learns your **usual sprint**, at rates that your calm strokes
+don't have. For a stroke rate that your last five rows don't have, it looks further back through all your trainings, the newest
+first, and says which month the strokes are from. As soon as you row at that rate again, the new strokes take over.
+
+It also checks the **curve itself**, so it finds a mistake that you always make, and one in a sprint it can't compare yet: a
+good curve is one smooth hill, with its peak at about 40 % of the pull, and the strokes look alike. A higher rate changes
+the stroke, so a part more than 3 strokes a minute away from everything it knows is not compared: its box is grey and says
+"Curve OK" when the curve has no clear mistake.
+
+| Tip | What it saw | What to do |
+|---|---|---|
+| **Legs first** | the force comes late | push with your legs, and keep your arms straight until your legs are almost straight |
+| **More back** | the force drops after the peak | swing your back while your legs still push |
+| **Strong finish** | the pull fades early | swing back first, then pull the handle through to your ribs |
+| **Longer strokes** | your strokes are at least 4 % shorter than your easy stroke, or shorter than 65 % of your height | all the way forward, all the way to your ribs |
+| **Same strokes** | the shape of your strokes differs a lot from one to the next (only after the row) | row slower and make every stroke the same |
+
+- **While you row** it gets to know your stroke of today first, for about 45 strokes. Then it looks at your last 8 strokes. A tip
+  stays for some strokes, and comes back later if nothing changed.
+- **After the row** every 500 m has its verdict, in at most ten boxes; a pyramid or HIIT training has one for every hard
+  block. Tap a box to see its curve, what happened and what to do.
+- **Show the rower** (System, below Trainer, off by default) adds a moving figure that repeats your stroke, with its handle at
+  the same place as the dot on the force curve. The part of the body that works lights up, the part of the tip is pink.
+  **To correct me**: while you row it comes with a new tip for 5 strokes, then the heart rate graph is back. **All the time**: it
+  stays in place of the heart rate graph; the heart rate itself stays. After the row it repeats your average stroke of the
+  whole row, or of the box you tap, in slow motion and in your own rhythm there: with a pull of 0.9 s and a recovery of 2.1 s
+  it goes back 2.3 times as slowly as it pulled. Rows from before PiRowFlo measured this are shown as 1 : 2, and say so. The bar below
+  the rower fills with the pull, then with the recovery. The SmartRow only measures the handle, so the figure shows how the stroke should look, not how you sat.
+- **Common mistakes** shows six of them, each with the force curve it makes, and says which PiRowFlo can notice. **Compare with the
+  right way** puts the right rower beside the wrong one and both curves in one graph. The curves are examples, drawn from what the
+  sources say and not measured; a mistake that no source gives a curve for has none. It is help for
+  everyone, not a verdict on your row. They come from
+  [Concept2](https://www.concept2.com/training/improve-your-rowing-technique) and [BOXROX](https://www.boxrox.com/?p=160840).
+- In **Trainings** the trainer is the last part of a training's details page. While it is off, nothing of it is shown.
+- **Compared with**, on every page, says how many strokes your easy stroke is made of, at what rate and length, and from which
+  rows. A pink box also says how much force is missing, and what PiRowFlo's own limit is. The curve of the SmartRow ends
+  just before 150 cm, so on longer strokes the last centimetres are not compared.
+- **"Good" means like your own easy stroke, without a clear mistake in the curve**, not a perfect stroke. There is no official
+  curve, and every rower has a personal one, so the limits of that check are wide. Force that drops and comes back by more
+  than 4 % of the peak is a dip: [Concept2](https://www.concept2.com/blog/improving-your-rows-with-the-force-curve) wants a
+  smooth curve. A peak after 55 % of the pull is late, as in [biomex.studio](https://biomex.studio/rowing/) after Kleshnev;
+  [measured](https://ojs.ub.uni-konstanz.de/cpa/article/view/853/779) on a rowing machine it was at 37 to 41 %. Strokes may
+  differ by 7 % of the peak: those of people who don't row
+  [differ about three times as much](https://pubmed.ncbi.nlm.nih.gov/23756001/) as those of the best. The 4 and 7 % are our own choice.
+- The length has a limit of its own too, 65 % of your height (117 cm at 180 cm). People who were never shown how to row pull
+  [54 to 64 %](https://pubmed.ncbi.nlm.nih.gov/23756001/) on average, trained rowers [77](https://pubmed.ncbi.nlm.nih.gov/15947728/) to 88 %. Without
+  your height under [Athletes](#athletes) it takes an [average one](https://ourworldindata.org/human-height) and says so.
+  Strokes below that limit never become your easy stroke.
+  What a short stroke lacks is pink, at the end of the curve and at both ends of the rower's handle: the SmartRow can't tell
+  whether you start too late or stop too early. The curve shows
+  where force is missing, and the usual order of legs, back and arms tells what that means. It is not a real coach.
+
+**Sources:** below every tip, exercise and common mistake the page names where it comes from, with a link. How many slow strokes to
+practise, and how much force may be missing (7 to 18 %), are PiRowFlo's own choice.
+
+**Where the idea comes from:** the trainer is inspired by the projects [SmartRowBridge](https://github.com/madooroy/SmartRowBridge)
+and [Oarlink](https://github.com/oarlink/oarlink), which compare you with your own easy strokes. PiRowFlo's
+trainer is written from scratch with other tips and limits. What the shape of a force curve means comes from
+[Concept2](https://www.concept2.com/blog/improving-your-rows-with-the-force-curve),
+[RowIQ](https://rowiqapp.com/blog/how-to-analyze-your-concept2-force-curve) and
+[Biomex](https://biomex.studio/rowing/).
 
 ### Trainings
 
@@ -325,6 +401,7 @@ Tap the name at the top right.
 | Max heart rate | heart rate zones, on the page and in the FIT file (you can change where each zone starts) |
 | FTP (the power you can hold for about an hour) | power zones, normalized power, IF and TSS |
 | Weight and sex | the VO2max estimate |
+| Height | how long your strokes should be, for the [trainer](#trainer) |
 | Heart rate strap | PiRowFlo picks this athlete by itself when the strap is connected |
 
 **Select** says who rows now. **Guest** is for visitors: basic FIT file, no zones.
@@ -419,7 +496,10 @@ If you try one, please [tell us how it went](https://github.com/inonoob/pirowflo
 
 Good to know:
 
-- PiRowFlo only reads from the rower. It doesn't change its settings or set it back to 0.
+- Some rowers don't say over Bluetooth that they are FTMS rowers. PiRowFlo also knows many of them by name, for
+  example from Sole, Spirit, Xterra and Xebex. These take about 10 seconds longer to find.
+- PiRowFlo only reads from the rower. It doesn't change its settings or set it back to 0. Only a rower that stays
+  silent after connecting gets a start command.
 - The heart rate comes from the rower if it sends one, otherwise from an ANT+ strap.
 - If the connection is lost, PiRowFlo searches again while your apps stay connected.
 - The force curve is only there with a SmartRow connected directly.
@@ -532,6 +612,22 @@ input ([#93](https://github.com/inonoob/pirowflo/pull/93)), Debian 13
 ([#89](https://github.com/inonoob/pirowflo/pull/89), [#90](https://github.com/inonoob/pirowflo/pull/90),
 [#91](https://github.com/inonoob/pirowflo/pull/91), [#92](https://github.com/inonoob/pirowflo/pull/92),
 [#94](https://github.com/inonoob/pirowflo/pull/94)).
+
+### Ideas and sources
+
+The [trainer](#trainer) is inspired by the projects [SmartRowBridge](https://github.com/madooroy/SmartRowBridge) and
+[Oarlink](https://github.com/oarlink/oarlink). A big thank you to both!
+
+A big thank you also to the sources of its tips:
+
+- [Concept2](https://www.concept2.com/training/improve-your-rowing-technique)
+- [British Rowing](https://www.britishrowing.org/indoor-rowing/go-row-indoor/how-to-indoor-row/british-rowing-technique/)
+- [RowIQ](https://rowiqapp.com/blog/how-to-analyze-your-concept2-force-curve)
+- [BOXROX](https://www.boxrox.com/?p=160840)
+- [Hydrow](https://hydrow.com/blog/legs-only-drill/)
+- [Biomex](https://biomex.studio/rowing/)
+- [Kleshnev](https://ojs.ub.uni-konstanz.de/cpa/article/view/853/779)
+- [Cerne](https://pubmed.ncbi.nlm.nih.gov/23756001/)
 
 ### Based on
 

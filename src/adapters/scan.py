@@ -6,7 +6,8 @@ web page offers to save (see devices.py).
 
 Bluetooth: BlueZ discovery over D-Bus, no main loop needed: discovery runs for SCAN_S, then
 the devices BlueZ saw with a signal (RSSI) are read. FTMS rowers are recognised by the FTMS
-service (0x1826, machine type rower), SmartRow pulleys by their name ("SmartRow...") or, when
+service (0x1826, machine type rower) or, without it, by a known rower name (ftms/rowernames.py),
+SmartRow pulleys by their name ("SmartRow...") or, when
 BlueZ has no name for them yet, by their service 0x1234 or manufacturer id 0x1234 in the
 advertisement. Every device heard is logged, so a scan that finds nothing can be checked in the
 web page's log card or with `journalctl -u pirowflo-web`. A rower with a changing (private)
@@ -45,14 +46,18 @@ EXT_RSSI = 0x40
 def classify(name, uuids, service_data, manufacturer_data=None):
     """"sr", "ftms" or None for a Bluetooth device."""
     from adapters.ftms.rowerdata import is_rower
-    if name.startswith("SmartRow") or SMARTROW_SERVICE_UUID in uuids \
-            or SMARTROW_COMPANY_ID in [int(k) for k in (manufacturer_data or {})]:
+    from adapters.ftms.rowernames import is_known_rower, is_pulley_name
+    if is_pulley_name(name):
+        return "sr"
+    # The SmartRow handle is an FTMS rower, not a pulley.
+    if FTMS_SERVICE_UUID not in uuids and not is_known_rower(name) and (
+            SMARTROW_SERVICE_UUID in uuids
+            or SMARTROW_COMPANY_ID in [int(k) for k in (manufacturer_data or {})]):
         return "sr"
     if FTMS_SERVICE_UUID in uuids and name != OWN_NAME:
         data = next((bytes(v) for k, v in service_data.items() if str(k).lower() == FTMS_SERVICE_UUID), None)
-        if is_rower(data):
-            return "ftms"
-    return None
+        return "ftms" if is_rower(data) else None
+    return "ftms" if is_known_rower(name) else None
 
 
 def release_rowers(bus=None):

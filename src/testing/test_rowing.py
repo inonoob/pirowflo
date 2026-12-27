@@ -271,6 +271,10 @@ s = row(run, 42, 4.9, s); b = E.band(run, 4.9); A.ok(b.three, b.big); A.equal(b.
 E.tick(run, 1000 * (s.t + 60)); b = E.band(run, 4.9); A.ok(b.count > 0 && !run.fin);      // stopped just before the end
 row(run, 18, 4.9, s); A.ok(Math.abs(run.fin.t - 1000 / 4.9) < 0.6, run.fin.t); A.equal(run.fin.d, 1000);
 A.equal(E.band(run, 5).head, "New record"); A.ok(Math.abs(run.split - 500 / 4.9) < 0.6);
+// a marathon: 85 parts, differences from a minute on in minutes
+A.equal(E.gap(59.4), "59 s"); A.equal(E.gap(-126), "2:06"); A.equal(E.gap(3700), "1:01:40");
+run = E.newRun("distance", E.build("distance", { m: 42195, pace: 125 }), 0, 1); A.equal(run.parts.length, 85); A.equal(run.parts[84].m, 195);
+row(run, 600, 3); A.equal(E.band(run, 3).line2, "2:30 behind the target");
 // time: ends by the clock, also between two values
 run = E.newRun("time", E.build("time", { min: 5, pace: 120 }), 0, 1); s = row(run, 297, 4);
 b = E.band(run, 4); A.equal(b.count, 3); A.equal(b.countName, "Stop watch in"); row(run, 6, 4, s);
