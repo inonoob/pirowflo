@@ -217,7 +217,7 @@ Choose a training on the left, change it with **−** and **+**, and tap **Ready
 Your first pull starts the clock. Without a connected rower the button says **Start connection**.
 
 <p align="center">
-  <img src="docs/webserver/web-setup.png" width="620" alt="Rowing page: setting up 5.000 m with a target pace">
+  <img src="docs/webserver/web-setup.png" width="620" alt="Rowing page: setting up 5.000 m with a target pace, half marathon and marathon beside it">
 </p>
 
 | Training | What you set |
@@ -264,6 +264,16 @@ The trainer tells you which part of your stroke to work on. It is off until you 
 **Trainer**: **After the row** adds a page to the summary, **While rowing too** also gives you tips on the rowing page. It
 needs the force curve of a SmartRow.
 
+<p align="center">
+  <img src="docs/webserver/web-trainer.gif" width="720" alt="Trainer page after rowing: a box for every 500 m, the force curve over the easy stroke, the moving rower and what to do">
+  <br><sub>After the row: tap a box to see where force is missing, and what to do about it.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/webserver/web-trainer-live.gif" width="720" alt="Rowing page with a tip of the trainer: Strong finish, and the moving rower beside the force curve">
+  <br><sub>While rowing: a tip on the force curve, with the moving rower beside it.</sub>
+</p>
+
 It knows your **easy stroke**: the average of your calm strokes, half from your last five rows and half from the first
 minutes of today. A few strokes of a short test row don't change it: at one stroke rate it needs 60 of them. Every stroke
 is compared with it at the nearest stroke rate, and drawn over it with the same peak, so only the shape and the length count,
@@ -300,6 +310,9 @@ the stroke, so a part more than 3 strokes a minute away from everything it knows
   sources say and not measured; a mistake that no source gives a curve for has none. It is help for
   everyone, not a verdict on your row. They come from
   [Concept2](https://www.concept2.com/training/improve-your-rowing-technique) and [BOXROX](https://www.boxrox.com/?p=160840).
+
+  <p align="center"><img src="docs/webserver/web-mistakes.gif" width="720" alt="Common mistakes: the force curves of the wrong and the right way in one graph, and both rowers side by side"></p>
+
 - In **Trainings** the trainer is the last part of a training's details page. While it is off, nothing of it is shown.
 - **Compared with**, on every page, says how many strokes your easy stroke is made of, at what rate and length, and from which
   rows. A pink box also says how much force is missing, and what PiRowFlo's own limit is. The curve of the SmartRow ends
@@ -452,7 +465,7 @@ When something is due, the Connections page shows a short note.
 ### System
 
 <p align="center">
-  <img src="docs/webserver/web-system.png" width="720" alt="System page: options, information about the Pi, update and shut down">
+  <img src="docs/webserver/web-system.png" width="720" alt="System page: options with the trainer and the rower, information about the Pi, update and shut down">
 </p>
 
 - **Night or day** and **Colour** change the look, on this device only.
