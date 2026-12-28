@@ -23,7 +23,9 @@
     distance: { m: 5000, pace: 130 },
     time: { min: 30, pace: 135 },
     pyramid: { unit: "time", lo: 60, hi: 240, rest: 60, rule: "half", warm: 5, cool: 5, pace: 125, own: {} },
-    hiit: { hard: 40, easy: 20, rounds: 10, warm: 5, cool: 5, pace: 115, own: {} }
+    hiit: { hard: 40, easy: 20, rounds: 10, warm: 5, cool: 5, pace: 115, own: {} },
+    // your own steps: each a time (s) or a distance (m), with a target in % of the FTP or a pace
+    steps: { by: "power", list: [{ s: 600, pct: 60 }, { s: 1200, pct: 90 }, { s: 300, pct: 50 }, { s: 1200, pct: 90 }, { s: 300, pct: 45 }] }
   };
 
   // The training as a list of parts. Every part ends after s seconds or m metres; h is its height
@@ -156,7 +158,7 @@
   // lead: metres you are ahead (below 0: behind), secs: the same in seconds at the target pace.
   function ahead(run) {
     var p = run.parts[run.i];
-    if (run.alone || !p || !p.pace || !run.started) return null;
+    if (run.alone || !p || !p.pace || p.norace || !run.started) return null;
     // Your distance comes in steps, about once a second: compare at the last step, or the other boat
     // would always look a bit too far ahead. When you stop, it rows on.
     var at = Math.max(run.seenT || 0, run.t - 1.5), all = whole(run), speed = 500 / p.pace;
@@ -183,7 +185,7 @@
       var size = p.m || p.s, start = all ? from : p.m ? run.partD : run.partT, me = p.m ? run.d : run.t;
       from += size;
       var here = all || i === run.i;
-      return { pace: p.pace, won: i < run.i && p.pace ? kept(run, i) : null,
+      return { pace: p.norace ? 0 : p.pace, won: i < run.i && p.pace && !p.norace ? kept(run, i) : null,
         me: i < run.i ? 1 : i > run.i ? 0 : share(me - start, size),
         boat: a && here ? share(me - (p.m ? a.lead : a.secs) - start, size) : i < run.i ? 1 : 0 };
     }) };
@@ -219,7 +221,7 @@
   function band(run, speed) {
     var p = run.parts[run.i], next = run.parts[run.i + 1], has = run.parts.length > 0;
     var isD = run.type === "distance", all = whole(run), rec = run.record;
-    var o = { hard: !!p && p.k === "work", parts: has && !all && !!p, three: false, side: clock(Math.floor(run.t)),
+    var o = { hard: !!p && p.k === "work" && !p.low, parts: has && !all && !!p, three: false, side: clock(Math.floor(run.t)),
               sideName: "Time", head: "", big: "", line: "", line2: "", totalLeft: "", part: 0 };
     if (!has) { o.head = "Distance"; o.big = metres(Math.floor(run.d)); return o; }
     var doneT = run.t - run.partT, doneD = run.d - run.partD;
@@ -264,10 +266,10 @@
       return o;
     }
     if (!p) { o.head = "Training done"; o.big = metres(Math.floor(run.d)); o.line = "Saving your session…"; return o; }
-    o.head = p.name;
+    o.head = p.name + (p.pct ? ", " + p.pct + " %" : "");
     var secs = p.s ? p.s - doneT : next ? (speed > 0 ? (p.m - doneD) / speed : 99) : secondsFor(run, p.m - doneD, speed);
     o.big = p.s ? clock(Math.ceil(secs)) : metres(Math.ceil(p.m - doneD));
-    o.line = next ? "Next: " + next.name.toLowerCase() + (next.k === "work" ? ", " : " ") + amount(next) : "Last part";
+    o.line = next ? "Next: " + next.name.toLowerCase() + (next.k === "work" ? ", " : " ") + amount(next) + (next.pct ? " at " + next.pct + " %" : "") : "Last part";
     o.count = Math.max(1, Math.ceil(secs));
     o.three = run.started && secs <= 3;
     o.countName = next && next.k === "work" ? "Get ready" : "Next in";

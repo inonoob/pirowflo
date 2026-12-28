@@ -43,6 +43,7 @@ from adapters.updater import progress as update_progress  # noqa: E402
 from adapters.trainings import recorder  # noqa: E402  (saves what a power cut left unsaved)
 from adapters.trainings import trainer  # noqa: E402  (compares strokes with the rower's easy stroke)
 from adapters.trainings import graphs  # noqa: E402  (a training's values over the session)
+from adapters.trainings import own  # noqa: E402  (the trainings saved under a name)
 from adapters.trainings import rowing  # noqa: E402  (plans and summaries of the rowing page)
 from adapters.web import zipstream  # noqa: E402  (many files as one download)
 from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
@@ -877,7 +878,7 @@ def rowing_data(training=None):
     athlete = athletes.get(store, who) or dict(athletes.GUEST)
     newest = max(rows, key=lambda r: r["start"], default=None)
     return {"athlete": athlete, "trainer": trainings.trainer(), "figure": trainings.figure(), "hr_highs": athletes.hr_zone_highs(athlete),
-            "rows": rowing.history(rows, athlete),
+            "rows": rowing.history(rows, athlete), "own": own.load()["trainings"],
             "newest": newest and {"id": newest["id"], "start": newest["start"]}}
 
 
@@ -910,14 +911,29 @@ def rowing_start(body):
     return plan
 
 
+OWN_ACTIONS = ("save", "rename", "delete")
+
+
+def own_action(action, body):
+    """Change the own trainings (POST /api/rowing/own/<action>); returns the new list, and with
+    save the id of that one."""
+    if action == "save":
+        data, tid = own.keep(body)
+        return {"own": data["trainings"], "id": tid}
+    data = own.rename(body.get("id"), body.get("name")) if action == "rename" else own.delete(body.get("id"))
+    return {"own": data["trainings"]}
+
+
 def training_data(tid):
     """One saved training as its page shows it, or None."""
     data = athletes.with_weight(trainings.load(tid))
     if not data:
         return data
     who = athletes.get(athletes.load(), (data.get("athlete") or {}).get("id") or "guest")
-    value, why = rowing.vo2max_of(rowing.row(data), who)
-    return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why)
+    row = rowing.row(data)
+    value, why = rowing.vo2max_of(row, who)
+    return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why,
+                name=row.get("name"), about=row.get("about"))
 
 
 MANY = 20        # trainings in one answer, at most
@@ -1149,6 +1165,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/rowing/cancel":
                 rowing.forget_plan()
                 self.send_json({"ok": True})
+            elif self.path.startswith("/api/rowing/own/"):
+                action = self.path[len("/api/rowing/own/"):]
+                if action not in OWN_ACTIONS:
+                    self.send_json({"error": "not found"}, 404)
+                    return
+                try:
+                    done = own_action(action, body)
+                except OSError as e:
+                    self.send_json({"error": "could not save the training: %s" % e}, 500)
+                    return
+                self.send_json(dict(done, ok=True))
             elif self.path == "/api/backup/restore":
                 check_restore()
                 backup.start_restore(body.get("key"), body.get("settings"))

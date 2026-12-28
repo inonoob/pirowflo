@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "adapters", "web"))
 
 from adapters import athletes, backup, devices, maintenance  # noqa: E402
-from adapters.trainings import store  # noqa: E402
+from adapters.trainings import own, store  # noqa: E402
 from adapters.web import zipstream  # noqa: E402
 
 DAY = 86400
@@ -33,7 +33,7 @@ def pi():
     """A Pi with nothing on it: all files in a new folder."""
     places = ((store, "TRAININGS_DIR", "trainings"), (athletes, "ATHLETES_FILE", "athletes.json"),
               (devices, "DEVICES_FILE", "devices.json"), (maintenance, "MAINTENANCE_FILE", "maintenance.json"),
-              (backup, "SCREEN_INI", "settings.ini"))
+              (own, "OWN_FILE", "own-trainings.json"), (backup, "SCREEN_INI", "settings.ini"))
     before = [getattr(m, name) for m, name, _ in places]
     with tempfile.TemporaryDirectory() as d:
         for m, name, file in places:
@@ -80,6 +80,7 @@ def fill():
     ids = [row(T0), row(T0 + DAY, "a2"), row(T0 + 2 * DAY)]
     devices.add("sr", "CC:00:00:00:00:01", None, "SmartRow", "My pulley", match="address")
     maintenance.set_settings(True, True)
+    own.keep({"type": "steps", "name": "Monday", "cfg": {"by": "power", "list": [{"s": 600, "pct": 60}, {"m": 2000, "pct": 90}]}})
     store.set_protect(False)
     store.set_dates("12", "mdy")
     store.set_trainer("live")
@@ -120,6 +121,7 @@ def test_everything_comes_back_on_a_new_pi():
         data = make()
         before, totals = files(), store.totals()
         people, saved_devices, rowers = athletes.load(), devices.load(), maintenance.load()
+        mine = own.load()
         assert backup.info()["new"] == 0 and backup.info()["last"]
     with pi():
         with open(backup.SCREEN_INI, "w") as f:
@@ -130,6 +132,7 @@ def test_everything_comes_back_on_a_new_pi():
         assert files().keys() == before.keys()
         assert all(json.loads(v) == json.loads(before[k]) if k.endswith(".json") else v == before[k] for k, v in files().items())
         assert store.totals() == totals and athletes.load() == people and devices.load() == saved_devices
+        assert own.load() == mine and mine["trainings"][0]["name"] == "Monday"
         assert maintenance.load() == rowers and store.protect() is False
         assert store.dates() == {"clock": "12", "dates": "mdy"}
         assert store.trainer() == "live" and store.figure() == "always"
@@ -261,7 +264,7 @@ def test_other_files_are_refused():
 
 def test_full_reset_is_like_a_new_pi():
     with pi():
-        new = athletes.load(), devices.load(), maintenance.load(), store.protect()
+        new = athletes.load(), devices.load(), maintenance.load(), own.load(), store.protect()
         assert backup.reset() is None                  # nothing there yet is fine too
         fill()
         for name in ("running-1.jsonl", "restore.upload"):
@@ -270,7 +273,7 @@ def test_full_reset_is_like_a_new_pi():
         assert store.rows() and backup.info()["last"]
         backup.reset()
         assert os.listdir(store.TRAININGS_DIR) == []
-        assert (athletes.load(), devices.load(), maintenance.load(), store.protect()) == new
+        assert (athletes.load(), devices.load(), maintenance.load(), own.load(), store.protect()) == new
         assert store.rows() == [] and store.totals()["sessions"] == 0 and store.totals()["athletes"] == {}
         assert backup.info()["last"] is None and not backup.busy()
         ini = open(backup.SCREEN_INI).read()           # the screen needs its pins and fonts

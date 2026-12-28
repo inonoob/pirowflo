@@ -1238,6 +1238,155 @@
     if (b.dataset.r !== rwNow.id) Feel.chooseRower(b.dataset.r);
   });
 
+  // --- maintenance: with two or more rowers the name is a drop-down, like the one on Connections ---
+  var mrw = document.getElementById("m-rw"),
+    mrwMenu = document.createElement("div"),
+    mrwAll = null;
+  mrwMenu.className = "dropm rwmenu mrwmenu";
+  mrwMenu.id = "m-rw-menu";
+  mrwMenu.setAttribute("role", "menu");
+  mrwMenu.setAttribute("aria-label", "Rower");
+  document.body.appendChild(mrwMenu);
+  // as for the note on Connections: the weekly checks don't count, else there would always be a mark
+  function dueOn(r) {
+    var on = r.type
+        ? r.checks.filter(function (c) {
+            return c.on && !(c.weeks > 0 && c.weeks < 4);
+          })
+        : [],
+      states = on
+        .map(function (c) {
+          return c.state;
+        })
+        .concat(r.type ? r.water_state : []),
+      n = function (s) {
+        return states.filter(function (x) {
+          return x === s;
+        }).length;
+      };
+    return n("overdue") ? { state: "overdue", text: n("overdue") + " overdue" } : n("soon") ? { state: "soon", text: n("soon") + " due soon" } : null;
+  }
+  function kindOf(r) {
+    var model = r.type === "waterrower" && r.model ? mrwAll.models[r.model].split(" (")[0] : "";
+    return r.type ? mrwAll.types[r.type] + (model ? ", " + model : "") : "Kind not set yet";
+  }
+  Feel.mRowers = function (r, all) {
+    mrwAll = all;
+    var others = mrw.querySelector(".others"),
+      due = all.rowers
+        .filter(function (x) {
+          return x.id !== r.id && dueOn(x);
+        })
+        .map(function (x) {
+          return { name: x.name, due: dueOn(x) };
+        }),
+      late = due.some(function (x) {
+        return x.due.state === "overdue";
+      });
+    mrw.dataset.now = r.id;
+    text(mrw.querySelector("b"), r.name);
+    text(mrw.querySelector("small"), kindOf(r));
+    others.hidden = !due.length;
+    others.classList.toggle("overdue", late);
+    text(others, !due.length ? "" : due.length === 1 ? due[0].name + ": " + due[0].due.text : due.length + " other rowers need care");
+  };
+  function mrwMove(change) {
+    // phone: the list opens in the page, what stands below moves with it
+    var below = [document.getElementById("m-stage"), document.getElementById("m-cols")],
+      was = below.map(function (e) {
+        return e.getBoundingClientRect().top;
+      });
+    change();
+    if (calm.matches || !mrwMenu.classList.contains("inpage")) return;
+    below.forEach(function (e, i) {
+      var d = was[i] - e.getBoundingClientRect().top;
+      if (d) e.animate([{ transform: "translateY(" + d + "px)" }, { transform: "none" }], { duration: 220, easing: OUT });
+    });
+  }
+  function mrwShut(back) {
+    if (mrwMenu.classList.contains("open"))
+      mrwMove(function () {
+        mrwMenu.classList.remove("open");
+      });
+    mrw.setAttribute("aria-expanded", "false");
+    if (back) mrw.focus({ preventScroll: true });
+  }
+  mrw.addEventListener("click", function () {
+    if (mrwMenu.classList.contains("open")) return mrwShut();
+    var narrow = innerWidth <= 700,
+      b = mrw.getBoundingClientRect();
+    mrwMenu.innerHTML =
+      mrwAll.rowers
+        .map(function (x) {
+          var now = x.id === mrw.dataset.now,
+            due = dueOn(x);
+          return (
+            '<button type="button" role="menuitemradio" aria-checked="' + now + '" data-r="' + esc(x.id) + '"><span><b>' + esc(x.name) + "</b><small>" + esc(kindOf(x)) + "</small></span>" +
+            (due ? '<span class="due ' + due.state + '">' + due.text + "</span>" : "") +
+            '<span class="tk">' + (now ? TICK : "") + "</span></button>"
+          );
+        })
+        .join("") +
+      '<hr><button type="button" class="edit" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>Add another rower</b></button>';
+    mrwMenu.classList.toggle("inpage", narrow);
+    if (narrow) mrw.after(mrwMenu);
+    else document.body.appendChild(mrwMenu);
+    mrwMenu.style.cssText = narrow ? "" : "top: " + (b.bottom + 6) + "px; left: " + b.left + "px; transform-origin: 3rem 0";
+    mrwMenu.offsetWidth;
+    mrwMove(function () {
+      mrwMenu.classList.add("open");
+    });
+    mrw.setAttribute("aria-expanded", "true");
+    mrwMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true, focusVisible: false });
+  });
+  document.addEventListener("pointerdown", function (e) {
+    if (mrwMenu.classList.contains("open") && !mrwMenu.contains(e.target) && !mrw.contains(e.target)) mrwShut();
+  });
+  ["scroll", "resize", "hashchange"].forEach(function (n) {
+    window.addEventListener(
+      n,
+      function () {
+        if (n !== "scroll" || !mrwMenu.classList.contains("inpage")) mrwShut();
+      },
+      { passive: true },
+    );
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!mrwMenu.classList.contains("open")) return;
+    var all = [].slice.call(mrwMenu.querySelectorAll("button")),
+      i = all.indexOf(document.activeElement),
+      to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (e.key === "Escape") mrwShut(true);
+    else if (e.key === "Tab") mrwShut();
+    else if (to !== undefined) {
+      e.preventDefault();
+      all[(to + all.length) % all.length].focus();
+    }
+  });
+  mrwMenu.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    mrwShut(true);
+    if (!b.dataset.r) return Feel.addRower();
+    if (b.dataset.r === mrw.dataset.now) return;
+    fresh();
+    rolling.forEach(function (a) {
+      a.cancel();
+    });
+    drawnId = null; // the parts come out of the rower again, also when it is the one from before
+    Feel.pickRower(b.dataset.r);
+    [mrw.querySelector("b"), mrw.querySelector("small"), document.querySelector("#m-stage .mdraw > svg")].forEach(function (x) {
+      fade(x, 200);
+    });
+    if (document.getElementById("m-stage").hidden) {
+      // a rower without a drawing: its number and page come in from the left
+      ["m-next", "m-when", "m-odo"].forEach(function (id) {
+        comeIn(document.getElementById(id), "translateX(-1rem)", 300, 0);
+      });
+      requestAnimationFrame(buildM);
+    }
+  });
+
   // --- maintenance: the rower rolls in from the left, then its parts one after the other ---
   var drawnId = null,
     rolling = [];
@@ -1889,7 +2038,7 @@
     }
   }
   document.addEventListener("click", function (e) {
-    var k = e.target.closest("[data-kind]");
+    var k = e.target.closest("#stage [data-kind]");
     if (!k) return;
     if (kinds.classList.contains("open")) {
       kindShut();
@@ -1930,7 +2079,7 @@
     if (t && t.getAttribute("aria-pressed") !== "true") t.click();
   });
   document.addEventListener("pointerdown", function (e) {
-    if (!kinds.contains(e.target) && !e.target.closest("[data-kind]")) kindShut();
+    if (!kinds.contains(e.target) && !e.target.closest("#stage [data-kind]")) kindShut();
   });
   document.addEventListener(
     "scroll",

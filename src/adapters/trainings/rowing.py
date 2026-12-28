@@ -1,4 +1,4 @@
-"""The rowing page's side of a training: the plan (distance, time, pyramid, HIIT), and what its
+"""The rowing page's side of a training: the plan (distance, time, pyramid, HIIT, own steps), and what its
 summary and progress pages show of a finished session.
 
 The rowing page (web/static/rowing.*) runs the countdown itself. It leaves the plan in PLAN_FILE
@@ -17,14 +17,15 @@ import os
 import time
 
 from adapters import athletes
-from adapters.trainings import session as sessions
+from adapters.trainings import own, session as sessions
 
 logger = logging.getLogger(__name__)
 
 PLAN_FILE = os.environ.get("PIROWFLO_PLAN_FILE", "/tmp/pirowflo-plan.json")
 PLAN_MAX_AGE_S = 3600       # a plan not started within an hour is forgotten
-TYPES = ("free", "distance", "time", "pyramid", "hiit")
-KINDS = ("warm", "work", "rest", "cool")
+TYPES = ("free", "distance", "time", "pyramid", "hiit", "steps")
+BLOCKS = ("pyramid", "hiit", "steps")            # trainings made of parts
+KINDS = ("warm", "work", "rest", "cool", "easy")  # easy: a calm step of your own steps
 MAX_PARTS = 200
 
 CURVE_STEP_M = 0.0625       # handle travel between two points of the force curve
@@ -64,7 +65,8 @@ def clean_plan(body):
         out.append(part)
     if (body["type"] == "free") != (not out):
         raise ValueError("this training needs parts")
-    return {"type": body["type"], "parts": out}
+    plan, name = {"type": body["type"], "parts": out}, own.name_of(body.get("name"))
+    return dict(plan, name=name) if name and body["type"] in BLOCKS else plan      # as it was saved, see own.py
 
 
 def _read(path=None):
@@ -353,6 +355,8 @@ def analyze(session, plan=None, athlete=None):
         "best_watts": [[s, round(b)] for s, b in ((s, best_average(watts, s)) for s in BEST_FOR_S) if b],
         "force": force_curves(effort),
     }
+    if plan.get("name"):
+        out["name"] = plan["name"]
     if parts and not whole:                 # where each part ended, for the laps of rowingfit.py
         out["parts"] = [[p["k"]] + list(e) for p, e in zip(parts, ends)]
         if len(ends) < len(parts):
@@ -424,6 +428,65 @@ def vo2max_of(r, athlete):
 
 # --- all sessions, for records, comparisons and the progress page --------------------------
 
+def _parts_of(r):
+    """[(kind, "s" or "m", size), ...] of a training made of parts, from its "same" text."""
+    names = {"w": "work", "r": "rest", "c": "cool", "e": "easy"}
+    out = [(names[x[0]], x[-1], float(x[1:-1])) for x in r["same"].split(",")]
+    kept = r.get("parts")                   # w is warm or work: the finished parts say which one
+    if kept[0][0] == "warm" if kept else len(out) > 1 and out[1][0] == "work" and out[-1][0] == "cool":
+        out[0] = ("warm",) + out[0][1:]
+    return out
+
+
+def _size(unit, size):
+    if unit == "m":
+        return format(round(size), ",").replace(",", ".") + " m"
+    n = round(size)
+    return "%d s" % n if n < 60 else "%d:%02d min" % divmod(n, 60) if n % 60 else "%d min" % (n // 60)
+
+
+def about(kind, parts):
+    """What was rowed, in a few words: "8 x 1 min, pause 30 s", "1 to 4 min, pause 1 min", "5 steps"."""
+    if kind == "steps":
+        return "%d step%s" % (len(parts), "" if len(parts) == 1 else "s")
+    work = [p[1:] for p in parts if p[0] == "work"]
+    rests = {p[1:] for p in parts if p[0] == "rest"}
+    if not work:
+        return ""
+    low, high = min(work, key=lambda p: p[1]), max(work, key=lambda p: p[1])
+    if low == high:
+        text = "%d x %s" % (len(work), _size(*low))
+    else:
+        a, b = _size(*low), _size(*high)
+        if a.split()[-1] == b.split()[-1]:
+            a = a.split()[0]                # 1 to 4 min
+        text = a + " to " + b if kind == "pyramid" else "%d blocks, %s to %s" % (len(work), a, b)
+    return text + (", pause " + _size(*rests.pop()) if len(rests) == 1 else "")
+
+
+def _blocks(r):
+    """For the record of a training made of parts: its blocks and the pauses between them as text, and once
+    it was rowed to its end the pace of each block and their average. The targets and the warm-up can differ.
+    Of your own steps every step counts."""
+    parts, ends = _parts_of(r), r.get("parts") or []
+    counts = ("work", "easy") if r["type"] == "steps" else ("work",)
+    text = lambda kinds: ",".join("%g%s" % (size, unit) for k, unit, size in parts if k in kinds)  # noqa: E731
+    out = {"about": about(r["type"], parts), "blocks": text(counts), "rests": text(("rest",))}
+    if not r.get("done") or len(ends) != len(parts):
+        return out
+    paces, seconds, metres, t0, d0 = [], 0, 0, 0, 0
+    for (kind, t, d), (_kind, unit, size) in zip(ends, parts):
+        if kind in counts:
+            if d <= d0 or (t - t0 if unit == "s" else d - d0) < size * 0.95:
+                return out                  # skipped before its end: this can't be a record
+            paces.append(round((t - t0) / (d - d0) * 500, 1))
+            seconds, metres = seconds + t - t0, metres + d - d0
+        t0, d0 = t, d
+    if paces:
+        out.update(paces=paces, average=round(seconds / metres * 500, 1))
+    return out
+
+
 def row(s):
     """One saved training (its .json) as a short row. Sessions rowed without the rowing page
     count for a distance when they stopped right after it."""
@@ -436,6 +499,8 @@ def row(s):
     for key, new, old in (("pace", "pace_s", "pace_s"), ("watts", "watts", "avg_watts"), ("hr", "hr", "avg_hr"),
                           ("spm", "spm", "avg_spm"), ("kcal", "kcal", "kcal")):
         out[key] = r.get(new) or s.get(old) or 0
+    if out["type"] in BLOCKS and out["same"]:
+        out.update(_blocks(r), name=own.name_of(r.get("name")))
     if out["type"] == "free":
         total = s.get("distance_m") or 0
         for d in DISTANCES:
@@ -468,14 +533,14 @@ def record_ids(rows):
 
 
 def plan_of(row, first="work"):
-    """The training of a row, to set it again: {"type", "amount"} or, for pyramid and HIIT, {"type",
+    """The training of a row, to set it again: {"type", "amount"} or, for one made of parts, {"type",
     "parts"}. first: the kind of its first part; "same" only has the first letter of warm and work."""
     kind = row["type"]
     if kind in ("distance", "time") and row["target"]:
         return {"type": kind, "amount": round(row["target"])}
-    if kind not in ("pyramid", "hiit") or not row["same"]:
+    if kind not in BLOCKS or not row["same"]:
         return {"type": "free", "amount": 0}
-    names, parts = {"w": "work", "r": "rest", "c": "cool"}, []
+    names, parts = {"w": "work", "r": "rest", "c": "cool", "e": "easy"}, []
     for text in row["same"].split(","):
         parts.append({"k": names[text[0]], text[-1]: float(text[1:-1])})
     parts[0]["k"] = first

@@ -783,7 +783,7 @@
   // or Rower only (without it); the list offers what this athlete has rowed
   var tWhat = "";
   function whatKeys() {
-    var order = ["free", "rower", "distance", "time", "pyramid", "hiit"], seen = {};
+    var order = ["free", "rower", "distance", "time", "pyramid", "hiit", "steps"], seen = {};
     byAthlete().forEach(function (t) { seen[t.what] = t; });
     var some = byAthlete().some(function (t) { return t.record; });
     if (tWhat === "records" ? !some : !seen[tWhat]) tWhat = "";
@@ -909,7 +909,7 @@
     $("t-compare").setAttribute("aria-pressed", String(!!tPicked));
     var rows = sorted(list).slice(0, tShown).map(function (t) {
       var at = order ? order.indexOf(t) : -1;
-      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind' + (t.record ? " best" : "") + '">' + esc(kindName(t)) + (t.record ? STAR : "") + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
+      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind' + (t.record ? " best" : "") + '" title="' + esc(whatName(t)) + '">' + esc(whatName(t)) + (t.record ? STAR : "") + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
         '</span><span class="num">' + (tSort === "tss" ? (t.tss != null ? Math.round(t.tss) : "–") + "<i> TSS</i>" : (t.avg_watts || "–") + "<i> W</i>") + "</span></button></li>";
     });
     if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? (tWhat === "records" ? "No record" : "No training" + (tWhat ? " of this kind" : "")) + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
@@ -965,8 +965,13 @@
   // What was rowed, as on the rowing page: 5.000 m, 30 min, HIIT ...
   function kindName(t) {
     return t.kind === "distance" && t.target ? thousands(t.target) + " m" : t.kind === "time" && t.target ? Math.round(t.target / 60) + " min" :
-      { pyramid: "Pyramid", hiit: "HIIT" }[t.kind] || (t.what === "rower" ? "Rower only" : "Just row");
+      { pyramid: "Pyramid", hiit: "HIIT", steps: "Own steps" }[t.kind] || (t.what === "rower" ? "Rower only" : "Just row");
   }
+
+  var BLOCKS = { hiit: true, pyramid: true, steps: true };      // made of parts, the numbers are of the hard ones
+  // The name you gave it, else the kind with its blocks. Below it in the details: what exactly was rowed
+  function whatName(t) { return t.name || kindName(t) + (t.about ? ", " + t.about.split(",")[0] : ""); }
+  function titleHtml(t, who) { return esc((t.name || kindName(t)) + who) + (t.about ? "<small>" + esc((t.name ? kindName(t) + ", " : "") + t.about) + "</small>" : ""); }
 
   // The trainings in the list are fetched ahead, a few at a time, so that a tap shows one at once
   var tKnown = {}, tAsked = {}, tAsking = false, AHEAD = 10;
@@ -1080,7 +1085,7 @@
       tip("Your first " + kindName(first), like[like.length - 1]);
     }
     setHtml("t-pick", '<div><h2>Compare trainings</h2><p class="hint">Tick two to four in the list, of any kind.</p></div><ul class="chosen">' + order.map(function (t, i) {
-      return "<li>" + PiRowFloCompare.mark(i) + "<div><b>" + esc(kindName(t)) + "</b><small>" + esc(tDate(t.start) + ", " + tHour(t.start)) + '</small></div><span class="num">' + clock(t.duration_s) + '</span><button type="button" class="x" data-tick="' + esc(t.id) + '" aria-label="Take out ' + esc(tDate(t.start)) + '">×</button></li>';
+      return "<li>" + PiRowFloCompare.mark(i) + "<div><b>" + esc(whatName(t)) + "</b><small>" + esc(tDate(t.start) + ", " + tHour(t.start)) + '</small></div><span class="num">' + clock(t.duration_s) + '</span><button type="button" class="x" data-tick="' + esc(t.id) + '" aria-label="Take out ' + esc(tDate(t.start)) + '">×</button></li>';
     }).join("") + (n < 2 ? '<li class="free">' + (n ? "Tick one more" : "Nothing ticked yet") + "</li>" : "") + "</ul>" +
       (tips.length && n < PiRowFloCompare.MOST ? '<section class="sugg"><h3>Or add quickly</h3>' + tips.map(function (x) { return '<button type="button" class="key" data-tick="' + esc(x[1].id) + '"><span>' + esc(x[0]) + "</span><span>" + esc(tDate(x[1].start)) + ", " + clock(x[1].duration_s) + "</span></button>"; }).join("") + "</section>" : "") +
       '<div class="gobar"><button type="button" class="key" data-pick="cancel">Cancel</button><button type="button" class="key pri" data-pick="go"' + (n < 2 ? " disabled" : "") + ">Compare" + (n > 1 ? " " + n + " trainings" : "") + "</button></div>");
@@ -1107,7 +1112,7 @@
       if (!tCompare || tCompare.join() !== ids) return;
       $("t-cmp").classList.remove("wait");
       PiRowFloCompare.draw(rows.map(function (t, i) {
-        return { d: got[i][0], g: got[i][1], what: t.what, kind: kindName(t), type: t.kind, day: tDate(t.start), hour: tHour(t.start), rower: LABELS[t.interface] || "Rower" };
+        return { d: got[i][0], g: got[i][1], what: t.what, kind: whatName(t), type: t.kind, day: tDate(t.start), hour: tHour(t.start), rower: LABELS[t.interface] || "Rower" };
       }));
     }).catch(function (e) { tCompared = ""; if (tCompare && tCompare.join() === ids) { tError("Could not load the trainings: " + e.message); location.replace("#trainings"); } });
   }
@@ -1133,7 +1138,7 @@
     $("view-trainings").classList.toggle("single", !d);
     if (!d) return;
     var row = trainings.filter(function (t) { return t.id === d.id; })[0] || d, dash = "–";
-    setText("td-title", kindName(row) + (d.athlete && d.athlete.id !== tAthlete ? ", " + d.athlete.name : ""));
+    setHtml("td-title", titleHtml(row, d.athlete && d.athlete.id !== tAthlete ? ", " + d.athlete.name : ""));
     setText("td-when", tDate(d.start) + ", " + tHour(d.start));
     var dist = thousands(d.distance_m), time = clock(d.duration_s), long = dist.length + time.length;
     $("td-huge").className = "huge num" + (long > 12 ? " longer" : long > 10 ? " long" : "");
@@ -1144,7 +1149,7 @@
     Feel.training(d.id);
     $("t-full").hidden = !tFull;
     if (!tFull) return;
-    setText("tf-title", $("td-title").textContent);
+    setHtml("tf-title", $("td-title").innerHTML);
     setText("tf-when", $("td-when").textContent);
     setHtml("tf-acts", summaryKey(d) + '<button type="button" class="key" data-compare>Compare</button>' + files(d));
     var kg = wattsPerKg(d), beat = wattsPerBeat(d);
@@ -1190,10 +1195,11 @@
       setHtml("tf-trainer", '<h3>Trainer *</h3><p class="soft" role="status">' + (coach.failed ? "Could not load the trainer: " + esc(coach.failed) + ". Go back and open the training again." : "Comparing your strokes. This can take a few seconds.") + "</p>");
       return;
     }
-    var room = getComputedStyle(el), W = Math.floor(el.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight)), small = W < 1080;
+    var room = getComputedStyle(el), W = Math.floor(el.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight)), small = W < 900;
+    var wide = Math.max(W, coach.fault >= 0 ? 1160 : 1080);      // a smaller tablet gets the same page, drawn a little smaller
     var t = coach.data.none ? coach.data : window.RowingTrainer.page(coach.data, coach.box), o = { rower: (last.figure || "off") !== "off", slow: coach.slow, fault: coach.fault, right: coach.right, id: "-full", high: 400 };
     var V = window.RowingViews;
-    setHtml("tf-trainer", (small ? "" : '<div class="bar"><h3>Trainer *</h3><div class="keys">' + V.trainerKeys(t, o, false) + "</div></div>") + V.trainerPage(t, small, small ? Math.min(W, 640) + 44 : W, o));
+    setHtml("tf-trainer", (small ? "" : '<div class="bar"><h3>Trainer *</h3><div class="keys">' + V.trainerKeys(t, o, false) + "</div></div>") + (small ? V.trainerPage(t, true, Math.min(W, 640) + 44, o) : '<div style="zoom: ' + (W / wide).toFixed(4) + '">' + V.trainerPage(t, false, wide, o) + "</div>"));
   }
   $("tf-trainer").addEventListener("click", function (e) {
     var b = e.target.closest("[data-do]"), a = b && b.dataset.do.split(":");
@@ -1249,7 +1255,7 @@
   function forceOf(d) { return d.rowing && d.rowing.force; }   // only from a SmartRow
 
   function forceChart(force, type) {  // the average stroke, over the way of the handle
-    var a = force.avg, W = 206, left = a.peak < 1000 ? 30 : 36, base = 88, long = Math.max(CURVE_M, a.len), blocks = type === "hiit" || type === "pyramid";
+    var a = force.avg, W = 206, left = a.peak < 1000 ? 30 : 36, base = 88, long = Math.max(CURVE_M, a.len), blocks = BLOCKS[type];
     var X = function (m) { return left + m / long * (W - left); }, Y = function (n) { return base - n / (a.peak || 1) * 60; };
     var x = X(a.f.indexOf(Math.max.apply(null, a.f)) * 0.0625), cm = Math.round(a.len * 100) + " cm";
     var axis = forceTicks(a.peak, 4).map(function (n) {
@@ -1265,7 +1271,7 @@
   function forceNumbers(force, type) {  // the average stroke over the strongest one, and their numbers side by side
     var a = force.avg, b = force.best;
     function line(name, one, two) { return "<div><span>" + name + "</span><b>" + one + "</b><b>" + two + "</b></div>"; }
-    return "<section>" + heading("Average force curve in newtons") + NOW + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (type === "hiit" || type === "pyramid" ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
+    return "<section>" + heading("Average force curve in newtons") + NOW + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (BLOCKS[type] ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
       line("Peak force", a.peak + " N", b.peak + " N") + line("Peak comes at", a.at + " %", b.at + " %") +
       line("Stroke length", Math.round(a.len * 100) + " cm", Math.round(b.len * 100) + " cm") + line("Work per stroke", a.work + " J", b.work + " J") + "</div></section>";
   }
@@ -1639,11 +1645,8 @@
     $("m-band").hidden = $("m-cols").hidden = !on;
     if (!on) return;
     var r = curRower();
-    // rower picker, only with more than one
-    $("m-rowers").hidden = maint.rowers.length < 2;
-    setHtml("m-rowers", maint.rowers.map(function (x) {
-      return '<button type="button" class="key" data-rower="' + esc(x.id) + '" aria-pressed="' + (x.id === mSel) + '">' + esc(x.name) + "</button>";
-    }).join(""));
+    // the rower as a drop-down, only with more than one
+    $("m-band").classList.toggle("many", maint.rowers.length > 1); if (r) Feel.mRowers(r, maint);
     var drawn = !!r && hasDrawing(r);   // the other types keep the list of checks
     $("m-band").classList.toggle("drawn", drawn);
     $("m-cols").classList.toggle("drawn", drawn);
@@ -1664,6 +1667,15 @@
     if (drawn) { setHtml("m-stage", rowerDrawing(r, due)); Feel.drawn(r.id, isWater(r) ? "water" : "fan"); }
     setHtml("m-side", r.type ? rowerFacts(r) : "");
   }
+
+  Feel.pickRower = function (id) {   // shown at once, the Pi hears of it meanwhile
+    mSel = id; mEdit = {}; mLog = null; mPart = null;
+    renderMaint();
+    mAction("select", { rower: id });
+  };
+  Feel.addRower = function () {
+    mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit = { rower: true }; renderMaint(); } });
+  };
 
   function mTitle(text, id, button, pri) {
     return '<div class="bar"><h2>' + text + '</h2><button type="button" class="' + (pri ? "key pri" : "link") + '" id="' + id + '">' + button + "</button></div>";
@@ -2100,7 +2112,6 @@
     var t = e.target.closest("button, [data-part]");
     if (!t) return;
     var r = curRower();
-    if (t.dataset.rower) { mSel = t.dataset.rower; mEdit = {}; mLog = null; mAction("select", { rower: mSel }); return; }
     if (t.dataset.part) { mPart = t.dataset.part; mEdit = {}; mLog = null; renderMaint(); $("m-main").scrollIntoView({ block: "nearest" }); return; }
     if (t.dataset.type) { mAction("rower", { type: t.dataset.type }); return; }
     if (t.dataset.done) {
@@ -2154,9 +2165,7 @@
         var sel = $("ms-add");
         if (sel.value) mAction("add_sensor", { sensor: sel.value, name: sel.selectedOptions[0].dataset.name, rower: r.id });
         break;
-      case "mr-add":
-        mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit = { rower: true }; renderMaint(); } });
-        break;
+      case "mr-add": Feel.addRower(); break;
       case "mr-remove":
         if (confirm("Remove " + r.name + "? Its metres and checks are deleted; its sensors go to your other rower.")) {
           mEdit.rower = false;

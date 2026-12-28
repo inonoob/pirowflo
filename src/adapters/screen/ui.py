@@ -31,7 +31,7 @@ MESSAGE_S = 2.5
 RESTART_CONFIRM_S = 4
 END_CONFIRM_S = 4
 LINE_S = 5                 # while rowing, the line below the pace changes this often
-PART_NAMES = {"warm": "Warm-up", "work": "Hard", "rest": "Pause", "cool": "Cool-down"}
+PART_NAMES = {"warm": "Warm-up", "work": "Hard", "rest": "Pause", "cool": "Cool-down", "easy": "Easy"}
 SEND_AGAIN_S = 10          # a training that could not be set is tried again after this long
 SAVER_FPS = 8
 SAVER_TEXT_S = 8           # the state, the IP address and the time take turns
@@ -620,7 +620,8 @@ class App:
         part = (self.goal() or {}).get("part")
         if part:
             left, following = self.left(now, part), part["next"]
-            name = PART_NAMES[part["k"]] + (" %d of %d" % (part["n"], part["of"]) if part["k"] == "work" else "")
+            steps = self.goal()["type"] == "steps"
+            name = ("Step" if steps else PART_NAMES[part["k"]]) + (" %d of %d" % (part["n"], part["of"]) if steps or part["k"] == "work" else "")
             unit = "s" if following and "s" in following else "m"
             draw.interval(d, self.fonts, name, draw.mmss(left) if part["unit"] == "s" else training.dots(left) + " m",
                           "%s %s" % (PART_NAMES[following["k"]], training.size_text(unit, following[unit]))
