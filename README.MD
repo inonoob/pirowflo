@@ -364,6 +364,8 @@ without rowing. If the SmartRow drops out for a moment, or an app sends a reset,
 
 - **On top:** what you rowed in the last 7 days, in the last 30 days and in total.
 - **Find a training:** filter by kind and by week or month, and sort by newest, distance, pace or TSS.
+- **Your records** have a ★: the best training of each set distance or time. Choose **Records** instead of **All kinds** to
+  see only them.
 - **Click a training** to see it beside the list. **Details** opens the full page with graphs of pace, power, force,
   heart rate, stroke rate, distance per stroke, and pull and recovery, the time in each zone, watts per kg (with your
   weight under [Athletes](#athletes)) and watts per heartbeat. **Summary** opens the summary you saw after rowing.
@@ -596,8 +598,17 @@ With the OLED screen HAT (installed with `--screen`) you can do the same on the 
 ## Updating
 
 Press **Update PiRowFlo** on the System page. The Pi fetches the new version, installs it and reboots. Your trainings and
-settings stay. If the PiRowFlo folder was changed by hand, the update stops and leaves everything as it is. Its output is
-in the log.
+settings stay. The page shows every step, comes back by itself after the restart and then says that PiRowFlo is updated.
+
+<p align="center">
+  <img src="docs/webserver/web-update.png" width="720" alt="System page during an update: five steps, the second one is running">
+</p>
+
+If the update stops, the page says why, for example without internet or when the PiRowFlo folder was changed by hand. Your
+installation then stays as it is. If it says that the Pi asks for a password, install once by hand; after that the button
+works:
+
+    cd ~/pirowflo && sudo ./install.sh
 
 ## Troubleshooting
 

@@ -484,7 +484,7 @@ def what(row):
 
 def listing(path=None):
     """Summaries for the list (without the splits), newest first."""
-    out = []
+    out, short = [], []
     for tid in ids(path):
         s = load(tid, path)
         if s:
@@ -494,6 +494,10 @@ def listing(path=None):
             kind = _rows[(_dir(path), tid)] = rowing_page.row(s)      # what was rowed: distance, time, pyramid, hiit or free
             row.update(kind=kind["type"], target=kind["target"], what=what(kind), rowing_fit=_strokes_kept(s, tid, path))
             out.append(row)
+            short.append(kind)
+    best = rowing_page.record_ids(short)
+    for row in out:
+        row["record"] = row["id"] in best
     used = used_bytes(path)
     return {"trainings": out, "max_bytes": limit(used, path), "used_bytes": used, "totals": totals(path),
             "protect": protect(path)}
@@ -573,8 +577,9 @@ def fit_name(tid, strokes=False, path=None):
 def export(start=None, end=None, athlete=None, strokes=False, rowed=None, known=None, path=None):
     """The FIT files of many trainings for web/zipstream.py, oldest first: those that began from
     start up to end (epoch), of one athlete ("guest": rowed without one), rowed: only this kind, see
-    what(). known: the athletes there are, the trainings of others go with the guest's, as on the
+    what(), or "records". known: the athletes there are, the trainings of others go with the guest's, as on the
     page. One without the file is left out."""
+    best = rowing_page.record_ids(rows(path)) if rowed == "records" else ()
     for tid in reversed(ids(path)):
         s = load(tid, path)
         if not s or (start is not None and s["start"] < start) or (end is not None and s["start"] >= end):
@@ -584,7 +589,7 @@ def export(start=None, end=None, athlete=None, strokes=False, rowed=None, known=
             who = "guest"
         if athlete and who != athlete:
             continue
-        if rowed and what(rowing_page.row(s)) != rowed:
+        if rowed and (tid not in best if rowed == "records" else what(rowing_page.row(s)) != rowed):
             continue
         data = fit_file(tid, strokes, path)
         if data:

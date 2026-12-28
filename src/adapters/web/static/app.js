@@ -134,6 +134,7 @@
     var prog = st ? st.program : { state: "CONNECTING" };
     var running = ACTIVE.indexOf(prog.state) >= 0;
     var shown = shownChoice(st);
+    if (st) renderUpdate();
 
     document.querySelectorAll("[data-input]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.dataset.input === shown.input));
@@ -213,7 +214,7 @@
     setText("s-model", sys.model || "–");
     setText("s-os", sys.os || "–");
     setText("s-kernel", sys.kernel || "–");
-    setText("f-version", (sys.version || "–").replace(/(\d{4})-(\d\d)-(\d\d)$/, function (x, y, m, d) { return Dates.day(new Date(y, m - 1, d)); }));
+    setText("f-version", versionText(sys.version) || "–");
     var radios = sys.bluetooth_adapters || [], usb = radios.filter(function (r) { return r.usb; }).length, parts = [];
     if (usb < radios.length) parts.push("Built-in");
     if (usb) parts.push(usb + (usb === 1 ? " USB stick" : " USB sticks"));
@@ -538,7 +539,7 @@
       lastState = state;
       lastScanState = scanState;
     }).catch(function () {
-      last = last ? Object.assign({}, last, { supervisor: false, program: { state: "NO SUPERVISOR", outputs: [] } }) : null;
+      last = last ? Object.assign({}, last, { offline: true, supervisor: false, program: { state: "NO SUPERVISOR", outputs: [] } }) : null;
     });
   }
 
@@ -555,6 +556,62 @@
       if (atBottom) el.scrollTop = el.scrollHeight;
     }).catch(function () { /* the status poll shows connection problems */ });
   }
+
+  function versionText(v) { return (v || "").replace(/(\d{4})-(\d\d)-(\d\d)$/, function (x, y, m, d) { return Dates.day(new Date(y, m - 1, d)); }); }
+
+  // --- the update, step by step (updater/progress.py) ---
+  var updAsked = null, updSeen = 0, updRuns = false;
+  try { updSeen = Number(localStorage.getItem("pirowflo-update-seen")) || 0; } catch (e) { /* private mode */ }
+  var UPD_STEPS = [["check", "Look for a new version"], ["packages", "System packages"], ["modules", "Python modules"], ["setup", "Set up PiRowFlo"], ["restart", "Restart the Pi"]];
+  var UPD_WHY = {
+    branch: "This Pi is on a test version, and only the normal version can update itself. Switch back to it first: git checkout master",
+    changed: "Files of PiRowFlo were changed by hand on this Pi. Nothing was updated.",
+    pull: "The new version could not be loaded. Is the Pi connected to the internet? Nothing was changed.",
+    "no-git": "PiRowFlo was not installed with git, so it can't update itself.",
+    install: "The new version is there, but installing it went wrong. Press Update PiRowFlo to try again.",
+    password: "This Pi asks for a password, and this button can't type one. Install once by hand, after that the button works: cd ~/pirowflo && sudo ./install.sh",
+    restarted: "The Pi was restarted before the update was finished. Press Update PiRowFlo to try again.",
+    ended: "The update ended before it was finished. Press Update PiRowFlo to try again."
+  };
+  function updateNow() {      // what to show, or null
+    var u = last && last.update;
+    if (updAsked) {
+      if (u && u.since !== updAsked.before) updAsked = null;
+      else if (Date.now() - updAsked.at < 30000) return { state: "running", step: "check", seconds: Math.round((Date.now() - updAsked.at) / 1000) };
+      else return { state: "stopped", step: "check", why: "start" };
+    }
+    return u && (u.state === "running" || u.since !== updSeen) ? u : null;
+  }
+  function renderUpdate() {
+    var u = updateNow(), on = !!u && u.state === "running", off = on && last.offline, el = $("upd");
+    if (updRuns && u && u.state === "done") { updRuns = false; location.reload(); return; }      // the pages are new too
+    if (on) updRuns = true;
+    $("btn-update").disabled = on || busy;
+    $("btn-shutdown").disabled = on;                    // in the middle of it nothing would start any more
+    setText("btn-update", on ? "Updating…" : "Update PiRowFlo");
+    if (u) {
+      var at = UPD_STEPS.map(function (s) { return s[0]; }).indexOf(off && u.step === "setup" ? "restart" : u.step), changes = u.changes ? u.changes + (u.changes === 1 ? " change" : " changes") : "";
+      var head = on ? "Updating PiRowFlo" : u.state === "done" ? "PiRowFlo is updated" : u.state === "current" ? "You already have the newest version" : "The update stopped";
+      var note = off ? (at === 4 ? "The Pi is restarting. This page comes back by itself." : "No answer from the Pi at the moment. This page keeps trying.") :
+        on ? "Leave the Pi switched on. It takes a few minutes and ends with a restart." :
+        u.state === "done" ? [changes, versionText(last.system.version)].filter(Boolean).join(", ") : u.state === "current" ? versionText(last.system.version) : UPD_WHY[u.why] || "It did not start. Please try again, or restart the Pi first.";
+      setHtml("upd", '<div class="updhead"><div><h2>' + head + "</h2><p>" + esc(note) + "</p>" + (u.state === "stopped" && u.error ? '<p class="upderr">' + esc(u.error) + "</p>" : "") + "</div>" +
+        (on ? '<span class="num" id="upd-time" aria-hidden="true"></span>' : '<button type="button" class="key" id="upd-close">OK</button>') + "</div>" +
+        (u.state === "current" ? "" : "<ol>" + UPD_STEPS.map(function (s, i) {
+          var is = u.state === "done" || i < at ? "done" : i > at ? "" : on ? "now" : "bad";
+          return '<li class="' + is + '"' + (is === "now" ? ' aria-current="step"' : "") + "><i>" + (is === "done" ? ic("check") : "") + "</i><b>" + s[1] + "</b>" +
+            (is === "now" && u.now && !off ? "<small>" + esc(u.now) + "</small>" : "") + "</li>";
+        }).join("") + "</ol>"));
+      if (on) setText("upd-time", clock(off ? Date.now() / 1000 - u.since : u.seconds));
+    }
+    el.hidden = !u;
+  }
+  $("upd").addEventListener("click", function (e) {
+    if (!e.target.closest("#upd-close")) return;
+    updAsked = null; updSeen = last && last.update ? last.update.since : 0;
+    try { localStorage.setItem("pirowflo-update-seen", updSeen); } catch (x) { /* private mode */ }
+    renderUpdate();
+  });
 
   function action(path, body) {
     busy = true; showError(""); render();
@@ -612,8 +669,12 @@
   });
   $("btn-update").addEventListener("click", function () {
     if (confirm("Update PiRowFlo from GitHub now? Stop rowing first; the update takes a few minutes.")) {
-      showLog(true);
-      action("/api/update", {}).then(function () { setTimeout(loadLog, 2000); });
+      updAsked = { at: Date.now(), before: last && last.update ? last.update.since : 0 };
+      action("/api/update", {}).then(function () {
+        if (!$("error").hidden) updAsked = null;         // it says why there
+        renderUpdate();
+        $("upd").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
     }
   });
   $("btn-shutdown").addEventListener("click", function () {
@@ -724,14 +785,15 @@
   function whatKeys() {
     var order = ["free", "rower", "distance", "time", "pyramid", "hiit"], seen = {};
     byAthlete().forEach(function (t) { seen[t.what] = t; });
-    if (!seen[tWhat]) tWhat = "";
+    var some = byAthlete().some(function (t) { return t.record; });
+    if (tWhat === "records" ? !some : !seen[tWhat]) tWhat = "";
     var kinds = Object.keys(seen).sort(function (a, b) { return order.indexOf(a.split("-")[0]) - order.indexOf(b.split("-")[0]) || (a.split("-")[1] || 0) - (b.split("-")[1] || 0); });
-    setHtml("t-what", '<option value="">All kinds</option>' + kinds.map(function (k) { return '<option value="' + esc(k) + '">' + esc(kindName(seen[k])) + "</option>"; }).join(""));
+    setHtml("t-what", '<option value="">All kinds</option>' + (some ? '<option value="records">Records</option>' : "") + kinds.map(function (k) { return '<option value="' + esc(k) + '">' + esc(kindName(seen[k])) + "</option>"; }).join(""));
     if ($("t-what").value !== tWhat) $("t-what").value = tWhat;
   }
   function filtered() {
     var list = byAthlete();
-    if (tWhat) list = list.filter(function (t) { return t.what === tWhat; });
+    if (tWhat) list = list.filter(function (t) { return tWhat === "records" ? t.record : t.what === tWhat; });
     if (tUnit === "all") return list;
     var r = periodRange(tUnit, tOffset);
     return list.filter(function (t) { return t.start >= r[0] && t.start < r[1]; });
@@ -847,10 +909,10 @@
     $("t-compare").setAttribute("aria-pressed", String(!!tPicked));
     var rows = sorted(list).slice(0, tShown).map(function (t) {
       var at = order ? order.indexOf(t) : -1;
-      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind">' + esc(kindName(t)) + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
+      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind' + (t.record ? " best" : "") + '">' + esc(kindName(t)) + (t.record ? STAR : "") + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
         '</span><span class="num">' + (tSort === "tss" ? (t.tss != null ? Math.round(t.tss) : "–") + "<i> TSS</i>" : (t.avg_watts || "–") + "<i> W</i>") + "</span></button></li>";
     });
-    if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? "No training" + (tWhat ? " of this kind" : "") + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
+    if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? (tWhat === "records" ? "No record" : "No training" + (tWhat ? " of this kind" : "")) + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
       "No trainings yet. Start rowing: when you stop (or rest for 5 minutes, or reset the monitor) the training is saved here with a FIT file.") + "</li>");
     Feel.list(function () { setHtml("t-list", rows.join("")); });
     $("t-head").hidden = !list.length || !!order;
@@ -899,6 +961,7 @@
     return "/api/trainings/export?" + q.join("&");
   }
 
+  var STAR = '<svg class="recstar" viewBox="0 0 24 24" role="img" aria-label="Your record"><title>Your record</title><path d="M12 2.5l2.8 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.8 3.3 1.3-6.5-4.9-4.5 6.6-.8z"/></svg>';
   // What was rowed, as on the rowing page: 5.000 m, 30 min, HIIT ...
   function kindName(t) {
     return t.kind === "distance" && t.target ? thousands(t.target) + " m" : t.kind === "time" && t.target ? Math.round(t.target / 60) + " min" :
@@ -1096,16 +1159,7 @@
     setHtml("tf-numbers", allNumbers(d));
     drawTrainer();
     showDown();
-    Feel.opened(d.id, wasRecord(row, d));
-  }
-
-  // Whether it was the best one so far of its distance or time, the day it was rowed
-  function wasRecord(row, d) {
-    var far = row.kind === "distance";
-    if (!far && row.kind !== "time") return false;
-    return !byAthlete().some(function (x) {
-      return x.what === row.what && x.start < d.start && (far ? x.duration_s <= d.duration_s : x.distance_m >= d.distance_m);
-    });
+    Feel.opened(d.id, !!row.record);
   }
 
   // The trainer (rowing-trainer.js) as the last part of the full page, as in the summary. Nothing of it
@@ -1475,7 +1529,14 @@
     try { localStorage.setItem("pirowflo-trainings-unit", tUnit); } catch (e) { /* private mode */ }
     renderTrainings();
   });
-  $("t-what").addEventListener("change", function () { tWhat = this.value; tShown = PAGE; renderTrainings(); });
+  $("t-what").addEventListener("change", function () {
+    var before = tWhat;
+    tWhat = this.value; tShown = PAGE;
+    // the records of all time, not only those of this week; any other kind goes back to the period from before
+    if (tWhat === "records") { tUnit = "all"; tOffset = 0; }
+    else if (before === "records") { try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ } }
+    renderTrainings();
+  });
   $("t-sort").addEventListener("change", function () { tSort = SORTS[this.value] ? this.value : "date"; tShown = PAGE; renderTrainings(); });
   $("t-prev").addEventListener("click", function () { tOffset--; tShown = PAGE; renderTrainings(); });
   $("t-next").addEventListener("click", function () { if (tOffset < 0) tOffset++; tShown = PAGE; renderTrainings(); });

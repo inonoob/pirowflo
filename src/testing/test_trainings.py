@@ -508,7 +508,7 @@ def test_export():
     assert names(first + 86400, first + 2 * 86400) == fits(1)            # the end is not in it
     assert names(athlete="a1") == fits(0, 2) and names(athlete="guest") == fits(1)
     assert names(athlete="guest", known=["a2"]) == fits(0, 1, 2)         # Alex was removed
-    kinds = [{"type": "distance", "target": 1000}, None, {"type": "time", "target": 1800}]
+    kinds = [{"type": "distance", "target": 1000, "done": True}, None, {"type": "time", "target": 1800}]
     for tid, kind in zip(made, kinds):                                   # one kind of training
         with open(os.path.join(d, tid + ".json")) as f:
             s = json.load(f)
@@ -521,6 +521,8 @@ def test_export():
     assert [t["what"] for t in store.listing(d)["trainings"]] == ["time-1800", "rower", "distance-1000"]
     assert names(rowed="distance-1000") == fits(0) and names(rowed="rower") == fits(1)
     assert store.what({"type": "free", "target": None, "planned": True}) == "free"
+    assert [t["record"] for t in store.listing(d)["trainings"]] == [False, False, True]      # the 30 min were stopped early
+    assert names(rowed="records") == fits(0) and names(athlete="guest", rowed="records") == []
     assert names(athlete="a1", rowed="rower") == [] and names(rowed="distance-100") == []
     os.remove(os.path.join(d, made[0] + ".data.gz"))                     # an older one: no strokes
     assert names(strokes=True) == [store.fit_name(t, True) for t in made[1:]]
