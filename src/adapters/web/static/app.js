@@ -785,14 +785,15 @@
   function whatKeys() {
     var order = ["free", "rower", "distance", "time", "pyramid", "hiit"], seen = {};
     byAthlete().forEach(function (t) { seen[t.what] = t; });
-    if (!seen[tWhat]) tWhat = "";
+    var some = byAthlete().some(function (t) { return t.record; });
+    if (tWhat === "records" ? !some : !seen[tWhat]) tWhat = "";
     var kinds = Object.keys(seen).sort(function (a, b) { return order.indexOf(a.split("-")[0]) - order.indexOf(b.split("-")[0]) || (a.split("-")[1] || 0) - (b.split("-")[1] || 0); });
-    setHtml("t-what", '<option value="">All kinds</option>' + kinds.map(function (k) { return '<option value="' + esc(k) + '">' + esc(kindName(seen[k])) + "</option>"; }).join(""));
+    setHtml("t-what", '<option value="">All kinds</option>' + (some ? '<option value="records">Records</option>' : "") + kinds.map(function (k) { return '<option value="' + esc(k) + '">' + esc(kindName(seen[k])) + "</option>"; }).join(""));
     if ($("t-what").value !== tWhat) $("t-what").value = tWhat;
   }
   function filtered() {
     var list = byAthlete();
-    if (tWhat) list = list.filter(function (t) { return t.what === tWhat; });
+    if (tWhat) list = list.filter(function (t) { return tWhat === "records" ? t.record : t.what === tWhat; });
     if (tUnit === "all") return list;
     var r = periodRange(tUnit, tOffset);
     return list.filter(function (t) { return t.start >= r[0] && t.start < r[1]; });
@@ -908,10 +909,10 @@
     $("t-compare").setAttribute("aria-pressed", String(!!tPicked));
     var rows = sorted(list).slice(0, tShown).map(function (t) {
       var at = order ? order.indexOf(t) : -1;
-      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind">' + esc(kindName(t)) + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
+      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind' + (t.record ? " best" : "") + '">' + esc(kindName(t)) + (t.record ? STAR : "") + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
         '</span><span class="num">' + (tSort === "tss" ? (t.tss != null ? Math.round(t.tss) : "–") + "<i> TSS</i>" : (t.avg_watts || "–") + "<i> W</i>") + "</span></button></li>";
     });
-    if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? "No training" + (tWhat ? " of this kind" : "") + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
+    if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? (tWhat === "records" ? "No record" : "No training" + (tWhat ? " of this kind" : "")) + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
       "No trainings yet. Start rowing: when you stop (or rest for 5 minutes, or reset the monitor) the training is saved here with a FIT file.") + "</li>");
     Feel.list(function () { setHtml("t-list", rows.join("")); });
     $("t-head").hidden = !list.length || !!order;
@@ -960,6 +961,7 @@
     return "/api/trainings/export?" + q.join("&");
   }
 
+  var STAR = '<svg class="recstar" viewBox="0 0 24 24" role="img" aria-label="Your record"><title>Your record</title><path d="M12 2.5l2.8 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.8 3.3 1.3-6.5-4.9-4.5 6.6-.8z"/></svg>';
   // What was rowed, as on the rowing page: 5.000 m, 30 min, HIIT ...
   function kindName(t) {
     return t.kind === "distance" && t.target ? thousands(t.target) + " m" : t.kind === "time" && t.target ? Math.round(t.target / 60) + " min" :
@@ -1527,7 +1529,14 @@
     try { localStorage.setItem("pirowflo-trainings-unit", tUnit); } catch (e) { /* private mode */ }
     renderTrainings();
   });
-  $("t-what").addEventListener("change", function () { tWhat = this.value; tShown = PAGE; renderTrainings(); });
+  $("t-what").addEventListener("change", function () {
+    var before = tWhat;
+    tWhat = this.value; tShown = PAGE;
+    // the records of all time, not only those of this week; any other kind goes back to the period from before
+    if (tWhat === "records") { tUnit = "all"; tOffset = 0; }
+    else if (before === "records") { try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ } }
+    renderTrainings();
+  });
   $("t-sort").addEventListener("change", function () { tSort = SORTS[this.value] ? this.value : "date"; tShown = PAGE; renderTrainings(); });
   $("t-prev").addEventListener("click", function () { tOffset--; tShown = PAGE; renderTrainings(); });
   $("t-next").addEventListener("click", function () { if (tOffset < 0) tOffset++; tShown = PAGE; renderTrainings(); });

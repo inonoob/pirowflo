@@ -364,6 +364,8 @@ without rowing. If the SmartRow drops out for a moment, or an app sends a reset,
 
 - **On top:** what you rowed in the last 7 days, in the last 30 days and in total.
 - **Find a training:** filter by kind and by week or month, and sort by newest, distance, pace or TSS.
+- **Your records** have a ★: the best training of each set distance or time. Choose **Records** instead of **All kinds** to
+  see only them.
 - **Click a training** to see it beside the list. **Details** opens the full page with graphs of pace, power, force,
   heart rate, stroke rate, distance per stroke, and pull and recovery, the time in each zone, watts per kg (with your
   weight under [Athletes](#athletes)) and watts per heartbeat. **Summary** opens the summary you saw after rowing.

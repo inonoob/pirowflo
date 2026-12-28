@@ -145,6 +145,7 @@ button.trow { transform: none !important; }
 button.trow[aria-pressed="true"] { background: var(--band); }
 .trow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trow .kind { color: var(--soft); }
+.trow .best { color: var(--text); font-weight: 600; } .recstar { width: 1.3em; height: 1.3em; margin-left: 0.45rem; vertical-align: -0.24em; fill: var(--accent); }
 .trow .num { font-size: 1.5625rem; line-height: 1.15; }
 .trow .num i { font-size: 0.68em; }
 .trow[aria-pressed="false"] .num i { color: var(--muted); }
