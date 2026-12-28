@@ -623,9 +623,35 @@ def view(path=None, now=None, prefer_kind=None):
             "water_help": WATER_HELP, "guide": GUIDE, "guide_url": GUIDE_URL, "water_l": [WATER_L_MIN, WATER_L_MAX]}
 
 
-def due_note(path=None, now=None):
-    """The Connections page's note: what is due on the current rower, [] when nothing is (or off)."""
+def rowers(data):
+    """The rowers for the Connections page: name, type, series and the sensors on each. A device
+    saved on the Devices tab that is on no rower yet counts as one of the current rower."""
+    main, out = _primary(data), {}
+    for rid in _rowers(data):
+        r = data["rowers"][rid]
+        model = MODELS.get(r["model"]) if r["type"] == "waterrower" else None
+        out[rid] = {"id": rid, "name": r["name"], "type": r["type"], "sensors": [],
+                    "about": ", ".join(x for x in (TYPES.get(r["type"]), model and model[0].split(" (")[0]) if x)}
+    for x, o in data["rowers"].items():
+        if not is_rower(o) and resolve(data, x) in out:
+            out[resolve(data, x)]["sensors"].append({"id": x, "kind": o["kind"]})
+    for x, kind, _nick in saved_rowers():
+        if x not in data["rowers"] and main in out:
+            out[main]["sensors"].append({"id": x, "kind": kind})
+    return list(out.values())
+
+
+def summary(path=None, now=None):
+    """What every page needs, asked for once a second: is the Maintenance tab on, the Connections
+    page's note, and the rowers to choose from there."""
     data = _with_saved(load(path), now)
+    return {"enabled": data["enabled"], "note": data["note"], "due": due_note(now=now, data=data),
+            "current": resolve(data, data["current"]), "rowers": rowers(data)}
+
+
+def due_note(path=None, now=None, data=None):
+    """The Connections page's note: what is due on the current rower, [] when nothing is (or off)."""
+    data = data or _with_saved(load(path), now)
     if not data["enabled"] or not data["note"] or not data["current"]:
         return []
     r = data["rowers"][resolve(data, data["current"])]

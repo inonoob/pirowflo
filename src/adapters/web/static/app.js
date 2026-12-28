@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var $ = function (id) { return document.getElementById(id); };
+  var $ = function (id) { return document.getElementById(id); }, Feel = window.PiRowFloFeel;
   function ic(name) { return '<svg class="ic" aria-hidden="true"><use href="icons.svg#i-' + name + '"/></svg>'; }
   var LABELS = { s4: "S4 Monitor", sr: "SmartRow", ftms: "FTMS rower", ble: "Bluetooth", ant: "ANT+" };
   var ACTIVE = ["RUNNING", "STARTING", "STOPPING", "BACKOFF"];
@@ -90,6 +90,39 @@
     renderConnections(st, running && st.live ? st.live.connections : null, live, running);
   }
 
+  // The rowers of the Maintenance page, to choose from on the Connections page. What each can be
+  // connected with: its own sensors, and what fits its kind; a rower without a kind can have anything
+  var rowerInput = {};      // what each was connected with last
+  try { rowerInput = JSON.parse(localStorage.getItem("pirowflo-rowers") || "{}"); } catch (e) { /* private mode */ }
+  function inputsOf(r) {
+    var own = r.sensors.map(function (x) { return x.kind; });
+    var fit = !r.type ? ["s4", "sr", "ftms"] : r.type === "waterrower" ? ["s4", "sr"] : own.length ? [] : ["ftms"];
+    return ["s4", "sr", "ftms"].filter(function (k) { return own.concat(fit).indexOf(k) >= 0; });
+  }
+  function rowerList(st) {
+    var all = (st.maintenance || {}).rowers || [];
+    return all.length ? all : [{ id: "", name: "My rower", type: null, about: "", sensors: [] }];
+  }
+  function rowerShown(st, input) {      // the current one, or the first that has the input that was chosen
+    var all = rowerList(st), has = function (r) { return inputsOf(r).indexOf(input) >= 0; };
+    var now = all.filter(function (r) { return r.id === st.maintenance.current; })[0] || all[0], r = has(now) ? now : all.filter(has)[0] || now;
+    var inputs = inputsOf(r);
+    if (inputs.indexOf(input) < 0) inputs.push(input);
+    return { id: r.id, name: r.name, about: r.about, drawing: r.type === "air" ? "fan" : !r.type || isWater(r) ? "water" : "", inputs: inputs, all: all, s4: !!(st.system.s4 || st.system.s4_usb) };
+  }
+  Feel.chooseRower = function (id) {
+    var r = rowerList(last).filter(function (x) { return x.id === id; })[0], inputs = inputsOf(r), saved = last.devices.saved;
+    if (inputs.indexOf(rowerInput[id]) >= 0) choice.input = rowerInput[id];
+    else if (inputs.indexOf(choice.input) < 0) choice.input = inputs[0];
+    last.maintenance.current = id;
+    save();
+    render();
+    api("POST", "/api/maintenance/select", { rower: id }).then(function (data) { maint = data.maintenance; mSel = null; }).catch(function (e) { showError(e.message); });
+    // of two rowers of one kind, PiRowFlo connects to the one that is the default on the Devices page
+    var mine = saved.filter(function (d) { return d.kind === choice.input && r.sensors.some(function (x) { return x.id === d.id; }); });
+    if (mine.length && !mine.some(function (d) { return d.default; })) devAction("default", { id: mine[0].id });
+  };
+
   function shownChoice(st) {  // what runs, else what is picked
     var prog = st ? st.program : {};
     return ACTIVE.indexOf(prog.state) >= 0 && prog.input ? { input: prog.input, outputs: prog.outputs } : choice;
@@ -97,7 +130,7 @@
 
   function render() {
     var st = last;
-    if (st) window.PiRowFloPages.menu(st);
+    if (st) { window.PiRowFloPages.menu(st); }
     var prog = st ? st.program : { state: "CONNECTING" };
     var running = ACTIVE.indexOf(prog.state) >= 0;
     var shown = shownChoice(st);
@@ -106,6 +139,7 @@
       b.setAttribute("aria-pressed", String(b.dataset.input === shown.input));
       b.disabled = running || busy;
     });
+    if (st) Feel.rower(rowerShown(st, shown.input), running || busy);
     document.querySelectorAll("[data-output]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(shown.outputs.indexOf(b.dataset.output) >= 0));
       b.disabled = running || busy;
@@ -215,7 +249,7 @@
       else hr = a.enabled && a.hr_strap ? ["warn", "Strap paired, no beat"] : ["none", "No signal"];
     }
     var rows = [[name, rower], ["Heart rate", hr], ["Bluetooth", ble ? out : ["none", "Not used"]], ["ANT+", ant ? antOut : ["none", "Not used"]]];
-    setHtml("chain", rows.map(function (r) {
+    Feel.chain(rows.map(function (r) {
       return '<li class="' + r[1][0] + '"><i aria-hidden="true"></i><b>' + esc(r[0]) + "</b><span>" + esc(r[1][1]) + "</span></li>";
     }).join(""));
   }
@@ -295,21 +329,24 @@
     var rows = devSel === "hr" ? hrFound(st, c, running, scan) : rowerFound(st, c, running, scan);
     var used = {};
     rows.forEach(function (r) { r.saved = r.kind === "hr" || r.kind === "s4" ? savedById(store, r.id) : savedRower(store, r.kind, r.address, r.name); if (r.saved) used[r.saved.id] = true; });
-    var searched = !running && scan.state === "done";
+    var searched = !running && scan.state === "done" && !scan.cancelled, looking = scan.state === "running", left = Math.max(0, Math.ceil(scan.seconds - (st.time - scan.started)));
     savedOf(store, dev.kinds).forEach(function (d) {
       if (!used[d.id]) rows.push({ kind: d.kind, name: d.name, saved: d, far: d.kind === "s4" ? "Not plugged in" : searched ? "Not in range" : "" });
     });
     rows.sort(function (a, b) { return rank(b) - rank(a); });
     var no = running ? (devSel === "hr" && shownChoice(st).outputs.indexOf("ant") < 0 ? "ANT+ is off in this session." : "Nothing found yet.") : scan.state === "running" ? "" :
       scan.state === "done" ? "Nothing found. " + dev.tip : devSel === "hr" && !st.system.ant_dongle ? "No ANT+ USB stick found." : "Nothing saved yet. Press Scan to look for what is nearby.";
-    setHtml("dev-list", rows.map(devRow).join("") || (no ? '<li class="empty">' + no + "</li>" : ""));
+    Feel.found(function () { setHtml("dev-list", rows.map(devRow).join("") || (no ? '<li class="empty">' + no + "</li>" : "")); }, scan);
 
     var noStick = devSel === "hr" && !st.system.ant_dongle;
     var pinned = c && ((devSel === "rower" && c.rower_mode && c.rower_mode.mode) || (devSel === "hr" && c.ant && c.ant.hr_mode)) === "pinned";
     setText("dev-tip", pinned ? "This one is fixed in the settings on the Pi, so the choice here is not used." :
-      running ? "Changes apply at the next start. A scan needs the connection stopped." : noStick ? "No ANT+ USB stick found, a scan needs it." : scan.state === "running" ? "Looking around, this takes 30 seconds. " + dev.tip : dev.tip);
-    setText("scan", scanStop ? "Stopping…" : scan.state === "running" ? "Scanning…" : running ? "Stop and scan" : "Scan");
-    $("scan").disabled = scanStop || anyScan || noStick;
+      running ? "Changes apply at the next start. A scan needs the connection stopped." : noStick ? "No ANT+ USB stick found, a scan needs it." : scan.state === "running" ? "What is found is shown at once. " + dev.tip : dev.tip);
+    setText("scan", scanStop ? "Stopping…" : scan.stopping ? "Stopping…" : looking ? "Cancel, " + left + " s" : running ? "Stop and scan" : "Scan");
+    // the same button cancels the scan; not in its first moment, so that a double tap doesn't end it at once
+    $("scan").disabled = scanStop || noStick || (looking ? scan.stopping || st.time - scan.started < 0.7 : anyScan);
+    $("scan").classList.toggle("pri", !looking);
+    $("scan").classList.toggle("cancel", looking);
     $("forget-all").hidden = !store.saved.length;
     var error = devError || (scan.state === "error" ? "Scan failed: " + scan.error : "");
     setText("dev-error", error); $("dev-error").hidden = !error;
@@ -468,8 +505,10 @@
 
   function getStatus() {
     return api("GET", "/api/status").then(function (data) {
+      var first = !last;
       last = data;
       window.PiRowFloPages.status(data);
+      if (first && !tLoading) renderTrainings();      // the trainings can be here before the first status
       usePushed(data);
       // follow a choice made on the OLED screen (or on another phone)
       if (data.choice && Date.now() - choiceSentAt > 3000 && choice.outputs.length &&
@@ -529,7 +568,13 @@
     if (document.hidden) followLive(); else { streamTriedAt = 0; pollNow(); }
   });
   document.querySelectorAll("[data-input]").forEach(function (b) {
-    b.addEventListener("click", function () { choice.input = b.dataset.input; save(); render(); });
+    b.addEventListener("click", function () { 
+      choice.input = b.dataset.input;
+      if (last) rowerInput[rowerShown(last, choice.input).id] = choice.input;
+      try { localStorage.setItem("pirowflo-rowers", JSON.stringify(rowerInput)); } catch (e) { /* private mode */ }
+      save();
+      render();
+    });
   });
   document.querySelectorAll("[data-output]").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -607,7 +652,14 @@
     }
   });
   $("scan").addEventListener("click", function () {
-    var what = DEV[devSel].scan, running = last && ACTIVE.indexOf(last.program.state) >= 0;
+    var what = DEV[devSel].scan, now = last && last.scan && last.scan[what];
+    if (now && now.state === "running") {
+      now.stopping = true;
+      render();
+      api("POST", "/api/scan/cancel", { what: what }).then(function (data) { last.scan = data.scan; }).catch(function (e) { devError = e.message; }).then(render);
+      return;
+    }
+    var running = last && ACTIVE.indexOf(last.program.state) >= 0;
     var rowing = running && last.live && last.live.workout && last.live.workout.state === "active";
     if (rowing && !confirm("You are rowing. Stop the connection and scan? The session is saved.")) return;
     devError = "";
@@ -763,6 +815,14 @@
   function renderTrainings() {
     athleteKeys();
     var mine = byAthlete();
+    if ($("view-trainings").classList.contains("tload")) {      // the places are held until all of it is there, then it builds up once
+      if (!last || tTotals === null && $("t-error").hidden) return;
+      if (mine.length && !tDetail && !tFull) {
+        if (!mine.some(function (t) { return t.id === tSel; })) selectTraining(mine[0].id);
+        return;
+      }
+      $("view-trainings").classList.remove("tload");
+    }
     if (last && trainings.length && !tFull && !tPicked && !mine.some(function (t) { return t.id === tSel; })) {      // the panel shows one from the list
       tSel = null; tDetail = null;
       if (mine.length) { selectTraining(mine[0].id); return; }
@@ -792,7 +852,7 @@
     });
     if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? "No training" + (tWhat ? " of this kind" : "") + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
       "No trainings yet. Start rowing: when you stop (or rest for 5 minutes, or reset the monitor) the training is saved here with a FIT file.") + "</li>");
-    setHtml("t-list", rows.join(""));
+    Feel.list(function () { setHtml("t-list", rows.join("")); });
     $("t-head").hidden = !list.length || !!order;
     $("t-head").lastElementChild.textContent = tSort === "tss" ? "Load" : "Power";
     setText("t-count", trainings.length ? trainings.length + " saved, " + mb(tUsed) + " of " + mb(tMaxBytes) + " used. When it is full, the oldest go first." : "");
@@ -910,6 +970,7 @@
   function showFull(id) {
     var was = tFull;
     tFull = id;
+    if (!id) Feel.opened(null);
     document.body.classList.toggle("one", !!id);
     if (id && id !== tSel) selectTraining(id); else if (id || was) renderDetail();
     if (id && !was) window.scrollTo(0, 0);
@@ -934,7 +995,13 @@
     }
     return into[id];
   }
-  function choose(ids) { tPicked = ids; if (ids) ids.forEach(keep); if (ids) tExport = false; renderTrainings(); }
+  function choose(ids) {
+    var was = !!tPicked;
+    tPicked = ids;
+    if (ids) { ids.forEach(keep); tExport = false; }
+    renderTrainings();
+    if (was !== !!ids) Feel.picking(!!ids);
+  }
   function tick(id) {
     var at = tPicked.indexOf(id);
     if (at >= 0) tPicked.splice(at, 1); else if (picked().length < PiRowFloCompare.MOST) { tPicked.push(id); keep(id); } else toast("Up to four trainings at once. Take one out first.");
@@ -1010,8 +1077,8 @@
     setHtml("td-huge", "<span>" + dist + "<i> m</i></span><span>" + time + "</span>");
     setHtml("td-stats", stat(tenths(d.pace_s), "/500 m", "Pace") + stat(d.avg_watts || dash, "W", "Power") + stat(d.avg_hr || dash, "bpm", "Heart rate") + stat(spmOf(d.avg_spm), "spm", "Stroke rate"));
     setHtml("td-charts", charts(d));
-    setHtml("td-acts", summaryKey(d) + '<button type="button" class="key pri" data-open>Details</button>' + files(d, " *"));
-    setHtml("td-rfit-note", "* A second FIT file with every single stroke, after the open <a href=\"https://github.com/Rowing-Industry-Trade-Association/rowing-data-standard\" target=\"_blank\" rel=\"noopener noreferrer\">rowing data standard</a>. For Garmin Connect use FIT." + (d.rowing_fit ? "" : " No Rowing FIT" + (d.interface === "sr" && !forceOf(d) ? " or force curve" : "") + " for this one: its strokes were not saved one by one. Trainings you row from now on have it."));
+    setHtml("td-acts", summaryKey(d) + '<button type="button" class="key pri" data-open>Details</button>' + files(d));
+    Feel.training(d.id);
     $("t-full").hidden = !tFull;
     if (!tFull) return;
     setText("tf-title", $("td-title").textContent);
@@ -1029,6 +1096,16 @@
     setHtml("tf-numbers", allNumbers(d));
     drawTrainer();
     showDown();
+    Feel.opened(d.id, wasRecord(row, d));
+  }
+
+  // Whether it was the best one so far of its distance or time, the day it was rowed
+  function wasRecord(row, d) {
+    var far = row.kind === "distance";
+    if (!far && row.kind !== "time") return false;
+    return !byAthlete().some(function (x) {
+      return x.what === row.what && x.start < d.start && (far ? x.duration_s <= d.duration_s : x.distance_m >= d.distance_m);
+    });
   }
 
   // The trainer (rowing-trainer.js) as the last part of the full page, as in the summary. Nothing of it
@@ -1082,11 +1159,10 @@
   function summaryKey(d) {  // the page that comes up after rowing; older trainings have none
     return d.rowing ? '<a class="key" data-summary="' + esc(d.id) + '" href="/rowing#t=' + encodeURIComponent(d.id) + '">Summary</a>' : "";
   }
-  function files(d, star) {  // take it along, or delete it
+  function files(d) {  // take it along (feel.js opens the list of files), or delete it by holding the button
     var url = "/api/trainings/" + encodeURIComponent(d.id);      // the Pi gives the files their names
-    return '<a class="key" href="' + url + '.fit" download aria-label="Download the FIT file">FIT</a>' +
-      '<a class="key" ' + (d.rowing_fit ? 'href="' + url + '.rowing.fit" download' : 'aria-disabled="true"') + ' aria-label="Download the Rowing FIT file, with a record for each stroke">Rowing FIT' + (star || "") + '</a>' +
-      '<button type="button" class="key danger" data-del="' + esc(d.id) + '">Delete</button>';
+    return '<button type="button" class="key dl" aria-haspopup="menu" aria-expanded="false" aria-controls="dl-menu" data-dl="' + url + '"' + (d.rowing_fit ? ' data-rfit="1"' : "") + '><span class="txt"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</span><span class="ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>' +
+      '<button type="button" class="key danger" data-hold data-del="' + esc(d.id) + '" aria-label="Delete, keep it pressed"><span class="holdfill" aria-hidden="true">Delete</span>Delete</button>';
   }
 
   // The button that leads down to the zones and the numbers, as long as they are below the edge of the screen
@@ -1176,7 +1252,7 @@
         if (d.id in gLines) { gLines[d.id] = data; renderDetail(); }
       });
     }
-    if (gLines[d.id] === undefined) { if (gShown.id !== d.id) setHtml("tf-graphs", ""); return; }
+    if (gLines[d.id] === undefined) { if (gShown.id !== d.id) setHtml("tf-graphs", Feel.emptyGraphs); return; }
     if (gShown.id === d.id) return;
     var g = gLines[d.id], zones = (d.load || {}).hr_zones, x = d.extras || {};
     // [from second, to second, value]; without the seconds, one step for every 500 m
@@ -1197,6 +1273,7 @@
     ].filter(function (x) { return x.avg > 0 && x.pts.some(function (p) { return p[2] > 0; }); });
     gShown.id = d.id;
     setHtml("tf-graphs", gShown.map(function (x) { return x.dots ? dotGraph(x) : x.pull ? pullGraph(x) : graph(x); }).join("") + pullBars(g && g.rhythm || []));
+    Feel.graphs(d.id);
   }
 
   function spmOf(v) { return v ? v.toFixed(1) : "–"; }
@@ -1369,8 +1446,6 @@
 
   function deleteTraining(id) {
     var t = trainings.filter(function (x) { return x.id === id; })[0];
-    var what = t ? tDate(t.start) + " " + tHour(t.start) + " (" + thousands(t.distance_m) + " m)" : "this training";
-    if (!confirm("Delete the training of " + what + "? Its FIT file is removed from the Pi.")) return;
     api("POST", "/api/trainings/delete", { id: id }).then(function () {
       if (tSel === id) { tSel = null; tDetail = null; }
       delete tKnown[id];
@@ -1434,7 +1509,11 @@
   var TYPE_SUB = { waterrower: "Water, chlorine, level, parts drawings", water: "Water and level", air: "Fan cleaning, chain oiling",
                    magnetic: "Mechanical checks", other: "Mechanical checks" };
 
-  function mError(msg) { var el = $("m-error"); el.textContent = msg || ""; el.hidden = !msg; }
+  function mError(msg) {
+    var el = $("m-error");
+    el.textContent = msg || ""; el.hidden = !msg;
+    if (msg) $("m-cols").hidden = false;
+  }
   function dayText(t) { return t ? Dates.day(new Date(t * 1000)) : "–"; }
   function dateValue(t) {  // for the date fields: 2026-12-23
     var d = t ? new Date(t * 1000) : new Date();
@@ -1521,7 +1600,7 @@
     var h = r.duration_s / 3600;
     setHtml("m-odo", stat(thousands(r.odometer_m), "m", "Rowed on this rower") + stat(h >= 10 ? thousands(h) : h.toFixed(1), "h", "Time") + stat(thousands(r.strokes), "", "Strokes"));
     setHtml("m-main", !r.type ? pickType(r) : mEdit.rower ? rowerForm(r) : mEdit.water ? waterForm(r) : mEdit.checks ? checksForm(r) : drawn ? partInfo(r, due) : checksList(due));
-    if (drawn) setHtml("m-stage", rowerDrawing(r, due));
+    if (drawn) { setHtml("m-stage", rowerDrawing(r, due)); Feel.drawn(r.id, isWater(r) ? "water" : "fan"); }
     setHtml("m-side", r.type ? rowerFacts(r) : "");
   }
 
@@ -1644,6 +1723,10 @@
       part("fan", '<ellipse class="thin" cx="978.2" cy="376" rx="79.5" ry="89.8" transform="rotate(-14 978.2 376)"/>' + '<ellipse cx="973.3" cy="377.2" rx="64.9" ry="75.2" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="53.4" ry="61.9" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="41.9" ry="48.5" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="30.3" ry="35.2" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="18.8" ry="21.8" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse cx="972.7" cy="377.2" rx="10.3" ry="12.1" transform="rotate(-14 972.7 377.2)"/>' + thin("M945.4 311.1L968.5 364.5M982.4 389.9L1001.8 443.3M910.8 366.9L962.4 375.4M984.9 379L1038.3 388.1M1009.1 322L979.4 366.9M938.1 433L966.7 388.7")) +
       part("bolts", dots([[210.7, 451.8, 4.2, 4.2], [688.8, 495.5, 4.2, 4.2], [675.4, 540.4, 4.2, 4.2], [893.2, 437.3, 4.2, 4.2], [897.5, 287.4, 4.2, 4.2], [871.4, 245.5, 4.2, 4.2], [821.7, 180.6, 4.2, 4.2], [1052.8, 655.7, 4.2, 4.2], [1067.4, 649, 4.2, 4.2], [1067.4, 658.1, 4.2, 4.2], [1054.6, 275.9, 4.2, 4.2], [1084.4, 450, 4.2, 4.2], [1020.7, 698.7, 4.2, 4.2], [1155.3, 633.2, 4.2, 4.2]]));
   }
+  Feel.drawing = function (water) {      // the rower alone, for the Connections page and until the Pi has answered
+    var part = function (id, html) { return '<g class="p-' + id + '">' + html + "</g>"; };
+    return '<svg viewBox="110 52 1080 710">' + (water ? waterRower({}, part).replace(/<text.*?<\/text>/, "") : fanRower(part, function () { return ""; })).replace(/m-tank/g, "rw-tank") + "</svg>";
+  };
   function rowerDrawing(r, list) {
     var by = {};
     var several = {};
@@ -1960,9 +2043,15 @@
     if (t.dataset.part) { mPart = t.dataset.part; mEdit = {}; mLog = null; renderMaint(); $("m-main").scrollIntoView({ block: "nearest" }); return; }
     if (t.dataset.type) { mAction("rower", { type: t.dataset.type }); return; }
     if (t.dataset.done) {
-      var c = r.checks.filter(function (x) { return x.id === t.dataset.done; })[0];
-      var q = t.dataset.done === "chlorine" ? "Log a chlorine tablet added today?" : "Mark \"" + (c ? c.label : t.dataset.done) + "\" as done today?";
-      if (confirm(q)) mAction("done", { check: t.dataset.done }).then(function (ok) { if (ok) toast("Done today, date saved"); });
+      // no question: it can be undone, with the time the Pi has written down for it
+      var id = t.dataset.done, times = function (x) { return x.checks.filter(function (c) { return c.id === id; })[0].log.map(function (e) { return e.at; }); };
+      var before = times(r), refill = Feel.meter(t);
+      mAction("done", { check: id }).then(function (ok) {
+        if (!ok) return;
+        refill();
+        var at = times(maint.rowers.filter(function (x) { return x.id === r.id; })[0]).filter(function (x) { return before.indexOf(x) < 0; })[0];
+        Feel.undo("Done today, date saved", function () { mAction("remove_done", { rower: r.id, check: id, was: at }); });
+      });
       return;
     }
     var log = t.closest("[data-log]"), check = log && log.dataset.log, d = t.dataset;
@@ -2076,11 +2165,6 @@
     if (tAthlete !== before) { tShown = PAGE; renderTrainings(); }
     var store = athleteStore(), devs = st.devices;
     if (location.hash === "#athletes" && $("ath-form").hidden && !athShown) { athShown = true; showAthlete(); }
-    setHtml("athlete-chips", [{ id: "guest", name: "Guest" }].concat(store.athletes).map(function (a) {
-      return '<button type="button" class="pick" data-ath="' + esc(a.id) + '" aria-pressed="' + (store.current === a.id) + '"><span><b>' + esc(a.name) + "</b><small>" +
-        esc(a.id === "guest" ? "No heart rate zones" : athleteFacts(a, devs)) + "</small></span></button>";
-    }).join(""));
-    $("athlete-hint").hidden = store.athletes.length > 0;
     setHtml("ath-list", (store.athletes.map(function (a) {
       return '<li class="line"><div class="grow"><b>' + esc(a.name) + "</b>" + (store.current === a.id ? "<em>Rows now</em>" : "") + "<small>" + esc(athleteFacts(a, devs)) + '</small></div>' + rowAs(store, a.id) + '<button type="button" class="key" data-ath-edit="' + esc(a.id) +
         '">Edit</button></li>';
@@ -2145,6 +2229,7 @@
     });
   }
 
+  window.addEventListener("pirowflo-athletes", function (e) { if (last) { last.athletes = e.detail; render(); renderTrainings(); } });      // picked at the top
   $("ath-add").addEventListener("click", function () { openAthForm(""); });
   $("ath-cancel").addEventListener("click", function () { $("ath-form").hidden = true; athEditing = null; });
   $("ath-form").elements.max_hr.addEventListener("input", zonePlaceholders);
@@ -2181,10 +2266,6 @@
     var id = athEditing;
     if (!id || !confirm("Remove " + athleteName(id) + "? Their saved trainings stay.")) return;
     athAction("remove", { id: id }).then(function () { $("ath-form").hidden = true; athEditing = null; }).catch(function (err) { athError(err.message); });
-  });
-  $("athlete-chips").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-ath]");
-    if (b) athAction("current", { id: b.dataset.ath }).catch(function (err) { showError(err.message); });
   });
 
   // --- Settings: how times and dates are written (for all devices, saved on the Pi: dates.js) ---

@@ -4,6 +4,7 @@
 // are compared with. Older trainings have less: without their seconds the 500 m splits have to do.
 (function (root) {
   "use strict";
+  var Feel = root.PiRowFloFeel;
   var MINUS = "\u2212", DASH = "\u2013", MOST = 4;
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
@@ -363,8 +364,8 @@
 
   function drawAll() { var ns = drawTop(); drawGraphs(); drawRest(ns); }
 
-  $("c-over").addEventListener("click", function (e) { var b = e.target.closest("[data-v]"); if (b) { over = b.dataset.v; drawTop(); drawGraphs(); } });
-  $("c-rows").addEventListener("click", function (e) { var b = e.target.closest("[data-base]"); if (b) { base = set[b.dataset.base]; drawAll(); } });
+  $("c-over").addEventListener("click", function (e) { var b = e.target.closest("[data-v]"); if (b) { over = b.dataset.v; drawTop(); drawGraphs(); Feel.compared("over"); } });
+  $("c-rows").addEventListener("click", function (e) { var b = e.target.closest("[data-base]"); if (b) { base = set[b.dataset.base]; drawAll(); Feel.compared("base"); } });
   $("c-graphs").addEventListener("pointermove", point);
   $("c-graphs").addEventListener("pointerdown", point);
   $("c-graphs").addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") unpoint(); });     // on a tablet the values stay after a tap
@@ -383,7 +384,7 @@
       // for the gap the same distance is exactly the same, so that it ends with the difference in time
       if (sameM) set.forEach(function (t) { t.way = t.way.map(function (p) { return [p[0], p[1] * base.m / t.m]; }); });
       over = sameM || !sameS && set.every(function (t) { return t.type === "distance"; }) ? "distance" : "time";
-      drawAll();
+      drawAll(); Feel.compared("all");
     }
   };
 }(window));

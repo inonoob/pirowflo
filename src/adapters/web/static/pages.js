@@ -27,7 +27,7 @@
     $("tab-maint").hidden = !m.maint && location.hash !== "#maintenance";
     if ($("me-name").textContent !== m.name) $("me-name").textContent = m.name;
   }
-  var kept = "";
+  var kept = "", athletes = null;
   window.PiRowFloPages = {
     rowing: function () { return rowing; },
     ahead: function () { return null; },      // what a summary needs, if app.js has it: {training, rowing}
@@ -41,6 +41,7 @@
     },
     // what the menu shows of it, also after a tap that changed it
     menu: function (s) {
+      athletes = s.athletes || athletes;
       var a = s.athletes || { current: "guest", athletes: [] }, me = a.athletes.filter(function (x) { return x.id === a.current; })[0];
       var m = { maint: !!(s.maintenance && s.maintenance.enabled), name: me ? me.name : "Guest" };
       drawMenu(m);
@@ -48,6 +49,7 @@
       kept = JSON.stringify(m);
       try { localStorage.setItem("pirowflo-menu", kept); } catch (e) { /* private mode */ }
     },
+    athletes: function () { return athletes; },      // {current, athletes}, for the list at the top
     // the last answer, for the script that takes over; null if it is too old
     latest: function () { return newest && Date.now() - newest.at < 6000 ? newest.status : null; },
     restore: function () {    // right after the header

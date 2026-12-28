@@ -511,7 +511,8 @@ def test_web_actions(path, monkeypatch):
     sys.path.insert(0, os.path.join(HERE, "..", "adapters", "web"))
     import server
     monkeypatch.setattr(m, "MAINTENANCE_FILE", path)
-    assert server.maintenance_summary() == {"enabled": False, "note": True, "due": []}
+    s = server.maintenance_summary()
+    assert (s["enabled"], s["note"], s["due"]) == (False, True, [])
     m.count_session("sr", "AA:BB:CC:DD:EE:01", "SmartRow", 2000000, 0, 0, path=path, now=T0)
     v = server.maintenance_action("settings", {"enabled": True})
     assert v["enabled"] and v["rowers"][0]["suggested"] is None and v["rowers"][0]["checks"] == []
@@ -578,3 +579,25 @@ def test_old_file_with_a_rower_per_input_becomes_one(path):
         "sr-aabbccddee01": "rower-1", "ftms-name-android-tablet": "rower-1", "s4": "rower-1"}
     m.set_settings(enabled=True, path=path)        # the change is kept, and stays the same
     assert m.load(path)["rowers"]["rower-1"]["counted_m"] == 8000 and len(m.view(path, now=T0)["rowers"]) == 1
+
+
+def test_rowers_for_the_connections_page(path, tmp_path):
+    """The rowers with the sensors on each; a saved device on no rower yet is with the current one."""
+    now = T0
+    s = m.summary(path, now)
+    assert s["enabled"] is False and s["due"] == []
+    assert s["rowers"] == [{"id": "rower-1", "name": "My rower", "type": None, "about": "", "sensors": []}]
+    assert not os.path.exists(path)
+    m.set_rower("rower-1", {"type": "waterrower", "model": "original"}, path)
+    m.add_sensor("s4", path=path)
+    m.add_rower("Fan rower", path)
+    m.set_rower("rower-2", {"type": "air"}, path)
+    m.add_sensor("ftms-aabbcc000002", rower="rower-2", path=path)
+    from adapters import devices
+    devices.add("sr", "AA:BB:CC:00:00:01", name="SmartRow", path=m.DEVICES_PATH)
+    m.select("rower-1", path)
+    s = m.summary(path, now)
+    assert s["current"] == "rower-1"
+    assert [(r["name"], r["about"], [x["kind"] for x in r["sensors"]]) for r in s["rowers"]] == [
+        ("My rower", "WaterRower, Original series", ["s4", "sr"]), ("Fan rower", "Air / fan rower", ["ftms"])]
+    assert s["rowers"][0]["sensors"][1]["id"] == "sr-aabbcc000001"

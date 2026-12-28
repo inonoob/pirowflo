@@ -2,7 +2,7 @@
 // rowing-engine.js runs the training, rowing-views.js draws the screens as HTML text.
 (function () {
   "use strict";
-  var E = window.RowingEngine, V = window.RowingViews, T = window.RowingTrainer;
+  var E = window.RowingEngine, V = window.RowingViews, T = window.RowingTrainer, Feel = window.PiRowFloFeel;
   var dots = E.dots, metres = E.metres, clock = E.clock, span = E.span;
   var stage = document.getElementById("stage");
 
@@ -26,7 +26,7 @@
 
   var saved = recall("pirowflo-rowing") || {};
   var st = { screen: "setup", type: E.DEFAULTS[saved.type] ? saved.type : "distance", cfg: {}, sel: -1, view: saved.view || "force", alone: !!saved.alone,
-             tab: "fit", box: -1, slow: true, fault: -1, right: false, seen: 0, range: 1, kpi: "vo", cat: "all", pick: -1, busy: false, sure: 0, error: "", text: "", button: false };
+             tab: "fit", box: -1, slow: true, fault: -1, right: false, seen: 0, range: 1, kpi: "vo", cat: "all", pick: -1, busy: false, error: "", text: "", button: false };
   TYPES.forEach(function (t) { st.cfg[t[0]] = Object.assign({}, E.DEFAULTS[t[0]], (saved.cfg || {})[t[0]]); });
   var lastProgress = recall("pirowflo-progress");      // what the progress page showed last
   if (lastProgress && /^(all|free|pyramid|hiit|(distance|time)(:\d+)?)$/.test(lastProgress.cat)) { st.cat = lastProgress.cat; st.kpi = String(lastProgress.kpi); st.range = Number(lastProgress.range) || 0; }
@@ -286,7 +286,7 @@
       man = { stroke: cur, word: tip ? tip.word : "", want: now.want, short: !!tip && tip.word === "Length", back: v.ratio, n: run.n };
     if (!run.parts.length && !waiting && line === b.line) line = v.kcal ? dots(v.kcal - run.base.kcal) + " kcal" : "";
     return {
-      W: screenSize.w, run: run, sure: Date.now() < st.sure, waiting: waiting || !live || live.strokes - run.base.strokes < 3, band: b, line: line, tap: tap, title: waiting && live ? run.name + ", start rowing" : run.name, titleShort: run.name,
+      W: screenSize.w, run: run, waiting: waiting || !live || live.strokes - run.base.strokes < 3, band: b, line: line, tap: tap, ready: waiting && !!live && up && !tap && !holds(), title: waiting && live ? run.name + ", start rowing" : run.name, titleShort: run.name,
       pace: pace ? clock(pace) : "–", hint: hint, spm: v.spm ? v.spm.toFixed(1) : "–", ratio: v.ratio ? "1 : " + v.ratio.toFixed(1) : run.ratio ? "–" : "", race: E.race(run), watts: v.watts ? dots(v.watts) : "–", hr: hr || "–",
       zone: zone, zoneStarts: highs ? starts(highs.slice(1), highs[0]) : null, maxHr: data && data.athlete.max_hr, view: st.view,
       rower: man, always: always, tip: tip,
@@ -402,7 +402,7 @@
     var v = {
       trainer: trainerData(), coach: { rower: figureMode() !== "off", slow: st.slow, fault: st.fault, right: st.right },
       pull: x.drive_s && x.recovery_s ? { pull: x.drive_s, rec: x.recovery_s, rows: r.rhythm || [] } : null,
-      r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
+      r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, H: screenSize.h, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
       short: name + (isRecord ? ", new record" : free ? "" : r.done ? ", done" : ", stopped early"),
       big: isT && r.done ? metres(r.distance_m) : clock(r.time_s),
       push: !ok ? metres(r.distance_m) + " rowed" : !old ? "Your first one at this " + r.type : better > 0 ? by + " better than before" : by + " short of your record",
@@ -410,7 +410,8 @@
       lastName: "Your last " + (["", "", "two ", "three "][earlier.length] || "") + (all ? name : r.type === "hiit" ? "HIIT" : "pyramids").replace("pyramids", earlier.length === 1 ? "pyramid" : "pyramids"),
       last3: earlier.map(function (x) {
         var q = Math.round(isD ? x.t - r.time_s : r.distance_m - x.m), a = Math.abs(q);
-        return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? E.gap(a) + " " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more") };
+        return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? E.gap(a) + " " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more"),
+          shift: !q ? "same" : (q > 0 === isD ? "+" : "−") + (isD ? E.gap(a) : metres(a)) };      // the same for a phone
       }),
       pacesName: isT ? "Pace per 500 m, every 5 minutes" : free || isD ? "Time for every 500 m" : "Pace per 500 m of the hard blocks",
       paceNames: r.paces.map(function (_, i) {       // where each bar ends; the last one can be shorter
@@ -541,7 +542,7 @@
 
   // The page is drawn at a fixed size and scaled to the screen; what is left over is given to the drawing.
   var screenSize = { w: 1280, h: 800, side: 48, phone: false };
-  var HEIGHTS = { setup: [742, 784], sum: [788, 844], wait: [788, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
+  var HEIGHTS = { setup: [742, 784], sum: [788, 794], wait: [788, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
   var top = document.getElementById("top"), tabs = document.getElementById("tabs"), menu = document.getElementById("menu"), fitted = "";
   function openMenu(open) { tabs.classList.toggle("open", open); menu.setAttribute("aria-expanded", String(open)); }      // on a phone
   function fit() {
@@ -608,9 +609,13 @@
     var key = st.screen + (p ? "p" : "t"), box = document.createElement("template");
     box.innerHTML = html;
     if (before !== key) { stage.textContent = ""; window.scrollTo(0, 0); }
+    var was = before;
     before = key;
     if (st.screen === "prog") keep("pirowflo-progress", { cat: st.cat, kpi: st.kpi, range: st.range });
     patch(stage, box.content);
+    if (was !== key) Feel.screen(was, key);
+    if (st.screen === "prog") Feel.progress(st.cat + (data && data.athlete.id), st.range, st.kpi, st.pick);
+    else Feel.progressOff();
     awake();
     stage.querySelectorAll("select").forEach(function (l) {      // a list that was used no longer follows its "selected"
       if (l.value !== l.dataset.value) l.value = l.dataset.value;
@@ -642,10 +647,7 @@
     connect: connect,
     skip: function () { E.skip(run); partEnded(); },
     save: function () { finish(true); },
-    drop: function () {        // a second tap within 4 seconds, so a stray one costs nothing
-      if (Date.now() < st.sure) { st.sure = 0; finish(true, true); return; }
-      st.sure = Date.now() + 4000;
-    },
+    drop: function () { finish(true, true); },
     ready: function () { rowAt = Date.now(); api("POST", "/api/ready", {}).catch(function () { /* the button stays */ }); },
     cancel: function () {
       api("POST", "/api/rowing/cancel", {}).catch(function () { /* forgotten after an hour anyway */ });
@@ -692,6 +694,7 @@
   });
 
   // Another athlete, picked at the top of the page, by a strap or in another browser: their records and zones.
+  window.addEventListener("pirowflo-athletes", function (e) { if (status) status.athletes = e.detail; followAthlete(); });
   function followAthlete() {
     var a = status && status.athletes;
     if (!a || !data || data.athlete.id === a.current || a.current !== "guest" && !a.athletes.some(function (x) { return x.id === a.current; })) return;

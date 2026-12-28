@@ -4,8 +4,11 @@ Only while PiRowFlo is stopped: the rower program needs the Bluetooth adapter an
 stick for itself. Each scan takes a few seconds and returns a list of devices that the
 web page offers to save (see devices.py).
 
-Bluetooth: BlueZ discovery over D-Bus, no main loop needed: discovery runs for SCAN_S, then
-the devices BlueZ saw with a signal (RSSI) are read. FTMS rowers are recognised by the FTMS
+A scan can be cancelled (stop, a threading.Event) and tells what it has found so far (heard, a
+function that gets the list), so the page shows a device at once and not after 30 s.
+
+Bluetooth: BlueZ discovery over D-Bus, no main loop needed: discovery runs for SCAN_S and the
+devices BlueZ saw with a signal (RSSI) are read, every LOOK_S and at the end. FTMS rowers are recognised by the FTMS
 service (0x1826, machine type rower) or, without it, by a known rower name (ftms/rowernames.py),
 SmartRow pulleys by their name ("SmartRow...") or, when
 BlueZ has no name for them yet, by their service 0x1234 or manufacturer id 0x1234 in the
@@ -27,6 +30,7 @@ from adapters import devices
 logger = logging.getLogger(__name__)
 
 SCAN_S = 30
+LOOK_S = 2                  # how often a running scan looks at what it has found
 FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
 SMARTROW_SERVICE_UUID = "00001234-0000-1000-8000-00805f9b34fb"
 SMARTROW_COMPANY_ID = 0x1234
@@ -87,13 +91,21 @@ def release_rowers(bus=None):
     return released
 
 
-def scan_bluetooth(seconds=SCAN_S, adapter=None):
+def _wait(seconds, stop):
+    """Sleep, or less when the scan is cancelled. Returns whether it was."""
+    if stop:
+        return stop.wait(seconds)
+    time.sleep(seconds)
+    return False
+
+
+def scan_bluetooth(seconds=SCAN_S, adapter=None, stop=None, heard=None):
     import dbus
     from adapters import btadapters
     adapter = adapter or btadapters.ftms_adapter()
     bus = dbus.SystemBus()
     if release_rowers(bus):
-        time.sleep(1)  # give the pulley a moment to advertise again
+        _wait(1, stop)  # give the pulley a moment to advertise again
     path = "/org/bluez/" + adapter
     ad = dbus.Interface(bus.get_object("org.bluez", path), "org.bluez.Adapter1")
     manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
@@ -106,14 +118,25 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
         logger.info("Scan: no discovery filter: %s", e)
     logger.info("Scan: Bluetooth on %s for %d s", adapter, seconds)
     ad.StartDiscovery()
+    end, last = time.time() + seconds, None
     try:
-        time.sleep(seconds)
+        while not _wait(max(0, min(LOOK_S if heard else seconds, end - time.time())), stop) and time.time() < end:
+            now = _found(manager.GetManagedObjects(), path, local) if heard else last
+            if now != last:
+                heard(now)
+                last = now
         objects = manager.GetManagedObjects()
     finally:
         try:
             ad.StopDiscovery()
         except dbus.exceptions.DBusException:
             pass
+    return _found(objects, path, local, log=True)  # (a released rower is heard again by now)
+
+
+def _found(objects, path, local, log=False):
+    """The rowers among the devices BlueZ knows and has heard in this scan. log: write down
+    every device, for a scan that found nothing."""
     found, heard, cached = [], 0, 0
     for obj_path, interfaces in objects.items():
         dev = interfaces.get("org.bluez.Device1")
@@ -122,28 +145,29 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None):
         address = str(dev.get("Address", "")).upper()
         name = str(dev.get("Name") or dev.get("Alias") or address)
         uuids = [str(u).lower() for u in dev.get("UUIDs", [])]
-        manufacturer = dev.get("ManufacturerData", {})
-        kind = classify(name, uuids, dev.get("ServiceData", {}), manufacturer)
+        kind = classify(name, uuids, dev.get("ServiceData", {}), dev.get("ManufacturerData", {}))
         if "RSSI" not in dev:
             # cached from earlier and not heard in this scan (out of range, asleep, or
             # connected to another phone or tablet: then it stops advertising)
             cached += 1
-            if kind:
+            if kind and log:
                 logger.info("Scan: %s %s [%s] is known but was not heard now: is it awake and "
                             "not connected to an app?", kind, name, address)
             continue
         heard += 1
-        logger.info("Scan: heard %s [%s] %s dBm%s%s", name, address, int(dev["RSSI"]),
-                    " services " + ",".join(u[4:8] for u in uuids) if uuids else "",
-                    " -> " + kind if kind else "")
+        if log:
+            logger.info("Scan: heard %s [%s] %s dBm%s%s", name, address, int(dev["RSSI"]),
+                        " services " + ",".join(u[4:8] for u in uuids) if uuids else "",
+                        " -> " + kind if kind else "")
         if kind and address not in local:
             address_type = str(dev.get("AddressType", "")) or None
             found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"]),
                           "changing": devices.changing_address(address, address_type)
                           and name != address})
     found = one_per_name(found)
-    logger.info("Scan: %d devices heard (%d more known but silent), %d rowers", heard, cached, len(found))
-    return found  # (a released rower is heard again by now)
+    if log:
+        logger.info("Scan: %d devices heard (%d more known but silent), %d rowers", heard, cached, len(found))
+    return found
 
 
 def one_per_name(found):
@@ -185,7 +209,14 @@ def _new_strap(straps, number):
                                       "rssi": None, "bpm": 0})
 
 
-def _scan_mode(dongle, seconds, straps):
+def _named(straps):
+    """The straps with a name, the strongest signal first."""
+    out = [dict(s, name=(s["maker"] + " " if s["maker"] else "") + "HR strap #%d" % s["ant_number"])
+           for s in straps.values()]
+    return sorted(out, key=lambda s: -(s["rssi"] if s["rssi"] is not None else -999))
+
+
+def _scan_mode(dongle, seconds, straps, stop=None, heard=None):
     """Continuous scan mode: every strap in range, with its signal strength.
 
     Returns how many broadcasts came without a device id (clone sticks often ignore the
@@ -199,9 +230,9 @@ def _scan_mode(dongle, seconds, straps):
         dongle.ComposeMessage(MSG_LIB_CONFIG, struct.pack("<BB", 0, EXT_CHANNEL_ID | EXT_RSSI)),
         dongle.ComposeMessage(MSG_OPEN_RX_SCAN, struct.pack("<B", 0)),
     ])
-    no_id = 0
+    no_id, known = 0, 0
     end = time.time() + seconds
-    while time.time() < end:
+    while time.time() < end and not (stop and stop.is_set()):
         for msg in dongle.Read(False):
             _s, _l, msg_id, info, _c, _r, _ch, _page = dongle.DecomposeMessage(msg)
             if msg_id != dongle.msgID_BroadcastData:
@@ -219,13 +250,16 @@ def _scan_mode(dongle, seconds, straps):
                 s["rssi"] = rssi
             if data[0] & 0x7F == 2:
                 s["maker"] = HR_MAKERS.get(data[1], "maker %d" % data[1])
+        if heard and len(straps) != known:
+            known = len(straps)
+            heard(_named(straps))
         if not straps and time.time() > end - seconds + SCAN_MODE_TRY_S:
             break   # nothing with a device id: let the normal channel try
         time.sleep(0.05)
     return no_id
 
 
-def _pair_mode(dongle, seconds, straps):
+def _pair_mode(dongle, seconds, straps, stop=None):
     """A normal heart rate channel open for any strap (like a session does): finds the
     strap the stick pairs with first, and asks the stick for its number."""
     ch = dongle.channel_HRM_s
@@ -234,7 +268,7 @@ def _pair_mode(dongle, seconds, straps):
     bpm, maker = 0, None
     heard = {}   # message id -> count, for the log: does the stick answer at all?
     end = time.time() + seconds
-    while time.time() < end:
+    while time.time() < end and not (stop and stop.is_set()):
         for msg in dongle.Read(False):
             _s, _l, msg_id, info, _c, _r, channel, _page = dongle.DecomposeMessage(msg)
             heard["0x%02X" % msg_id] = heard.get("0x%02X" % msg_id, 0) + 1
@@ -262,7 +296,7 @@ def _pair_mode(dongle, seconds, straps):
                 ", ".join("%s x%d" % kv for kv in sorted(heard.items())) or "none")
 
 
-def scan_ant(seconds=SCAN_S):
+def scan_ant(seconds=SCAN_S, stop=None, heard=None):
     from adapters.ant import antdongle as ant
     dongle = ant.clsAntDongle()
     if not dongle.OK:
@@ -272,12 +306,12 @@ def scan_ant(seconds=SCAN_S):
     try:
         dongle.Calibrate()
         logger.info("Scan: ANT+ for %d s", seconds)
-        no_id = _scan_mode(dongle, seconds, straps)
-        if not straps:
+        no_id = _scan_mode(dongle, seconds, straps, stop, heard)
+        if not straps and not (stop and stop.is_set()):
             logger.info("Scan: ANT+ scan mode found no strap (%d broadcasts without a device id), "
                         "listening on a normal heart rate channel", no_id)
             dongle.Calibrate()
-            _pair_mode(dongle, max(5, seconds - (time.time() - started)), straps)
+            _pair_mode(dongle, max(5, seconds - (time.time() - started)), straps, stop)
         logger.info("Scan: ANT+ found %d strap(s)", len(straps))
     finally:
         try:
@@ -286,6 +320,4 @@ def scan_ant(seconds=SCAN_S):
             usb.util.dispose_resources(dongle.devAntDongle)
         except Exception as e:  # the stick is freed when the process ends anyway
             logger.debug("Scan: releasing the ANT+ stick: %s", e)
-    for s in straps.values():
-        s["name"] = (s["maker"] + " " if s["maker"] else "") + "HR strap #%d" % s["ant_number"]
-    return sorted(straps.values(), key=lambda s: -(s["rssi"] if s["rssi"] is not None else -999))
+    return _named(straps)

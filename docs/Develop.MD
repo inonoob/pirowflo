@@ -101,6 +101,10 @@ Other settings:
 - **FTMS connection:** normally nothing is written to the rower. Only if it sends no data for 5 seconds after
   connecting, it gets the standard FTMS start command once. If the connection is lost, PiRowFlo searches again
   while the apps stay connected.
+- **Reset by an app:** without a session it resets the S4 or the SmartRow. During a session (from 100 m on) only the
+  numbers for the apps go back to 0 (`src/adapters/ble/apptotals.py`); the training, the watch and the pages go on.
+- **SmartRow connection:** if it comes back at 0 during a session, the metres from before are added. If it is
+  connected but sends no data, PiRowFlo asks again after 5 seconds and connects again after 15.
 - **iOS connection parameters:** `services/update-bt-cfg.sh` sets them on the BLE output radio. For another
   radio, pass it as first argument in `ExecStart` of `/etc/systemd/system/update-bt-cfg.service` (e.g.
   `.../update-bt-cfg.sh hci1`) and run `sudo systemctl daemon-reload`.
