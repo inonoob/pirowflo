@@ -1,7 +1,7 @@
 """The trainings that can be picked on the small screen, and what the screen asks the web server on this Pi.
 
-A training is (type, amount): ("free", 0), ("distance", metres), ("time", seconds), or ("pyramid" or
-"hiit", its parts), a part being (kind, "s" or "m", size). It is set like Start on the rowing page: the web
+A training is (type, amount): ("free", 0), ("distance", metres), ("time", seconds), or ("pyramid",
+"hiit" or "steps", its parts), a part being (kind, "s" or "m", size). It is set like Start on the rowing page: the web
 server checks for a connected rower, ends a running session, keeps the plan and taps Ready.
 """
 
@@ -18,6 +18,7 @@ FREE = ("free", 0)
 NAMES = {"free": "Just row", "distance": "Distance", "time": "Time", "hiit": "HIIT", "pyramid": "Pyramid"}
 STEP = {"distance": 500, "time": 300}      # the rowing page's parts: 500 m or 5 min
 WARM = COOL = 5 * 60
+STEPS = "Own steps"                        # made on the rowing page; here only to row the last one again
 
 
 def hiit(hard, easy, rounds):
@@ -71,7 +72,7 @@ def label(kind, amount=0):
         return dots(amount) + " m"
     if kind == "time":
         return "%d min" % round(amount / 60)
-    return next((name for name, parts in PRESETS.get(kind, ()) if parts == amount), NAMES.get(kind, ""))
+    return next((name for name, parts in PRESETS.get(kind, ()) if parts == amount), STEPS if kind == "steps" else NAMES.get(kind, ""))
 
 
 def full_label(kind, amount=0):
@@ -82,7 +83,7 @@ def full_label(kind, amount=0):
 
 def plan(kind, amount):
     """What the rowing page would send for this training."""
-    if kind in PRESETS:
+    if kind in PRESETS or kind == "steps":
         return {"type": kind, "parts": [{"k": k, unit: size} for k, unit, size in amount]}
     key, parts = "m" if kind == "distance" else "s", []
     while amount > 0:

@@ -77,7 +77,8 @@ button.me { font: inherit; font-weight: 600; max-width: 10.5rem; } .me .chev { w
 @media (max-width: 430px) { .me .ic.chev { display: block; } #tabs ~ .me, .me { padding: 0 0.6rem; gap: 0.3rem; } }
 .dropm { position: fixed; z-index: 40; min-width: 13.5rem; max-width: calc(100vw - 1.2rem); max-height: calc(100vh - 6rem); overflow-y: auto; overscroll-behavior: contain; padding: 0.4rem; border: 1px solid var(--key-line); border-radius: 0.875rem; background: var(--key); color: var(--text); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); font: 600 1.0625rem Barlow, system-ui, sans-serif;
   opacity: 0; transform: scale(0.95); visibility: hidden; transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out), visibility 120ms; }
-.dropm.open { opacity: 1; transform: none; visibility: visible; transition-duration: 160ms; }
+/* visible at once when it opens, else the chosen line cannot take the keyboard focus */
+.dropm.open { opacity: 1; transform: none; visibility: visible; transition-property: opacity, transform; transition-duration: 160ms; }
 .dropm button { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 3rem; padding: 0 0.8rem; border: 0; border-radius: 0.6rem; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
 .dropm button b { flex: 1; font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dropm svg { flex: none; width: 1.25rem; height: 1.25rem; color: var(--accent); } .dropm [aria-checked="true"] { background: var(--sel); }
 .dropm button:active { background: var(--sel); } @media (hover: hover) and (pointer: fine) { .dropm button:hover { background: var(--sel); } } .dropm button:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
@@ -208,3 +209,69 @@ button.me { font: inherit; font-weight: 600; max-width: 10.5rem; } .me .chev { w
 @media (max-width: 700px) { .three .rwadd { display: none; } }
 .rwname small:empty { display: none; }
 #stage [data-tabs] button { flex: 1 1 auto; min-width: 0; }
+/* Maintenance with two or more rowers: the name of the rower is a drop-down, the same one as on Connections */
+.mrw { display: none; } .heads.many > .mrw { display: block; }
+.mrw .rwname { width: max-content; max-width: calc(100% + 0.75rem); margin: -0.5rem 0 0 -0.75rem; grid-template-columns: minmax(0, auto) 1fr; }
+.mrw .rwname > span:not(.others) { display: contents; } .mrw .rwname b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mrw .rwname small { max-width: 100%; }
+.mrw .rwname:active, .mrw .rwname[aria-expanded="true"] { transform: none !important; }
+/* what is due on a rower that is not shown */
+.mrw .rwname .others { justify-self: start; grid-row: 3; grid-column: 1 / 3; max-width: 100%; margin-top: 0.4rem; display: flex; align-items: center; gap: 0.5rem; font-size: 1.0625rem; font-weight: 600; line-height: 1.25; color: var(--warn); }
+.mrw .others::before { content: ""; flex: none; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: currentColor; } .mrw .others.overdue { color: var(--z5); }
+.mrw .rwname .others[hidden] { display: none; }
+.heads.many { position: relative; }
+.heads.many:not(.drawn) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 1.4rem 4rem; padding: 1.4rem max(3rem, calc(50% - 37rem)); }
+.heads.many:not(.drawn) > .mrw { grid-column: 1 / -1; min-height: 5.2rem; }
+.heads.many:not(.drawn) > .stats { justify-self: end; }
+@media (min-width: 861px) {
+  .heads.many.drawn > .mrw { position: absolute; z-index: 2; left: max(0rem, calc(50% - 37rem)); top: 1.4rem; width: 28.5rem; pointer-events: none; } .mrw .rwname { pointer-events: auto; }
+  .many .modo { top: 7.6rem; width: 15.5rem; } .many .modo .num { font-size: 3rem; }
+}
+/* the list: name, kind, and what is due on that rower */
+.dropm.mrwmenu { width: 25rem; } .mrwmenu button b { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+.mrwmenu .due { flex: none; font-size: 1.0625rem; color: var(--warn); } .mrwmenu .due.overdue { color: var(--z5); }
+.mrwmenu .tk { flex: none; width: 1.25rem; height: 1.25rem; } .mrwmenu button { padding-block: 0.5rem; }
+/* on light and on the lighter ground of the chosen line the red and amber have to be readable */
+:root:not([data-theme="day"]) .mrwmenu .due.overdue, :root:not([data-theme="day"]) .mrw .others.overdue { color: #F59A88; }
+@media (max-width: 860px) {
+  .heads.many.drawn { display: block; } .heads.many > .mrw { margin-bottom: 0.9rem; } .many .mstage .modo { margin-bottom: 0.4rem; }
+  .heads.many:not(.drawn) { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 1.25rem 1.5rem; } .heads.many:not(.drawn) > .mrw { min-height: 0; margin-bottom: 0; } .heads.many:not(.drawn) > .stats { justify-self: start; }
+}
+@media (max-width: 700px) {
+  .heads.many:not(.drawn) { padding: 0.9rem 1.1rem 1.1rem; }
+  .rwmenu.mrwmenu.inpage { width: 100%; } .mrw .others { font-size: 1rem; }
+}
+
+/* your own trainings on the rowing page, beside the ready-made ones */
+.stage .mine { display: flex; align-items: center; gap: 8px; font-weight: 600; text-align: left; line-height: 1.1; min-width: 0; }
+.stage .mine > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .stage .mine small { display: block; margin-top: 0; line-height: 1.3; font-weight: 400; color: var(--soft); }
+.stage .mine svg { flex: none; width: 20px; height: 20px; color: var(--accent); transform: rotate(90deg); transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.stage .mine[aria-expanded="true"] svg { transform: rotate(-90deg); }
+.stage .mine[aria-expanded="true"], .stage .saveas[aria-expanded="true"] { border-color: var(--accent); }
+.stage .saveas { flex: none; font-weight: 600; }
+.mini { flex: none; display: flex; align-items: flex-end; gap: 1px; width: 5.5rem; height: 2rem; } .mini i { min-width: 0; border-radius: 1px 1px 0 0; background: var(--accent); }
+.mini .rest { opacity: 0.35; } .mini .warm, .mini .cool { background: var(--soft); opacity: 0.5; }
+.dropm .one { min-height: 3.9rem; gap: 0.9rem; } .dropm .one b { font-size: 1.125rem; line-height: 1.25; } .one small { display: block; margin-top: 0.1rem; font-size: 1rem; font-weight: 400; color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
+.dropm button { transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1); } .dropm button:active { transform: scale(0.98); }
+.ownlist .none { margin: 0; padding: 0.7rem 0.8rem; font-weight: 400; line-height: 1.4; }
+.edit1 { display: flex; gap: 0.5rem; padding: 0.3rem; } .edit1 input { flex: 1; }
+.ownlist input, .savebox input { box-sizing: border-box; min-width: 0; height: 3rem; padding: 0 0.75rem; border: 2px solid var(--key-line); border-radius: 0.625rem; background: var(--bg); color: var(--text); font: 500 1.125rem Barlow, system-ui, sans-serif; }
+.ownlist input:focus-visible, .savebox input:focus-visible { outline: 0; border-color: var(--accent); }
+.dropm .del { flex: none; width: auto; border: 2px solid var(--danger); color: var(--danger); border-radius: 0.625rem; }
+.savebox { padding: 1.1rem; } .savebox h2 { font-size: 1.375rem; line-height: 1.2; }
+.savebox .what { display: flex; align-items: center; gap: 0.9rem; margin: 0.8rem 0 1rem; font-weight: 400; color: var(--soft); }
+.savebox label { display: block; font-weight: 400; color: var(--soft); } .savebox input { display: block; width: 100%; margin-top: 0.3rem; }
+.savebox .hint { min-height: 2.7em; margin: 0.5rem 0 0.7rem; font-size: 1rem; font-weight: 400; line-height: 1.35; color: var(--soft); }
+.savebox .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; } .savebox .keys button { justify-content: center; border: 2px solid var(--key-line); min-height: 3.25rem; }
+.savebox .keys .go { border-color: var(--fill); background: var(--fill); color: var(--on-fill); } .savebox button:disabled { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .stage .mine svg, .dropm button { transition: none; } .dropm button:active { transform: none; } }
+@media (max-width: 560px) { .dropm .mini { width: 4.25rem; } .dropm .one { gap: 0.7rem; } .one small { font-size: 0.9375rem; } }
+/* pace or watt, time or distance: one button with both, the arrows say that it switches */
+.stage .swapline { height: 1.22em; position: relative; top: -4px; } .stage .swap { position: relative; display: flex; align-items: center; gap: 5px; height: 36px; padding: 2px; border: 2px solid var(--key-line); border-radius: 10px; background: var(--key); font-weight: 500; color: var(--soft); }
+.stage .swap span { padding: 0 9px; line-height: 28px; border-radius: 6px; } .stage .swap .on { background: var(--fill); color: var(--on-fill); font-weight: 600; }
+.stage .swap svg { flex: none; width: 18px; height: 18px; color: var(--accent); } .stage .swap::after { content: ""; position: absolute; inset: -6px -12px; }
+.stage .roomy .swapline { height: auto; top: 0; margin-bottom: 4px; } .stage .roomy .swap { height: 46px; } .stage .roomy .swap span { padding: 0 16px; line-height: 38px; }
+@media (max-width: 560px) { .stage .swap { height: 28px; gap: 3px; } .stage .swap span { padding: 0 7px; line-height: 20px; } .stage .swap svg { width: 15px; height: 15px; }
+  .stage .roomy .swapline { gap: 6px !important; margin-bottom: 6px; } .stage .roomy .swap { height: 40px; } .stage .roomy .swap span { padding: 0 8px; line-height: 32px; } }
+.stage .preset { line-height: 1.1; } .stage select[data-pick="rule"], .stage select[data-pick="against"] { width: 100%; }
+/* Trainings: the name, and below it what was rowed */
+#td-title, #tf-title { min-width: 0; overflow-wrap: anywhere; } #td-title small, #tf-title small { display: block; margin-top: 0.15rem; font-size: 1.0625rem; font-weight: 400; line-height: 1.3; color: var(--soft); }

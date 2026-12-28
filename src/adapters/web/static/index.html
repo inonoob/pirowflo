@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0D1117">
 <title>PiRowFlo</title>
-<link rel="icon" href="logo-blue.png" type="image/png">
-<link rel="apple-touch-icon" href="logo-blue.png">
+<link rel="icon" href="tab-blue.png" type="image/png">
+<link rel="apple-touch-icon" href="touch-blue.png">
 <link rel="stylesheet" href="top.css">
 <link rel="stylesheet" href="colours.css">
 <link rel="stylesheet" href="app.css" id="css-app">
@@ -249,6 +249,7 @@
 <main id="view-maintenance" hidden>
   <section class="band" id="m-off" hidden><p>Maintenance is off. Turn it on under Options on the <a href="#system">System</a> page.</p></section>
   <section class="band heads" id="m-band" hidden>
+    <div class="mrw" id="m-rwbox"><button type="button" class="rwname" id="m-rw" aria-haspopup="menu" aria-expanded="false" aria-controls="m-rw-menu"><span><b></b><small></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span class="others" hidden></span></button></div>
     <div class="next"><span id="m-next">–</span><b class="num" id="m-when">–</b></div>
     <dl class="stats" id="m-odo"></dl>
     <div class="mstage" id="m-stage" role="group" aria-label="Parts of the rower" hidden></div>
@@ -256,7 +257,6 @@
   <div class="cols mcols" id="m-cols" hidden>
     <section>
       <p id="m-error" class="error" role="alert" hidden></p>
-      <div class="keys" role="group" aria-label="Rower" id="m-rowers" hidden></div>
       <div id="m-main"></div>
     </section>
     <div class="stack" id="m-side"></div>

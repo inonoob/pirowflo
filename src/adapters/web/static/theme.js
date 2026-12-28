@@ -16,7 +16,9 @@
     root.dataset.theme = t === "auto" ? (light.matches ? "day" : "dark") : t;
     root.dataset.colour = colour();
     document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--bg").trim();
-    document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(function (l) { l.href = "logo-" + colour() + ".png"; });
+    // The tab icon is white only, two colours are too fine for 16 pixels
+    document.querySelector('link[rel="icon"]').href = "tab-" + colour() + ".png";
+    document.querySelector('link[rel="apple-touch-icon"]').href = "touch-" + colour() + ".png";
   }
   window.PiRowFloTheme = {
     choice: choice,

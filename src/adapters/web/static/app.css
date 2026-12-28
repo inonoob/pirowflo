@@ -284,7 +284,6 @@ fieldset.zones legend { padding: 0; margin-bottom: 0.5rem; font-weight: 500; fon
 #m-odo { flex-wrap: nowrap; } #m-odo .num { font-size: 2.75rem; } #m-odo > div:first-child .num { font-size: 4rem; }
 #m-odo > div:first-child .num i { font-size: 0.42em; }
 .mcols { grid-template-columns: minmax(0, 1fr) 18.75rem; gap: 3.25rem; padding-bottom: 1rem; }
-#m-rowers { margin-bottom: 1rem; }
 #m-main > .bar { padding-bottom: 0.6rem; } .stack .bar { min-height: 2.75rem; }
 .mcheck { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr) 7.6rem 5.75rem; align-items: center; column-gap: 1.25rem; min-height: 4.625rem; padding: 0.4rem 0; border-top: 1px solid var(--line); }
 .mcheck b { display: block; font-size: 1.25rem; line-height: 1.3; }

@@ -474,12 +474,12 @@ def file_date(ymd, path=None):
 
 
 def what(row):
-    """What was rowed as one word, to filter by: distance-5000, time-1800, pyramid, hiit, free
+    """What was rowed as one word, to filter by: distance-5000, time-1800, pyramid, hiit, steps, free
     ("Just row" on the rowing page) or rower (rowed without the rowing page)."""
     known = row["type"] in ("distance", "time") and row["target"]
     if known:
         return "%s-%d" % (row["type"], row["target"])
-    return row["type"] if row["type"] in ("pyramid", "hiit") else "free" if row["planned"] else "rower"
+    return row["type"] if row["type"] in rowing_page.BLOCKS else "free" if row["planned"] else "rower"
 
 
 def listing(path=None):
@@ -491,8 +491,9 @@ def listing(path=None):
             seen = shown(s)
             row = {k: seen.get(k) for k in LIST_KEYS}
             row["tss"] = (s.get("load") or {}).get("tss")   # for sorting the list by TSS
-            kind = _rows[(_dir(path), tid)] = rowing_page.row(s)      # what was rowed: distance, time, pyramid, hiit or free
-            row.update(kind=kind["type"], target=kind["target"], what=what(kind), rowing_fit=_strokes_kept(s, tid, path))
+            kind = _rows[(_dir(path), tid)] = rowing_page.row(s)      # what was rowed: distance, time, pyramid, hiit, steps or free
+            row.update(kind=kind["type"], target=kind["target"], what=what(kind), name=kind.get("name"), about=kind.get("about"),
+                       rowing_fit=_strokes_kept(s, tid, path))
             out.append(row)
             short.append(kind)
     best = rowing_page.record_ids(short)

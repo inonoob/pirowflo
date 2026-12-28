@@ -162,8 +162,8 @@ class Recorder(threading.Thread):
 
     def goal(self):
         """The training that is set, for the small screen, None without one. time_s and metres: rowed so
-        far, at: when that was. A distance (m) or a time (s) has the amount and what is left; a pyramid
-        or HIIT has the part that runs."""
+        far, at: when that was. A distance (m) or a time (s) has the amount and what is left; one made
+        of parts (pyramid, HIIT, own steps) has the part that runs."""
         with self.lock:
             t = self.tracker
             if t.active:
@@ -183,7 +183,7 @@ class Recorder(threading.Thread):
             i = len(ends)
             part, unit = parts[i], "s" if "s" in parts[i] else "m"
             begun = ends[-1][0 if unit == "s" else 1] if ends else 0
-            same = [k for k, p in enumerate(parts) if p["k"] == part["k"]]
+            same = [k for k, p in enumerate(parts) if p["k"] == part["k"] or plan["type"] == "steps"]     # there every step counts
             out["part"] = {"k": part["k"], "unit": unit, "left": round(max(0, begun + part[unit] - rowed[unit]), 1),
                            "n": same.index(i) + 1, "of": len(same), "next": parts[i + 1] if i + 1 < len(parts) else None}
         return out
