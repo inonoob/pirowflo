@@ -77,8 +77,10 @@ user=root
 command=poweroff
 autostart=false
 
+; root, because install.sh needs it and nobody can type a password for sudo here.
+; updater.py runs git as the owner of the folder, install.sh pip.
 [program:update_PiRowFlo]
-user=#USER#
+user=root
 command=#PYTHON3# #REPO_DIR#/src/adapters/updater/updater.py
 autostart=false
 

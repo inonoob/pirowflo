@@ -596,8 +596,17 @@ With the OLED screen HAT (installed with `--screen`) you can do the same on the 
 ## Updating
 
 Press **Update PiRowFlo** on the System page. The Pi fetches the new version, installs it and reboots. Your trainings and
-settings stay. If the PiRowFlo folder was changed by hand, the update stops and leaves everything as it is. Its output is
-in the log.
+settings stay. The page shows every step, comes back by itself after the restart and then says that PiRowFlo is updated.
+
+<p align="center">
+  <img src="docs/webserver/web-update.png" width="720" alt="System page during an update: five steps, the second one is running">
+</p>
+
+If the update stops, the page says why, for example without internet or when the PiRowFlo folder was changed by hand. Your
+installation then stays as it is. If it says that the Pi asks for a password, install once by hand; after that the button
+works:
+
+    cd ~/pirowflo && sudo ./install.sh
 
 ## Troubleshooting
 

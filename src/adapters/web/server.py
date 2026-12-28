@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.join(REPO_DIR, "src"))
 from adapters import devices  # noqa: E402  (saved devices, shared with the rower process)
 from adapters import athletes  # noqa: E402  (athlete settings, read by the rower process)
 from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
+from adapters.updater import progress as update_progress  # noqa: E402
 from adapters.trainings import recorder  # noqa: E402  (saves what a power cut left unsaved)
 from adapters.trainings import trainer  # noqa: E402  (compares strokes with the rower's easy stroke)
 from adapters.trainings import graphs  # noqa: E402  (a training's values over the session)
@@ -613,6 +614,7 @@ def status():
         "trainer": trainings.trainer(),
         "figure": trainings.figure(),
         "maintenance": maintenance_summary(),
+        "update": update_progress.view(),
     }
 
 
