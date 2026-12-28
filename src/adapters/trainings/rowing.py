@@ -455,6 +455,18 @@ def best(rows, kind, target):
     return (min if kind == "distance" else max)(done) if done else None
 
 
+def record_ids(rows):
+    """The ids of the trainings that are the record now: one for every athlete and set distance or time.
+    Equally good ones: the earlier one stays the record."""
+    records = {}
+    for r in rows:
+        if r["done"] and r["target"] and r["type"] in ("distance", "time"):
+            rank = (r["t"] if r["type"] == "distance" else -r["m"], r["start"], r["id"])
+            key = (r["athlete"], r["type"], r["target"])
+            records[key] = min(rank, records.get(key, rank))
+    return {rank[2] for rank in records.values()}
+
+
 def plan_of(row, first="work"):
     """The training of a row, to set it again: {"type", "amount"} or, for pyramid and HIIT, {"type",
     "parts"}. first: the kind of its first part; "same" only has the first letter of warm and work."""

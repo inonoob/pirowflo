@@ -484,7 +484,7 @@ def what(row):
 
 def listing(path=None):
     """Summaries for the list (without the splits), newest first."""
-    out = []
+    out, short = [], []
     for tid in ids(path):
         s = load(tid, path)
         if s:
@@ -494,6 +494,10 @@ def listing(path=None):
             kind = _rows[(_dir(path), tid)] = rowing_page.row(s)      # what was rowed: distance, time, pyramid, hiit or free
             row.update(kind=kind["type"], target=kind["target"], what=what(kind), rowing_fit=_strokes_kept(s, tid, path))
             out.append(row)
+            short.append(kind)
+    best = rowing_page.record_ids(short)
+    for row in out:
+        row["record"] = row["id"] in best
     used = used_bytes(path)
     return {"trainings": out, "max_bytes": limit(used, path), "used_bytes": used, "totals": totals(path),
             "protect": protect(path)}

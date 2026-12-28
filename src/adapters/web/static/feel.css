@@ -41,6 +41,7 @@ button, select, .stage button, .stage select, a.key { transition: transform 160m
 @media (prefers-reduced-motion: reduce) { .top .tabs { transform: none; } button, .stage button { transition: background-color 150ms ease !important; } }
 /* record */
 .sheen { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%); transform: translateX(-100%); }
+#stage > :has(> .sheen) { position: relative; overflow: hidden; }
 .medal { flex: none; width: 34px; height: 34px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--text); color: var(--track); }
 .medal svg { width: 21px; height: 21px; }
 .holdhint { position: fixed; z-index: 40; padding: 0.55rem 0.9rem; border-radius: 0.6rem; background: var(--text); color: var(--bg); font: 600 1rem Barlow, system-ui, sans-serif; transform-origin: 50% 0; pointer-events: none; }

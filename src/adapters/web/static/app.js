@@ -1096,16 +1096,7 @@
     setHtml("tf-numbers", allNumbers(d));
     drawTrainer();
     showDown();
-    Feel.opened(d.id, wasRecord(row, d));
-  }
-
-  // Whether it was the best one so far of its distance or time, the day it was rowed
-  function wasRecord(row, d) {
-    var far = row.kind === "distance";
-    if (!far && row.kind !== "time") return false;
-    return !byAthlete().some(function (x) {
-      return x.what === row.what && x.start < d.start && (far ? x.duration_s <= d.duration_s : x.distance_m >= d.distance_m);
-    });
+    Feel.opened(d.id, !!row.record);
   }
 
   // The trainer (rowing-trainer.js) as the last part of the full page, as in the summary. Nothing of it

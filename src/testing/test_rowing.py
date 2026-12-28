@@ -174,6 +174,18 @@ def test_history():
 
 # --- recorder and web API ---
 
+def test_only_one_training_is_the_record():
+    def r(tid, kind, target, seconds, metres, done=True, athlete="a1"):
+        return {"id": tid, "start": int(tid[1:]), "athlete": athlete, "type": kind, "target": target, "done": done, "t": seconds, "m": metres}
+    rows = [r("t1", "distance", 3000, 740, 3000), r("t2", "distance", 3000, 720, 3000), r("t3", "distance", 3000, 760, 3000),
+            r("t4", "distance", 3000, 720, 3000),                     # as good as t2, which was first
+            r("t5", "distance", 3000, 300, 1200, done=False),         # stopped early
+            r("t6", "distance", 3000, 900, 3000, athlete="a2"), r("t7", "time", 1800, 1800, 6500), r("t8", "time", 1800, 1800, 6700),
+            r("t9", "free", None, 600, 2500), r("t10", "hiit", None, 600, 2500)]
+    assert rowing.record_ids(rows) == rowing.record_ids(rows[::-1]) == {"t2", "t6", "t8"}
+    assert rowing.record_ids([]) == set()
+
+
 def test_recorder_uses_the_plan():
     from adapters.livestatus import LatestDeque
     folder, plan = tempfile.mkdtemp(), tmp()
@@ -216,6 +228,12 @@ def test_trainings_page_shows_the_set_distance():
     # a set time
     _raw, row, _full = saved_as(rowed([(62, 4, 150, 140)]), {"type": "time", "parts": [{"k": "work", "s": 60}]})
     assert (row["distance_m"], row["duration_s"]) == (240, 60)
+
+
+def test_the_list_knows_the_record():
+    plan = {"type": "distance", "parts": [{"k": "work", "m": 200}]}
+    assert saved_as(rowed([(51, 4, 150, 140)]), plan)[1]["record"] is True
+    assert saved_as(rowed([(45, 4, 150, 140)]), plan)[1]["record"] is False           # stopped early
 
 
 def test_trainings_page_shows_what_was_rowed_otherwise():

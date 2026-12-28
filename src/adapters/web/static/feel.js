@@ -62,7 +62,7 @@
     } else if (b === "setup" && a !== "setup") {
       Feel.setup("all");
     } else if (b === "sum" && a !== "sum") {
-      var band = kids[1],
+      var band = kids[bandAt(kids)],
         best = band && /new record/.test(band.textContent);
       Feel.summary(kids, best);
     } else if (b === "msg") {
@@ -1543,6 +1543,10 @@
       side(n, wait + Math.max(0, x) * 560, 30, 620);
     });
   }
+  // the coloured band comes first on a phone, on a tablet the row with the date is above it
+  function bandAt(kids) {
+    return kids[0].querySelector(".num") ? 0 : 1;
+  }
   Feel.summary = function (kids, best) {
     fresh();
     if (calm.matches) {
@@ -1551,12 +1555,13 @@
       });
       return;
     }
-    var band = kids[1];
+    var at = bandAt(kids),
+      band = kids[at];
     op(band, [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], 600, 0, INOUT);
     [].slice.call(band.querySelectorAll(".num, h2")).forEach(function (n, i) {
       side(n, 150 + i * 80, i ? 28 : 56, 620);
     });
-    [].forEach.call(kids[2].children, function (k, i) {
+    [].forEach.call(kids[at + 1].children, function (k, i) {
       side(k, 300 + Math.min(i, 6) * 85, (k.offsetWidth * 0.5) | 0, 620);
     });
     [].forEach.call(stage.querySelectorAll('[data-do^="tab:"]'), function (b, i) {
@@ -1565,8 +1570,6 @@
     side(stage.querySelector('[data-do="done"]'), 200, 40, 520);
     body(lower(), 480);
     if (!best) return;
-    band.style.position = "relative";
-    band.style.overflow = "hidden";
     var medal = band.querySelector(".medal");
     op(
       medal,
@@ -1582,7 +1585,10 @@
     var s = document.createElement("i");
     s.className = "sheen";
     band.appendChild(s);
-    s.animate([{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }], { duration: 900, delay: 900, easing: INOUT, fill: "both" });
+    s.animate([{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }], { duration: 900, delay: 900, easing: INOUT, fill: "both" }).onfinish =
+      function () {
+        s.remove();
+      };
   };
   document.addEventListener("click", function (e) {
     var t = e.target.closest('#stage [data-do^="tab:"]');

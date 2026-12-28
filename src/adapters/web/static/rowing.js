@@ -393,7 +393,11 @@
     var r = shown.rowing, isD = r.type === "distance", isT = r.type === "time", all = isD || isT, name = r.type === "free" && r.planned === false ? "Rower only" : planName(r.type, r.target);
     var row = rows().filter(function (x) { return x.id === shown.id; })[0] || {};
     var old = all ? record(r.type, r.target, shown.start) : 0, better = !old ? 0 : isD ? old - r.time_s : r.distance_m - old;
-    var isRecord = all && r.done && (!old || better > 0), by = isD ? E.gap(better) : metres(Math.abs(better));
+    // a record stays one until a later row beats it
+    var beaten = all && r.done && (!old || better > 0) ? rows().filter(function (x) {
+      return x.start > shown.start && x.done && x.type === r.type && x.target === r.target && (isD ? x.t < r.time_s : x.m > r.distance_m);
+    }).sort(function (a, b) { return a.start - b.start; })[0] : null;
+    var isRecord = all && r.done && (!old || better > 0) && !beaten, by = isD ? E.gap(better) : metres(Math.abs(better));
     var free = r.type === "free", ok = all && r.done;
     var earlier = rows().filter(function (x) {
       return x.start < shown.start && !free && r.done && x.done && x.type === r.type && (all ? x.target === r.target : x.same === r.same);
@@ -405,8 +409,8 @@
       r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, H: screenSize.h, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
       short: name + (isRecord ? ", new record" : free ? "" : r.done ? ", done" : ", stopped early"),
       big: isT && r.done ? metres(r.distance_m) : clock(r.time_s),
-      push: !ok ? metres(r.distance_m) + " rowed" : !old ? "Your first one at this " + r.type : better > 0 ? by + " better than before" : by + " short of your record",
-      pushLine: ok ? (!old ? "This is the one to beat now" : "Record before: " + (isD ? clock(old) : metres(old))) : dots(r.strokes) + " strokes",
+      push: !ok ? metres(r.distance_m) + " rowed" : beaten ? "Your record until " + day(beaten.start) : !old ? "Your first one at this " + r.type : better > 0 ? by + " better than before" : !better ? "The same as your record" : by + " short of your record",
+      pushLine: beaten ? "Your record now: " + (isD ? clock(record(r.type, r.target)) : metres(record(r.type, r.target))) : ok ? (!old ? "This is the one to beat now" : "Record before: " + (isD ? clock(old) : metres(old))) : dots(r.strokes) + " strokes",
       lastName: "Your last " + (["", "", "two ", "three "][earlier.length] || "") + (all ? name : r.type === "hiit" ? "HIIT" : "pyramids").replace("pyramids", earlier.length === 1 ? "pyramid" : "pyramids"),
       last3: earlier.map(function (x) {
         var q = Math.round(isD ? x.t - r.time_s : r.distance_m - x.m), a = Math.abs(q);
@@ -423,7 +427,7 @@
       paceUnit: isT ? "Minutes" : free || isD ? "Metres" : "Hard block",
       zoneStarts: function (z) { return starts(z.highs, data && data.hr_highs && data.athlete.max_hr === z.max_hr ? data.hr_highs[0] : 0); }
     };
-    v.long = v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
+    v.long = beaten && earlier.length ? name + ", your record until " + day(beaten.start) : v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
     var line = rows().filter(function (x) { return x.start <= shown.start && x.vo2max && x.vo2max_new; }).slice(-8).map(function (x) { return x.vo2max; });
     v.vo = { value: row.vo2max ? tenth(row.vo2max) : 0, isNew: !!row.vo2max_new, line: line,
              why: whyNot(row) };
@@ -582,7 +586,7 @@
       }
       a = nextA; b = nextB;
     }
-    while (a) { nextA = a.nextSibling; from.removeChild(a); a = nextA; }
+    while (a) { nextA = a.nextSibling; if (a.className !== "sheen") from.removeChild(a); a = nextA; }      // the shine over a record ends by itself
   }
 
   // The menu: which page this is, and the pages that are switched off on System
