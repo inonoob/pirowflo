@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="app.css" id="css-app">
 <link rel="stylesheet" href="compare.css" id="css-compare">
 <link rel="stylesheet" href="rowing.css" id="css-rowing">
+<link rel="stylesheet" href="feel.css">
 <script src="theme.js"></script>
 <script src="dates.js"></script>
 <script src="pages.js"></script>
@@ -34,42 +35,44 @@
     <i aria-hidden="true"></i>
     <a href="/#system" data-view="system"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg>System</a>
   </nav>
-  <a class="me" id="me" href="/#athletes" aria-label="Athletes"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-user"/></svg><b id="me-name"></b></a>
+  <button type="button" class="me" id="me" aria-haspopup="menu" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-user"/></svg><b id="me-name"></b><svg class="ic chev" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>
   <button type="button" class="key" id="menu" aria-expanded="false" aria-controls="tabs">Menu</button>
   <button type="button" class="full" data-full aria-label="Full screen on or off"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="off" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/><path class="on" d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>
 </header>
 <script>PiRowFloPages.restore();</script>
+<div class="veil"></div>
 <div id="stage" class="stage"></div>
 
 <main id="view-connections">
   <div class="set">
     <a class="duenote" id="due-note" href="#maintenance" hidden><svg class="ic" aria-hidden="true"><use href="icons.svg#i-wrench"/></svg><span id="due-text"></span><svg class="ic" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></a>
     <section id="inputs">
-      <h2>Rower</h2>
-      <div class="picks">
-        <button type="button" class="pick" data-input="s4" aria-pressed="false"><span><b>S4 Monitor</b><small>WaterRower over USB</small></span></button>
-        <button type="button" class="pick" data-input="sr" aria-pressed="false"><span><b>SmartRow</b><small>Bluetooth pulley</small></span></button>
-        <button type="button" class="pick" data-input="ftms" aria-pressed="false"><span><b>FTMS rower</b><small>Any Bluetooth rower</small></span></button>
+      <h2 id="rw-h" class="vh">Rower</h2>
+      <div class="rwstage" id="rw-stage">
+        <button type="button" class="rwname" id="rw" aria-haspopup="menu" aria-expanded="false" aria-controls="rw-menu" aria-labelledby="rw-h rw-name"><span id="rw-name"><b>Rower</b><small></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="mdraw rwdraw" id="rw-draw" aria-hidden="true"></div>
+        <svg class="rwleads" id="rw-leads" aria-hidden="true"></svg>
+        <div class="rwtags" id="rw-sensors" role="group" aria-label="Sensors on this rower">
+          <button type="button" class="rwtag" data-input="s4" aria-pressed="false"><b>S4 Monitor</b><small>Not plugged in</small></button>
+          <button type="button" class="rwtag" data-input="sr" aria-pressed="false"><b>SmartRow</b><small>Bluetooth</small></button>
+          <button type="button" class="rwtag" data-input="ftms" aria-pressed="false"><b>FTMS rower</b><small>Bluetooth</small></button>
+          <a class="rwadd" href="#devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a sensor</a>
+        </div>
       </div>
     </section>
     <section id="outputs">
       <h2>Send the data to</h2>
-      <div class="picks two">
-        <button type="button" class="pick" data-output="ble" aria-pressed="false"><span><b>Bluetooth</b><small>Watches and apps</small></span><span class="tick" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-check"/></svg></span></button>
-        <button type="button" class="pick" data-output="ant" aria-pressed="false"><span><b>ANT+</b><small>Garmin watches, Zwift</small></span><span class="tick" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-check"/></svg></span></button>
+      <div class="outs">
+        <button type="button" class="outrow" data-output="ble" aria-pressed="false"><span><b>Bluetooth</b><small>Watches and apps</small></span><span class="sw2" aria-hidden="true"><i></i></span></button>
+        <button type="button" class="outrow" data-output="ant" aria-pressed="false"><span><b>ANT+</b><small>Garmin watches, Zwift</small></span><span class="sw2" aria-hidden="true"><i></i></span></button>
       </div>
-    </section>
-    <section id="athlete-pick">
-      <h2>Who is rowing</h2>
-      <div class="picks" id="athlete-chips"></div>
-      <p class="hint" id="athlete-hint" hidden><a href="#athletes">Add yourself</a> to get heart rate and power zones.</p>
     </section>
   </div>
   <div class="band go">
     <p id="ready-line" class="readyline" role="status" hidden></p>
     <div class="go-keys" id="go-keys">
       <button type="button" class="key pri" id="ready" hidden>READY and go to your app</button>
-      <a class="key" id="to-rowing" href="/rowing" hidden>Go to Rowing</a>
+      <a class="key" id="to-rowing" href="/rowing" hidden>Go to Rowing in PiRowFlo</a>
       <button type="button" class="key pri" id="run">Start connection</button>
       <button type="button" class="key pri" id="end-workout" hidden>Stop session</button>
     </div>
@@ -121,12 +124,12 @@
   </section>
 </main>
 
-<main id="view-trainings" class="side" hidden>
+<main id="view-trainings" class="side tload" hidden>
   <div class="page">
     <dl class="stats">
-      <div><dd class="num" id="ts-7">–</dd><dt>Last 7 days</dt><dd class="hint" id="ts-7s"></dd></div>
-      <div><dd class="num" id="ts-30">–</dd><dt>Last 30 days</dt><dd class="hint" id="ts-30s"></dd></div>
-      <div><dd class="num" id="ts-all">–</dd><dt id="ts-all-t">In total</dt><dd class="hint" id="ts-alls"></dd></div>
+      <div><dd class="num" id="ts-7"><i class="sk" style="--w:2.6em"></i>&#8203;</dd><dt>Last 7 days</dt><dd class="hint" id="ts-7s"><i class="sk" style="--w:8.5em"></i>&#8203;</dd></div>
+      <div><dd class="num" id="ts-30"><i class="sk" style="--w:2.6em"></i>&#8203;</dd><dt>Last 30 days</dt><dd class="hint" id="ts-30s"><i class="sk" style="--w:8.5em"></i>&#8203;</dd></div>
+      <div><dd class="num" id="ts-all"><i class="sk" style="--w:2.6em"></i>&#8203;</dd><dt id="ts-all-t">In total</dt><dd class="hint" id="ts-alls"><i class="sk" style="--w:8.5em"></i>&#8203;</dd></div>
     </dl>
     <div class="tools">
       <div class="keys">
@@ -154,28 +157,37 @@
         <div class="keys"><a class="key pri" id="tx-fit" download>FIT</a><a class="key" id="tx-rowing" download>Rowing FIT</a><button type="button" class="link" id="tx-cancel">Cancel</button></div>
       </div>
       <div class="trow thead" id="t-head" aria-hidden="true"><span>Date</span><span>Training</span><span>Distance</span><span>Time</span><span>Pace</span><span>Power</span></div>
-      <ul class="tlist" id="t-list"></ul>
+      <ul class="tlist" id="t-list">
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:3.4em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:5em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:4.4em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:3.4em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:5em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:4.4em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+        <li aria-hidden="true"><button type="button" class="trow" disabled style="opacity: 1"><span><i class="sk" style="--w:6em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:4em"></i>&#8203;</span><span><i class="sk" style="--w:3em"></i>&#8203;</span><span><i class="sk" style="--w:2.6em"></i>&#8203;</span><span><i class="sk" style="--w:2.8em"></i>&#8203;</span></button></li>
+      </ul>
       <button type="button" class="key" id="t-more" hidden>Show more</button>
       <p class="hint" id="t-count"></p>
       <p id="t-error" class="error" role="alert" hidden></p>
     </section>
   </div>
-  <aside class="band" id="t-detail" aria-label="Training" hidden>
+  <aside class="band" id="t-detail" aria-label="Training">
     <div class="detail" id="t-pick" hidden></div>
     <div class="detail" id="td-one">
       <div class="bar"><h2 id="td-title">–</h2><span id="td-when"></span></div>
       <div class="keys acts" id="td-acts"></div>
-      <div class="huge num" id="td-huge"></div>
-      <dl class="stats" id="td-stats"></dl>
+      <div class="huge num" id="td-huge"><span><i class="sk" style="--w:1.9em"></i>&#8203;</span><span><i class="sk" style="--w:1.6em"></i>&#8203;</span></div>
+      <dl class="stats" id="td-stats"><div><dd class="num"><i class="sk" style="--w:2em"></i>&#8203;</dd></div><div><dd class="num"><i class="sk" style="--w:1.3em"></i>&#8203;</dd></div><div><dd class="num"><i class="sk" style="--w:1.5em"></i>&#8203;</dd></div><div><dd class="num"><i class="sk" style="--w:1.6em"></i>&#8203;</dd></div></dl>
       <section id="td-charts"></section>
-      <p class="hint" id="td-rfit-note"></p>
     </div>
   </aside>
   <article class="tfull" id="t-full" aria-labelledby="tf-title" hidden>
     <div class="band">
       <div class="tfbar">
         <button type="button" class="key" id="tf-back"><svg class="ic flip" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg>Trainings</button>
-        <h2 id="tf-title"></h2><span id="tf-when"></span>
+        <span class="medal" id="tf-medal" title="Your record when you rowed it" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.5 5.3 5.8.7-4.3 4 1.2 5.8L12 16.4l-5.2 2.9L8 13.5l-4.3-4 5.8-.7z"/></svg></span><h2 id="tf-title"></h2><span id="tf-when"></span>
         <div class="keys acts" id="tf-acts"></div>
       </div>
       <dl class="stats" id="tf-stats"></dl>
@@ -226,7 +238,7 @@
       </div>
     </section>
     <section>
-      <div class="bar"><div><h2>Saved and nearby</h2><p class="hint" id="dev-tip"></p></div><button type="button" class="key pri" id="scan">Scan</button></div>
+      <div class="bar"><div><h2>Saved and nearby</h2><p class="hint" id="dev-tip"></p><i id="scanbar" aria-hidden="true"></i></div><button type="button" class="key pri" id="scan">Scan</button></div>
       <p id="dev-error" class="error" role="alert" hidden></p>
       <ul class="rows" id="dev-list"></ul>
       <button type="button" class="link danger" id="forget-all">Forget all saved devices</button>
@@ -236,12 +248,12 @@
 
 <main id="view-maintenance" hidden>
   <section class="band" id="m-off" hidden><p>Maintenance is off. Turn it on under Options on the <a href="#system">System</a> page.</p></section>
-  <section class="band heads" id="m-band">
+  <section class="band heads" id="m-band" hidden>
     <div class="next"><span id="m-next">–</span><b class="num" id="m-when">–</b></div>
     <dl class="stats" id="m-odo"></dl>
     <div class="mstage" id="m-stage" role="group" aria-label="Parts of the rower" hidden></div>
   </section>
-  <div class="cols mcols" id="m-cols">
+  <div class="cols mcols" id="m-cols" hidden>
     <section>
       <p id="m-error" class="error" role="alert" hidden></p>
       <div class="keys" role="group" aria-label="Rower" id="m-rowers" hidden></div>
@@ -351,6 +363,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="full.js"></script>
 <script src="awake.js"></script>
+<script src="feel.js"></script>
 <script src="shared.js"></script>
 <script src="compare.js"></script>
 <script src="app.js"></script>

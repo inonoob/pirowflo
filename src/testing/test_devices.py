@@ -348,6 +348,73 @@ def test_scan_runs_in_background_and_blocks_a_second_one():
     assert st["state"] == "error" and "not ready" in st["error"]
 
 
+
+def test_scan_can_be_cancelled():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "adapters", "web"))
+    import server
+    server.supervisor = lambda timeout=15: (_ for _ in ()).throw(OSError("no supervisor"))
+
+    def until_cancelled(found):
+        return lambda: (server._scan_stop["bt"][0].wait(5), found)[1]
+    server.start_scan("bt", {"bt": until_cancelled([{"kind": "sr"}])})
+    server.cancel_scan("bt")
+    st = server.scan_status()["bt"]
+    assert (st["state"], st["cancelled"], st["found"]) == ("done", True, [{"kind": "sr"}])
+    server.start_scan("bt", {"bt": until_cancelled([])})    # nothing found: as if there was no scan
+    server.cancel_scan("bt")
+    assert server.scan_status()["bt"]["state"] == "idle"
+    server.cancel_scan("bt")                                 # finished already: nothing happens
+    assert server.scan_status()["bt"]["state"] == "idle"
+    try:
+        server.cancel_scan("nothing")
+        raise AssertionError("unknown scan cancelled")
+    except ValueError:
+        pass
+
+
+def test_bluetooth_scan_tells_what_it_finds_at_once():
+    """A rower that is heard after a moment is told before the scan ends, and a cancel ends it early."""
+    import threading
+    import types
+    from adapters import btadapters, scan
+    stop, told = threading.Event(), []
+    adapter = "/org/bluez/hci0"
+    rower = {"org.bluez.Device1": {"Address": "AA:BB:CC:00:00:01", "Name": "SmartRow", "RSSI": -60}}
+
+    class Bus:
+        looks, stopped = 0, False
+
+        def get_object(self, *a): return self
+        def SetDiscoveryFilter(self, f): pass
+        def StartDiscovery(self): pass
+        def StopDiscovery(self): Bus.stopped = True
+
+        def GetManagedObjects(self):
+            Bus.looks += 1
+            objects = {adapter: {"org.bluez.Adapter1": {"Address": "AA:BB:CC:00:00:99"}}}
+            return dict(objects, **{adapter + "/dev_1": rower}) if Bus.looks > 4 else objects
+
+    fake = types.SimpleNamespace(SystemBus=Bus, Interface=lambda obj, name: obj, Boolean=bool,
+                                 exceptions=types.SimpleNamespace(DBusException=OSError))
+    before = sys.modules.get("dbus"), btadapters.power_on, scan.LOOK_S
+    sys.modules["dbus"], btadapters.power_on, scan.LOOK_S = fake, lambda name: None, 0.01
+
+    def heard(found):
+        told.append(found)
+        if found:
+            stop.set()
+    try:
+        found = scan.scan_bluetooth(20, "hci0", stop=stop, heard=heard)
+    finally:
+        btadapters.power_on, scan.LOOK_S = before[1:]
+        if before[0]:
+            sys.modules["dbus"] = before[0]
+        else:
+            del sys.modules["dbus"]
+    assert Bus.stopped and [d["address"] for d in found] == ["AA:BB:CC:00:00:01"]
+    assert told == [[], found]           # only told when something changed
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

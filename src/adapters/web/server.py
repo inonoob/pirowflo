@@ -617,13 +617,12 @@ def status():
 
 
 def maintenance_summary():
-    """For every page: is the Maintenance tab on, and the Connections page's note."""
+    """For every page: is the Maintenance tab on, the Connections page's note, and the rowers."""
     try:
-        data = maintenance.load()
-        return {"enabled": data["enabled"], "note": data["note"], "due": maintenance.due_note()}
+        return maintenance.summary()
     except Exception as e:  # the page works without it
         logger.debug("maintenance: %s", e)
-        return {"enabled": False, "note": True, "due": []}
+        return {"enabled": False, "note": True, "due": [], "current": None, "rowers": []}
 
 
 # --- scans (Devices tab), only while PiRowFlo is stopped -----------------------------------
@@ -631,6 +630,7 @@ def maintenance_summary():
 ACTIVE_STATES = ("RUNNING", "STARTING", "STOPPING", "BACKOFF")
 _scan_lock = threading.Lock()
 _scan = {"bt": {"state": "idle"}, "ant": {"state": "idle"}}
+_scan_stop = {}      # what is scanned: (threading.Event that cancels it, its thread)
 
 
 def scan_running():
@@ -664,9 +664,16 @@ def start_scan(what, scanners=None):
         active = None  # no supervisor: nothing of ours can be running
     if active and active["statename"] in ACTIVE_STATES:
         raise ValueError("Stop PiRowFlo first: it uses the Bluetooth radio and the ANT+ stick.")
+    stop = threading.Event()
+
+    def heard(found):                 # shown while the scan still runs
+        with _scan_lock:
+            _scan[what] = dict(_scan[what], found=found)
+
     if scanners is None:
         from adapters import scan
-        scanners = {"bt": scan.scan_bluetooth, "ant": scan.scan_ant}
+        scanners = {"bt": lambda: scan.scan_bluetooth(stop=stop, heard=heard),
+                    "ant": lambda: scan.scan_ant(stop=stop, heard=heard)}
     with _scan_lock:
         if scan_running():
             raise ValueError("A scan is already running.")
@@ -679,6 +686,8 @@ def start_scan(what, scanners=None):
         try:
             found = scanners[what]()
             result = {"state": "done", "found": found}
+            if stop.is_set():         # what it found stays, but it can't say what is not there
+                result = dict(result, cancelled=True) if found else {"state": "idle"}
         except Exception as e:  # shown on the page
             logging.getLogger("adapters.scan").warning("Scan %s failed: %s", what, e)
             result = {"state": "error", "error": str(e) or e.__class__.__name__}
@@ -689,7 +698,22 @@ def start_scan(what, scanners=None):
         with _scan_lock:
             _scan[what] = result
 
-    threading.Thread(target=run, name="scan-" + what, daemon=True).start()
+    thread = threading.Thread(target=run, name="scan-" + what, daemon=True)
+    _scan_stop[what] = (stop, thread)
+    thread.start()
+
+
+def cancel_scan(what):
+    """Stop a running scan, and wait a moment until its radio is free again."""
+    if what not in _scan:
+        raise ValueError("unknown scan: %r" % (what,))
+    with _scan_lock:
+        if _scan[what]["state"] != "running":
+            return                    # it has just finished by itself
+        _scan[what] = dict(_scan[what], stopping=True)
+        stop, thread = _scan_stop[what]
+    stop.set()
+    thread.join(4)
 
 
 def check_restore():
@@ -1150,6 +1174,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
             elif self.path == "/api/scan":
                 start_scan(body.get("what"))
+                self.send_json({"ok": True, "scan": scan_status()})
+            elif self.path == "/api/scan/cancel":
+                cancel_scan(body.get("what"))
                 self.send_json({"ok": True, "scan": scan_status()})
             elif self.path == "/api/trainings/delete":
                 try:

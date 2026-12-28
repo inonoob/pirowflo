@@ -17,6 +17,69 @@ from . import rhythm, smartrowreader
 logger = logging.getLogger(__name__)
 
 
+class Carry:
+    """Keeps a training in one piece when the SmartRow was off for a moment: it then starts again at 0.
+    During a session the totals from before are added to what it sends, for the trainings, the pages, the
+    watch and the apps. Metres rowed without a connection are not known.
+
+    Only looked at after a new connection, so a garbled message can't be taken for a new start."""
+
+    FIELDS = {'d': ('total_strokes',), 'a': ('elapsedtime', 'total_kcal')}
+    DISTANCE = "abcdef"            # the messages whose distance is read
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        """The SmartRow was set back to 0 on purpose."""
+        self.base = dict.fromkeys(('total_distance_m', 'total_strokes', 'elapsedtime', 'total_kcal'), 0)
+        self.joules = 0            # of the parts before, for the average power
+        self.before = None         # what it showed when the connection was lost
+        self.to_come = set()       # messages whose totals still are the ones from before
+
+    def connected(self, values):
+        if self.to_come:           # lost again before all messages came
+            return
+        self.before = dict(values)
+
+    def message(self, kind, values):
+        """After every message. True when the SmartRow turns out to have started again."""
+        started_again = False
+        if self.before and not self.to_come and kind in self.DISTANCE:
+            if values['total_distance_m'] >= self.before['total_distance_m']:
+                self.before = None                       # it was on all the time
+            elif workout.current.state != workout.ACTIVE or ready.current.holds():
+                self.clear()
+            else:
+                logger.info("The SmartRow started again at 0: going on from %d m",
+                            self.base['total_distance_m'] + self.before['total_distance_m'])
+                self.base['total_distance_m'] += self.before['total_distance_m']
+                self.joules += self.before['watts_avg'] * self.before['elapsedtime']
+                self.to_come = set(self.FIELDS)
+                started_again = True
+        if kind in self.to_come:
+            for field in self.FIELDS[kind]:
+                self.base[field] += self.before[field]
+            self.to_come.discard(kind)
+            if not self.to_come:
+                self.before = None
+        return started_again
+
+    def add(self, values):
+        if not any(self.base.values()):
+            return values
+        own = values['elapsedtime']
+        for field, before in self.base.items():
+            values[field] += before
+        strokes, metres = self.base['total_strokes'], self.base['total_distance_m']
+        values['stroke_ends'] = tuple((e[0] + strokes, e[1], e[2] + metres) + tuple(e[3:]) for e in values['stroke_ends'])
+        time_s, far = values['elapsedtime'], values['total_distance_m']
+        if 'a' not in self.to_come and time_s and far:
+            values['watts_avg'] = round((self.joules + values['watts_avg'] * own) / time_s, 1)
+            values['pace_avg'] = round(time_s * 500 / far)
+        return values
+
+
 class DataLogger():
 
     # "a" was read as distance plus energy, but it is distance plus elapsed time: the SmartRow
@@ -50,6 +113,9 @@ class DataLogger():
         self._pull = None         # (moment, metres) of a pull that has no number yet
 
         self.heard = set()        # which messages came since the last reset (see BackToZero)
+        self.got_data = False     # a message with values came over this connection
+        self.carry = Carry()
+        self.lock = threading.Lock()     # a message and the totals from before it belong together
 
         self._reset_state()
 
@@ -90,6 +156,8 @@ class DataLogger():
     def attach(self, rower_interface):
         """Take the messages of this (new) SmartRow connection; replies go back to it."""
         self._rower_interface = rower_interface
+        self.got_data = False
+        self.carry.connected(self.WRValues)
         rower_interface.register_callback(self.on_row_event)
 
     def rest_due(self, rest_s):
@@ -100,7 +168,8 @@ class DataLogger():
         """A copy of the values to hand out. After STANDSTILL_S without a new stroke the rowing
         values are 0, as for the S4 and FTMS inputs. The SmartRow sets them to 0 itself at a
         halt, but not when the connection is lost: then no message comes at all."""
-        values = deepcopy(self.WRValues)
+        with self.lock:
+            values = self.carry.add(deepcopy(self.WRValues))
         if time.time() - self.last_stroke_time >= STANDSTILL_S:
             values.update({'stroke_rate': 0, 'spm': 0.0, 'instantaneous pace': 0, 'speed': 0, 'watts': 0,
                            'drive_time': 0.0, 'recovery_time': 0.0, 'stroke_ratio': 0.0})
@@ -110,6 +179,7 @@ class DataLogger():
         """Clear what the pull that woke the SmartRow left behind; a reset doesn't send it again."""
         self._curve = self._pull = None
         self.rhythm.forget()
+        self.carry.clear()
         self.kcal = 0.0
         self.WRValues.update({k: self.WRValues_rst[k] for k in (
             'stroke_rate', 'spm', 'instantaneous pace', 'speed', 'watts', 'watts_avg', 'pace_avg', 'work',
@@ -246,8 +316,14 @@ class DataLogger():
         try:
             if event[0] in "abcdefxyz":
                 self.rhythm.note(self.clock(), int(event[1:6].replace(" ", "0")))
-            self.parse_event(event)
+            with self.lock:
+                self.parse_event(event)
+                if self.carry.message(event[0], self.WRValues):
+                    self._pull = None              # its number is one from before
+                    self.WRValues.update({'stroke_ends': ()})
             self.heard.add(event[0])
+            if event[0] in "abcdefxyz":
+                self.got_data = True
             if self.WRValues['total_distance_m'] != distance:
                 self.last_active = time.time()
             if self.WRValues['total_strokes'] != strokes:
@@ -394,6 +470,8 @@ def heartbeat(sr, stop):
 REST_S = float(os.environ.get("PIROWFLO_SMARTROW_REST_S", "600"))
 REST_HOLD_S = 90
 CONNECT_TIMEOUT_S = 30  # from finding the SmartRow to its services being resolved
+NO_DATA_ASK_S = 5       # connected but no message: ask again ...
+NO_DATA_S = 15          # ... and connect again
 RETRY_DELAY_S = 5       # before searching again after a lost or failed connection
 SEARCH_RETRY_S = 30     # after the search itself failed (e.g. Bluetooth adapter off)
 EXT_HR_TIMEOUT_S = 30   # an ANT+ strap heart rate older than this is not reported
@@ -443,6 +521,32 @@ class Publisher():
             self.step()
             sleep(0.1)
         return True
+
+
+class Silence:
+    """A SmartRow that is connected but sends nothing. It normally sends all the time, also at a standstill."""
+
+    def __init__(self, data, smartrow, ask, clock=time.monotonic):
+        self.data = data
+        self.smartrow = smartrow
+        self.ask = ask
+        self.clock = clock
+        self.since = clock()
+        self.asked = False
+
+    def give_up(self):
+        """Called again and again while connected. True: connect again."""
+        if self.data.got_data:
+            return False
+        waited = self.clock() - self.since
+        if self.smartrow.no_data or waited >= NO_DATA_S:
+            logger.warning("The SmartRow is connected but sends no data: connecting again")
+            return True
+        if waited >= NO_DATA_ASK_S and not self.asked:
+            self.asked = True
+            logger.info("No data from the SmartRow yet: asking again")
+            self.ask()
+        return False
 
 
 def close(manager, smartrow):
@@ -505,7 +609,10 @@ def main(in_q, ble_out_q, ant_out_q):
         HB.start()
         SRtoBLEANT.last_active = time.time()
         rest = False
+        silence = Silence(SRtoBLEANT, smartrow, lambda: reset(smartrow))
         while True:
+            if silence.give_up():
+                break
             if smartrow.connection_lost():
                 if smartrow.link_up():
                     # BlueZ can report a disconnect right after connecting while the link stays
@@ -528,6 +635,7 @@ def main(in_q, ble_out_q, ant_out_q):
             if publisher.reset_requested:
                 publisher.reset_requested = False
                 if not rower.holds():      # it goes back to 0 at Ready anyway
+                    SRtoBLEANT.carry.clear()
                     reset(smartrow)
             publisher.step()
             sleep(0.1)
