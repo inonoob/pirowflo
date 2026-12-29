@@ -5,8 +5,13 @@ import os
 import pathlib
 
 DEFAULT_PATH = str(pathlib.Path(__file__).parent.absolute()) + '/settings.ini'
-INTERFACE_LABELS = {"sr": "SmartRow", "s4": "S4", "ftms": "FTMS"}
-PROGRAM_PREFIX = {"sr": "pirowflo_SR_SmartRow", "s4": "pirowflo_S4_Monitor", "ftms": "pirowflo_FTMS_Rower"}
+INTERFACE_LABELS = {"sr": "SmartRow", "s4": "S4", "ftms": "FTMS", "fec": "ANT+ rower",
+                    "pmusb": "PM5 USB", "pmble": "PM5 BT"}
+PROGRAM_PREFIX = {"sr": "pirowflo_SR_SmartRow", "s4": "pirowflo_S4_Monitor", "ftms": "pirowflo_FTMS_Rower",
+                  "fec": "pirowflo_ANT_Rower", "pmusb": "pirowflo_PM5_USB", "pmble": "pirowflo_PM5_Bluetooth"}
+# in settings.ini, one of them is on
+KEYS = {"sr": "SmartRowOn", "s4": "S4MonitorOn", "ftms": "FTMSOn", "fec": "AntRowerOn", "pmusb": "Pm5UsbOn",
+        "pmble": "Pm5BluetoothOn"}
 
 
 class Settings():
@@ -47,10 +52,9 @@ class Settings():
     def _read_choice(self):
         def get(key, default):
             return int(self.config.get("PiRowFloSettings", key, fallback=default))
-        self.SmartRowOn = get("SmartRowOn", "0")
-        self.S4MonitorOn = get("S4MonitorOn", "1")
-        # FTMS rower (-i ftms). Settings files from before it have no FTMSOn: off then.
-        self.FTMSOn = get("FTMSOn", "0")
+        # Older settings files don't have all of them: off then. The S4 when none is on.
+        for interface, key in KEYS.items():
+            setattr(self, key, get(key, "1" if interface == "s4" else "0"))
         self.BluetoothOn = get("BluetoothOn", "1")
         self.AntplusOn = get("AntplusOn", "0")
         # chosen on the web page (System); 0 = never
@@ -63,20 +67,18 @@ class Settings():
 
     @property
     def interface(self):
-        if self.FTMSOn:
-            return "ftms"
-        if self.SmartRowOn:
-            return "sr"
-        return "s4"
+        return next((i for i, key in KEYS.items() if i != "s4" and getattr(self, key)), "s4")
 
     def selectInterface(self, interface):
-        """Use one input: "sr", "s4" or "ftms" (only one can be on)."""
-        self.SmartRowOn = int(interface == "sr")
-        self.S4MonitorOn = int(interface == "s4")
-        self.FTMSOn = int(interface == "ftms")
+        """Use one input of KEYS (only one can be on)."""
+        for i, key in KEYS.items():
+            setattr(self, key, int(i == interface))
 
     def toggleOutput(self, name):
-        """Switch Bluetooth ("ble") or ANT+ ("ant") on or off; one of them always stays on."""
+        """Switch Bluetooth ("ble") or ANT+ ("ant") on or off; one of them always stays on. Nothing to
+        switch with an ANT+ rower: it sends ANT+ itself."""
+        if self.interface == "fec":
+            return
         if name == "ble":
             self.BluetoothOn = 0 if self.BluetoothOn else 1
             if not self.BluetoothOn:
@@ -87,6 +89,8 @@ class Settings():
                 self.BluetoothOn = 1
 
     def outputs(self):
+        if self.interface == "fec":
+            return ["BLE"]
         return [n for n, on in (("ANT+", self.AntplusOn), ("BLE", self.BluetoothOn)) if on]
 
     def route_label(self, interface=None, outputs=None):
@@ -98,10 +102,8 @@ class Settings():
     def save(self):
         if not self.config.has_section("PiRowFloSettings"):
             self.config.add_section("PiRowFloSettings")
-        for key, value in (("SmartRowOn", self.SmartRowOn), ("S4MonitorOn", self.S4MonitorOn),
-                           ("FTMSOn", self.FTMSOn), ("BluetoothOn", self.BluetoothOn),
-                           ("AntplusOn", self.AntplusOn)):
-            self.config.set("PiRowFloSettings", key, str(value))
+        for key in list(KEYS.values()) + ["BluetoothOn", "AntplusOn"]:
+            self.config.set("PiRowFloSettings", key, str(getattr(self, key)))
         # the web page may have changed this one since the file was read
         fresh = configparser.ConfigParser()
         fresh.read(self.path)
@@ -124,13 +126,17 @@ class Settings():
                 if not outputs or program == self.program():
                     return False
                 self.selectInterface(interface)
+                if interface == "fec":      # keeps the outputs of the other inputs
+                    return True
                 self.BluetoothOn, self.AntplusOn = outputs
                 return True
         return False
 
     def program(self):
         """Name of the supervisord program for the chosen input and outputs."""
-        if self.BluetoothOn and self.AntplusOn:
+        if self.interface == "fec":
+            suffix = "Bluetooth_only"
+        elif self.BluetoothOn and self.AntplusOn:
             suffix = "Bluetooth_AntPlus"
         elif self.BluetoothOn:
             suffix = "Bluetooth_only"

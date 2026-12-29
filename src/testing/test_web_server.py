@@ -17,6 +17,14 @@ def test_program_names_match_supervisord_conf():
             assert server.parse_program(name) == (interface, outputs)
 
 
+def test_an_ant_rower_sends_ant_itself():
+    conf = open(os.path.join(server.REPO_DIR, "services", "supervisord.conf.orig")).read()
+    for outputs in (["ble", "ant"], ["ble"], ["ant"]):
+        assert server.program_name("fec", outputs) == "pirowflo_ANT_Rower_Bluetooth_only"
+    assert "[program:pirowflo_ANT_Rower_Bluetooth_only]" in conf and "pirowflo_ANT_Rower_AntPlus" not in conf
+    assert server.parse_program("pirowflo_ANT_Rower_Bluetooth_only") == ("fec", ["ble"])
+
+
 def test_output_order_does_not_matter():
     assert server.program_name("ftms", ["ant", "ble"]) == "pirowflo_FTMS_Rower_Bluetooth_AntPlus"
 
@@ -116,6 +124,14 @@ def test_choice_is_shared_with_the_screen(tmp_path):
     screen.selectInterface("sr")
     screen.save()
     assert server.read_choice(p) == {"input": "sr", "outputs": ["ant"]}
+    server.write_choice("fec", ["ble", "ant"], p)
+    os.utime(p, (3, 3))
+    assert screen.reload_if_changed() and screen.program() == "pirowflo_ANT_Rower_Bluetooth_only"
+    assert screen.outputs() == ["BLE"]
+    screen.toggleOutput("ble")
+    screen.selectInterface("s4")
+    assert screen.program() == "pirowflo_S4_Monitor_Bluetooth_AntPlus"      # the outputs were kept
+    assert screen.adopt("pirowflo_ANT_Rower_Bluetooth_only") and screen.interface == "fec"
     assert server.read_choice(str(tmp_path / "none.ini")) is None  # no screen installed
 
 

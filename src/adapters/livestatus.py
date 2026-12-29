@@ -58,12 +58,12 @@ def snapshot(values):
         "heart_rate": values.get("heart_rate", 0),
         "elapsed_s": values.get("elapsedtime", 0),
         "kcal": values.get("total_kcal", 0),
-        "drive_s": values.get("drive_time", 0),             # S4 and SmartRow, average, 0 = unknown
+        "drive_s": values.get("drive_time", 0),             # S4, SmartRow and PM5, average, 0 = unknown
         "ratio": values.get("stroke_ratio", 0),             # recovery / drive
-        "stroke_length_cm": values.get("stroke_length", 0),  # SmartRow only, 0 = unknown
-        "work_j": values.get("work", 0),                     # per stroke, SmartRow only
+        "stroke_length_cm": values.get("stroke_length", 0),  # SmartRow and PM5, 0 = unknown
+        "work_j": values.get("work", 0),                     # per stroke, SmartRow and PM5
         "force_n": values.get("force", 0),                   # peak force of the last stroke, N
-        "force_curve": values.get("force_curve") or [],      # its 24 points in N, SmartRow only
+        "force_curve": values.get("force_curve") or [],      # its 24 points in N, SmartRow and PM5
     }
 
 

@@ -84,7 +84,7 @@ def smartrow_adapter():
 
 
 def ftms_adapter():
-    """Adapter name (e.g. 'hci1') for the connection to an FTMS rower."""
+    """Adapter name (e.g. 'hci1') for the connection to an FTMS rower or a PM5."""
     return _client_adapter("PIROWFLO_FTMS_ADAPTER", "FTMS rower")
 
 

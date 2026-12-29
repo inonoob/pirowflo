@@ -247,8 +247,12 @@ def connect(manager, rower):
 
 
 def main(in_q, ble_out_q, ant_out_q):
-    adapter_name = btadapters.ftms_adapter()
-    data_logger = DataLogger()
+    run(DataLogger(), ftmsreader.find_rower, ftmsreader.FTMSRower, in_q, ble_out_q, ant_out_q)
+
+
+def run(data_logger, find, rower_class, in_q, ble_out_q, ant_out_q):
+    """Search, connect and pass the data on, for ever. Also used for a PM5 (pm5/blerower.py)."""
+    adapter_name, label = btadapters.ftms_adapter(), rower_class.LABEL
     publisher = Publisher(data_logger, in_q, ble_out_q, ant_out_q)
 
     # As the SmartRow loop: search, connect, pass the data on until the connection is lost,
@@ -258,36 +262,36 @@ def main(in_q, ble_out_q, ant_out_q):
     while True:
         found = {}
         connstatus.set_input("searching", name=None, address=None)
-        finder = threading.Thread(target=btadapters.search, args=(found, ftmsreader.find_rower, adapter_name))
+        finder = threading.Thread(target=btadapters.search, args=(found, find, adapter_name))
         finder.daemon = True
         finder.start()
         publisher.wait(lambda: 'mac' in found or 'error' in found)
         if 'error' in found:
-            logger.warning("Search for an FTMS rower failed: %s; trying again in %d s",
+            logger.warning("Search for the %s failed: %s; trying again in %d s", label,
                            found['error'], SEARCH_RETRY_S)
             publisher.wait(timeout=SEARCH_RETRY_S)
             continue
 
         manager = gatt.DeviceManager(adapter_name=adapter_name)
-        rower = ftmsreader.FTMSRower(mac_address=found['mac'], manager=manager)
+        rower = rower_class(mac_address=found['mac'], manager=manager)
         data_logger.attach(rower)
         connection = threading.Thread(target=connect, args=(manager, rower))
         connection.daemon = True
         connection.start()
         publisher.wait(lambda: rower.ready() or rower.connection_lost(), CONNECT_TIMEOUT_S)
         if not rower.ready():
-            logger.warning("Could not connect to the FTMS rower; searching again in %d s", RETRY_DELAY_S)
+            logger.warning("Could not connect to the %s; searching again in %d s", label, RETRY_DELAY_S)
             connstatus.set_input("lost")
             close(manager, rower)
             publisher.wait(timeout=RETRY_DELAY_S)
             continue
 
         connstatus.set_input("connected")
-        logger.info("FTMS rower ready and sending data to BLE and ANT thread")
+        logger.info("%s ready and sending data to BLE and ANT thread", label)
         while True:
             if rower.connection_lost():
                 if rower.link_up():
-                    logger.info("Ignoring a disconnect event: the FTMS rower is still connected")
+                    logger.info("Ignoring a disconnect event: the %s is still connected", label)
                     rower.clear_lost()
                 else:
                     break
@@ -297,5 +301,5 @@ def main(in_q, ble_out_q, ant_out_q):
 
         connstatus.set_input("lost")
         close(manager, rower)
-        logger.warning("Lost the connection to the FTMS rower; searching again in %d s", RETRY_DELAY_S)
+        logger.warning("Lost the connection to the %s; searching again in %d s", label, RETRY_DELAY_S)
         publisher.wait(timeout=RETRY_DELAY_S)

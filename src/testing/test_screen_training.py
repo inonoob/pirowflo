@@ -496,3 +496,25 @@ def test_time_as_on_the_web_pages():
     noon = time.mktime((2026, 1, 2, 12, 5, 0, 0, 0, -1))
     assert [ui.clock_text(noon + h * 3600, "12") for h in (0, 1, 12)] == ["12:05 PM", "1:05 PM", "12:05 AM"]
     assert ui.clock_text(noon + 6 * 3600, "24") == "18:05"
+
+
+def test_input_output_page_shows_every_input_and_output(app):
+    app.page = "settings"
+    pictures = set()
+    for interface in ("sr", "s4", "ftms", "fec", "pmusb", "pmble"):
+        app.settings.selectInterface(interface)
+        app.cursor = [key for _kind, key, _label in draw.SETTINGS_ROWS].index(interface)
+        pictures.add(app.render().tobytes())
+    app.cursor = len(draw.SETTINGS_ROWS) - 1
+    app.settings.selectInterface("s4")
+    pictures.add(app.render().tobytes())
+    app.settings.toggleOutput("ant")
+    pictures.add(app.render().tobytes())
+    assert len(pictures) == 8
+
+
+def test_next_hard_part_of_own_steps_is_called_step(app):
+    goal = {"type": "steps", "left": 500, "metres": 0, "time_s": 0,
+            "part": {"k": "easy", "n": 1, "of": 2, "left": 200, "unit": "m", "next": {"k": "work", "m": 300}}}
+    run(app, ready="ready", session="active", goal=goal, spm=24, distance_m=10)
+    assert app.render_spec()[3] == "Step 300 m"

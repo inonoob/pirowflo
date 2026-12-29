@@ -32,6 +32,8 @@ from adapters.s4 import wrtobleant
 from adapters.ant import waterrowerant
 from adapters.smartrow import smartrowtobleant
 from adapters.ftms import ftmstobleant
+from adapters.ant import antrower
+from adapters.pm5 import blerower, usbrower
 from adapters.livestatus import LatestDeque, LiveStatus
 from adapters.trainings.recorder import Recorder
 from adapters import workout
@@ -100,6 +102,14 @@ def main(args=None):
         logger.info("FTMS rower interface started")
         ftmstobleant.main(in_q, ble_out_q, ant_out_q)
 
+    def ANTRower(in_q, ble_out_q, ant_out_q):
+        logger.info("ANT+ rower interface started")
+        antrower.main(in_q, ble_out_q, ant_out_q)
+
+    def PM5(in_q, ble_out_q, ant_out_q):
+        logger.info("PM5 interface started")
+        (usbrower if args.interface == "pmusb" else blerower).main(in_q, ble_out_q, ant_out_q)
+
     def ANTService(in_q, ant_in_q):
         logger.info("Start Ant and start broadcast data")
         waterrowerant.main(in_q, ant_in_q)
@@ -136,6 +146,25 @@ def main(args=None):
         t.start()
         threads.append(t)
 
+    if args.interface == "fec":
+        logger.info("interface ANT+ rower will be used for data input")
+        if args.antfe:
+            # the watch takes the rower itself; it would see two of them
+            logger.info("The rower sends ANT+ itself, so PiRowFlo doesn't")
+            args.antfe = False
+        t = threading.Thread(target=ANTRower, args=(q, ble_q, ant_q))
+        t.daemon = True
+        t.start()
+        threads.append(t)
+
+    if args.interface in ("pmusb", "pmble"):
+        logger.info("interface Concept2 PM5 (%s) will be used for data input",
+                    "USB" if args.interface == "pmusb" else "Bluetooth")
+        t = threading.Thread(target=PM5, args=(q, ble_q, ant_q))
+        t.daemon = True
+        t.start()
+        threads.append(t)
+
     if args.blue == True:
         t = threading.Thread(target=BleService, args=(q, ble_q))
         t.daemon = True
@@ -167,7 +196,7 @@ def main(args=None):
             time.sleep(END_LINGER_S)
             recorder.add_ant()      # when the last metres left the ANT+ stick
         live.stop()
-        if args.interface in ("sr", "ftms"):
+        if args.interface in ("sr", "ftms", "pmble"):
             release_rower()
 
 
@@ -199,7 +228,7 @@ def wait_for_threads(threads, grace):
 if __name__ == '__main__':
     try:
         parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter, )
-        parser.add_argument("-i", "--interface", choices=["s4","sr","ftms"], default="s4", help="choose  Waterrower interface S4 monitor: s4, Smartrow: sr or an FTMS rower over Bluetooth: ftms")
+        parser.add_argument("-i", "--interface", choices=["s4","sr","ftms","fec","pmusb","pmble"], default="s4", help="choose  Waterrower interface S4 monitor: s4, Smartrow: sr, an FTMS rower over Bluetooth: ftms or a rower over ANT+, e.g. a Concept2 PM5: fec (never sends ANT+ itself), a PM5 on a USB cable: pmusb or over its own Bluetooth: pmble")
         parser.add_argument("-b", "--blue", action='store_true', default=False,help="Broadcast Waterrower data over bluetooth low energy")
         parser.add_argument("-a", "--antfe", action='store_true', default=False,help="Broadcast Waterrower data over Ant+")
         args = parser.parse_args()

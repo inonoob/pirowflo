@@ -5,7 +5,8 @@
 
   var $ = function (id) { return document.getElementById(id); }, Feel = window.PiRowFloFeel;
   function ic(name) { return '<svg class="ic" aria-hidden="true"><use href="icons.svg#i-' + name + '"/></svg>'; }
-  var LABELS = { s4: "S4 Monitor", sr: "SmartRow", ftms: "FTMS rower", ble: "Bluetooth", ant: "ANT+" };
+  var ROWERS = ["s4", "sr", "ftms", "fec", "pmusb", "pmble"];      // the inputs, in this order
+  var LABELS = { s4: "S4 Monitor", sr: "SmartRow", ftms: "FTMS rower", fec: "ANT+ rower", pmusb: "PM5 over USB", pmble: "PM5 Bluetooth", ble: "Bluetooth", ant: "ANT+" };
   var ACTIVE = ["RUNNING", "STARTING", "STOPPING", "BACKOFF"];
 
   var saved = {};
@@ -96,8 +97,8 @@
   try { rowerInput = JSON.parse(localStorage.getItem("pirowflo-rowers") || "{}"); } catch (e) { /* private mode */ }
   function inputsOf(r) {
     var own = r.sensors.map(function (x) { return x.kind; });
-    var fit = !r.type ? ["s4", "sr", "ftms"] : r.type === "waterrower" ? ["s4", "sr"] : own.length ? [] : ["ftms"];
-    return ["s4", "sr", "ftms"].filter(function (k) { return own.concat(fit).indexOf(k) >= 0; });
+    var fit = !r.type ? ROWERS : r.type === "waterrower" ? ["s4", "sr"] : r.type === "air" ? ["ftms", "fec", "pmusb", "pmble"] : !own.length ? ["ftms", "fec"] : [];
+    return ROWERS.filter(function (k) { return own.concat(fit).indexOf(k) >= 0; });
   }
   function rowerList(st) {
     var all = (st.maintenance || {}).rowers || [];
@@ -125,8 +126,10 @@
 
   function shownChoice(st) {  // what runs, else what is picked
     var prog = st ? st.program : {};
-    return ACTIVE.indexOf(prog.state) >= 0 && prog.input ? { input: prog.input, outputs: prog.outputs } : choice;
+    return ACTIVE.indexOf(prog.state) >= 0 && prog.input ? { input: prog.input, outputs: prog.outputs } : { input: choice.input, outputs: outputsOf(choice) };
   }
+  // an ANT+ rower sends to the watch itself, so PiRowFlo only uses Bluetooth; the choice for the other inputs is kept
+  function outputsOf(c) { return c.input === "fec" ? ["ble"] : c.outputs; }
 
   function render() {
     var st = last;
@@ -143,11 +146,12 @@
     if (st) Feel.rower(rowerShown(st, shown.input), running || busy);
     document.querySelectorAll("[data-output]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(shown.outputs.indexOf(b.dataset.output) >= 0));
-      b.disabled = running || busy;
+      b.disabled = running || busy || shown.input === "fec";
     });
+    setText("out-ant", shown.input === "fec" ? "Your rower sends it itself" : "Garmin watches, Zwift");
 
     // start button, with a line below it when there is something to say
-    var run = $("run"), noOutput = choice.outputs.length === 0, note = ["", ""];
+    var run = $("run"), noOutput = outputsOf(choice).length === 0, note = ["", ""];
     setText("run", running ? "Stop connection" : busy ? "Starting…" : "Start connection");
     run.classList.toggle("stop", running);
     run.disabled = busy || prog.state === "STOPPING" || (!running && (noOutput || !st || !st.supervisor));
@@ -167,7 +171,7 @@
     var rower = prog.state === "RUNNING" && st.live && st.live.rower || {}, rowing = !!wk && wk.state === "active";
     var up = rower.state === "connected" && !rowing, tap = up && rower.ready === "tap", ready = up && (!rower.ready || rower.ready === "ready");
     if (prog.state === "RUNNING" && rower.state && !up && !rowing) {
-      note = ["warn", rower.state === "connecting" ? "Connecting to the rower…" : prog.input === "sr" ? "Pull the handle to wake the SmartRow." : prog.input === "s4" ? "Looking for the S4. Check the USB cable." : "Looking for the rower…"];
+      note = ["warn", rower.state === "connecting" ? "Connecting to the rower…" : prog.input === "sr" ? "Pull the handle to wake the SmartRow." : prog.input === "s4" ? "Looking for the S4. Check the USB cable." : prog.input === "pmusb" ? "Looking for the PM5. Check the USB cable." : prog.input === "pmble" ? "Looking for the PM5. Turn on wireless on its screen." : prog.input === "fec" ? "Looking for the rower. Switch on its monitor." : "Looking for the rower…"];
     } else if (tap) note = ["", (prog.input === "sr" ? "Put the handle back, then tap READY. " : "Tap READY before you row. ") + "Nothing counts until then."];
     else if (up && !ready) note = ["warn", "Setting the rower back to 0…"];
     else if (ready) note = ["", ready && rower.monitor_workout ? "Using the workout on your S4 (" + rower.monitor_workout + ")." : "Your first pull starts the timer."];
@@ -177,7 +181,7 @@
     setText("ready", up && !tap ? "One moment…" : "READY and go to your app");
     $("to-rowing").hidden = !up;
     $("ready-line").hidden = !ready;
-    setText("ready-line", !ready ? "" : prog.input === "ftms" ? "Ready! Go back to the other app and start rowing" : "Ready! Go to your app and start rowing");
+    setText("ready-line", !ready ? "" : prog.input === "ftms" ? "Ready! Go back to the other app and start rowing" : ["fec", "pmusb", "pmble"].indexOf(prog.input) >= 0 ? "Ready! Start rowing" : "Ready! Go to your app and start rowing");
 
     $("run-hint").className = "state " + note[0];
     $("run-hint").hidden = !note[1];
@@ -228,11 +232,12 @@
     var shown = shownChoice(st), sys = st.system, wait = ["warn", "Waiting…"], start = ["", "Connects at start"];
     var ble = shown.outputs.indexOf("ble") >= 0, ant = shown.outputs.indexOf("ant") >= 0, rower, hr, out, antOut;
     var i = (c && c.input) || {}, name = LABELS[shown.input], bpm = live && live.heart_rate > 0 ? live.heart_rate + " bpm" : "";
+    var fec = shown.input === "fec";      // the stick listens to the rower
     if (!running) {
-      rower = shown.input !== "s4" ? start : sys.s4 || sys.s4_usb ? ["", "Plugged in"] : ["none", "Not plugged in"];
+      rower = fec && !sys.ant_dongle ? ["bad", "No USB stick found"] : ["s4", "pmusb"].indexOf(shown.input) < 0 ? start : (shown.input === "s4" ? sys.s4 || sys.s4_usb : sys.pm5_usb) ? ["", "Plugged in"] : ["none", "Not plugged in"];
       out = !(sys.bluetooth_adapters || []).length ? ["bad", "No Bluetooth found"] : ["", "Ready"];
       antOut = !sys.ant_dongle ? ["bad", "No USB stick found"] : ["", "Ready"];
-      hr = ant && sys.ant_dongle ? start : ["none", shown.input === "sr" ? "Needs ANT+" : "From the rower"];
+      hr = (ant || fec) && sys.ant_dongle ? start : ["none", shown.input === "sr" ? "Needs ANT+" : "From the rower"];
     } else if (!c) {           // starting, or an older rower program without connection data
       rower = live ? ["ok", "Receiving"] : wait;
       out = antOut = wait;
@@ -242,14 +247,14 @@
       rower = { searching: ["warn", "Searching…"], connecting: ["warn", "Connecting…"], lost: ["bad", "Lost, reconnecting…"], resting: ["", "Resting, row to reconnect"],
                 connected: i.data_age_s == null || i.data_age_s > 5 ? ["ok", "Connected, no data yet"] : ["ok", "Connected"] }[i.state] || (live ? ["ok", "Receiving"] : wait);
       if (i.drops) rower = [rower[0], rower[1] + " (" + i.drops + (i.drops === 1 ? " drop)" : " drops)")];
-      var b = c.ble || {}, a = c.ant || {}, h = c.hr || {};
+      var b = c.ble || {}, a = c.ant || {}, h = c.hr || {}, listens = a.enabled || a.state === "listening";
       out = b.clients && b.clients.length ? ["ok", b.clients.join(", ")] : ["", "Nothing connected"];
       antOut = { starting: ["warn", "Starting…"], error: ["bad", "Error, see the log"], broadcasting: a.watch_heard ? ["ok", "Watch heard"] : ["", "Broadcasting"] }[a.state] || wait;
       if (bpm) hr = ["ok", bpm + (h.source === "rower" ? " from the rower" : "")];
-      else if (h.choice === "ant" && !a.enabled) hr = ["warn", "Strap chosen, but ANT+ is off"];
-      else hr = a.enabled && a.hr_strap ? ["warn", "Strap paired, no beat"] : ["none", "No signal"];
+      else if (h.choice === "ant" && !listens) hr = ["warn", "Strap chosen, but ANT+ is off"];
+      else hr = listens && a.hr_strap ? ["warn", "Strap paired, no beat"] : ["none", "No signal"];
     }
-    var rows = [[name, rower], ["Heart rate", hr], ["Bluetooth", ble ? out : ["none", "Not used"]], ["ANT+", ant ? antOut : ["none", "Not used"]]];
+    var rows = [[name, rower], ["Heart rate", hr], ["Bluetooth", ble ? out : ["none", "Not used"]], ["ANT+", ant ? antOut : ["none", fec ? "From the rower to the watch" : "Not used"]]];
     Feel.chain(rows.map(function (r) {
       return '<li class="' + r[1][0] + '"><i aria-hidden="true"></i><b>' + esc(r[0]) + "</b><span>" + esc(r[1][1]) + "</span></li>";
     }).join(""));
@@ -257,8 +262,8 @@
 
   // --- Devices view: a card for the rower and one for the strap; the page below
   // them is about the one that is picked ---
-  var KIND = { ftms: "FTMS rower", sr: "SmartRow", hr: "Heart rate strap", s4: "WaterRower over USB" };
-  var DEV = { rower: { scan: "bt", kinds: ["s4", "sr", "ftms"], q: "Which rower to use", tip: "Pull the handle first, so the rower wakes up." },
+  var KIND = { ftms: "FTMS rower", fec: "ANT+ rower", pmusb: "Concept2 over USB", pmble: "PM5 over Bluetooth", sr: "SmartRow", hr: "Heart rate strap", s4: "WaterRower over USB" };
+  var DEV = { rower: { scan: "bt", kinds: ROWERS, q: "Which rower to use", tip: "Pull the handle first, so the rower wakes up." },
               hr: { scan: "ant", kinds: ["hr"], q: "Which strap to use", tip: "Put the strap on first, it only sends when it is worn." } };
   var devSel = "rower", devEdit = null, devError = "", scanStop = false;   // scanStop: the connection is being stopped for a scan
 
@@ -288,6 +293,7 @@
     if (!c) {
       if (running) return [LABELS[kind], "warn", "Waiting…"];
       if (kind === "s4") return [LABELS.s4, "", s4 ? "Plugged in" : "Not plugged in"];
+      if (kind === "pmusb") return [st.system.pm5_usb || LABELS.pmusb, "", st.system.pm5_usb ? "Plugged in" : "Not plugged in"];
       var fav = store.modes.rower !== "auto" && savedOf(store, [kind])[0];
       return [fav ? fav.nick : LABELS[kind], "", "Connects at the next start"];
     }
@@ -298,9 +304,10 @@
     if (input.state === "resting") return [who, "", "Resting, row to reconnect"];
     return ["Not found yet", "warn", rm.wanted && rm.wanted.length ? "Looking for " + rm.wanted.join(", ") : "Searching…"];
   }
+  function strapOff(st) { var s = shownChoice(st); return s.input !== "fec" && s.outputs.indexOf("ant") < 0; }  // the stick isn't used
   function hrCard(st, store, c, running) {
-    var a = c && c.ant, bpm = running && st.live && st.live.values ? st.live.values.heart_rate : 0, off = shownChoice(st).outputs.indexOf("ant") < 0;
-    if (!a || !a.enabled) {
+    var a = c && c.ant, bpm = running && st.live && st.live.values ? st.live.values.heart_rate : 0, off = strapOff(st);
+    if (!a || !(a.enabled || a.state === "listening")) {
       var fav = store.modes.hr !== "auto" && savedOf(store, ["hr"])[0];
       return [fav ? fav.nick : "Any strap", "", off ? "Not used, ANT+ is off" : running ? "Waiting…" : "Connects at the next start"];
     }
@@ -329,13 +336,13 @@
     // what this session or the last scan found, on top of the saved ones
     var rows = devSel === "hr" ? hrFound(st, c, running, scan) : rowerFound(st, c, running, scan);
     var used = {};
-    rows.forEach(function (r) { r.saved = r.kind === "hr" || r.kind === "s4" ? savedById(store, r.id) : savedRower(store, r.kind, r.address, r.name); if (r.saved) used[r.saved.id] = true; });
+    rows.forEach(function (r) { r.saved = r.kind === "hr" || cable(r) ? savedById(store, r.id) : savedRower(store, r.kind, r.address, r.name); if (r.saved) used[r.saved.id] = true; });
     var searched = !running && scan.state === "done" && !scan.cancelled, looking = scan.state === "running", left = Math.max(0, Math.ceil(scan.seconds - (st.time - scan.started)));
     savedOf(store, dev.kinds).forEach(function (d) {
-      if (!used[d.id]) rows.push({ kind: d.kind, name: d.name, saved: d, far: d.kind === "s4" ? "Not plugged in" : searched ? "Not in range" : "" });
+      if (!used[d.id]) rows.push({ kind: d.kind, name: d.name, saved: d, far: cable(d) ? "Not plugged in" : searched && d.kind !== "fec" ? "Not in range" : "" });
     });
     rows.sort(function (a, b) { return rank(b) - rank(a); });
-    var no = running ? (devSel === "hr" && shownChoice(st).outputs.indexOf("ant") < 0 ? "ANT+ is off in this session." : "Nothing found yet.") : scan.state === "running" ? "" :
+    var no = running ? (devSel === "hr" && strapOff(st) ? "ANT+ is off in this session." : "Nothing found yet.") : scan.state === "running" ? "" :
       scan.state === "done" ? "Nothing found. " + dev.tip : devSel === "hr" && !st.system.ant_dongle ? "No ANT+ USB stick found." : "Nothing saved yet. Press Scan to look for what is nearby.";
     Feel.found(function () { setHtml("dev-list", rows.map(devRow).join("") || (no ? '<li class="empty">' + no + "</li>" : "")); }, scan);
 
@@ -352,14 +359,15 @@
     var error = devError || (scan.state === "error" ? "Scan failed: " + scan.error : "");
     setText("dev-error", error); $("dev-error").hidden = !error;
   }
+  function cable(r) { return r.kind === "s4" || r.kind === "pmusb"; }
   function rank(r) { return (r.inuse ? 4 : 0) + (r.saved && r.saved.default ? 2 : 0) + (r.saved ? 1 : 0); }
 
   function devRow(r) {
-    var d = r.saved, id = r.kind === "hr" ? "#" + (r.number || d.ant_number) : r.kind === "s4" ? r.detail || "USB cable" :
+    var d = r.saved, id = r.kind === "hr" ? "#" + (r.number || d.ant_number) : cable(r) ? r.detail || "USB cable" : r.kind === "fec" ? "#" + (r.address || d.address) :
       (d ? d.match === "name" : r.changing) ? "found by its name" : r.address || d.address;
     var detail = KIND[r.kind] + ", " + id + (d && d.nick !== d.name ? ", " + d.name : "") + (r.more ? ", " + r.more : "");
     var button = '<button type="button" class="key' + (d ? '" data-act="edit" data-id="' + esc(d.id) + '" aria-expanded="' + (devEdit === d.id) + '">' + (devEdit === d.id ? "Close" : "Edit") : ' save" ' + r.save + ">Save") + "</button>";
-    return '<li><div class="line">' + bars(r.kind === "s4" && !r.far ? -50 : r.rssi) + '<div class="grow"><b>' + esc(d ? d.nick : r.name) + "</b>" + (d && d.default ? "<em>★ Default</em>" : "") + (r.inuse ? '<em class="use">In use</em>' : "") +
+    return '<li><div class="line">' + bars(cable(r) && !r.far ? -50 : r.rssi) + '<div class="grow"><b>' + esc(d ? d.nick : r.name) + "</b>" + (d && d.default ? "<em>★ Default</em>" : "") + (r.inuse ? '<em class="use">In use</em>' : "") +
       "<small>" + esc(detail) + (r.far ? ' <span class="far">' + r.far + "</span>" : "") + "</small></div>" + button + "</div>" +
       (d && devEdit === d.id ? '<div class="keys more">' + [["rename", "Rename", ""], ["default", "Make it the default", ""], ["remove", "Remove", " danger"]].map(function (x) {
         return x[0] === "default" && d.default ? "" : '<button type="button" class="key' + x[2] + '" data-act="' + x[0] + '" data-id="' + esc(d.id) + '">' + x[1] + "</button>";
@@ -382,6 +390,7 @@
     var s4 = st.system.s4 || (st.system.s4_usb ? { port: st.system.s4_usb } : null);
     if (s4) rows.unshift({ kind: "s4", id: "s4-" + String(s4.serial || "USB").toLowerCase(), name: LABELS.s4, inuse: input.kind === "s4" && input.state === "connected",
       detail: s4.port, save: saveAttrs("s4", { address: s4.serial || "USB", name: LABELS.s4 }) });
+    if (st.system.pm5_usb) rows.unshift({ kind: "pmusb", id: "pmusb", name: st.system.pm5_usb, inuse: input.kind === "pmusb" && input.state === "connected", save: saveAttrs("pmusb", { address: "USB", name: st.system.pm5_usb }) });
     return rows;
   }
   function hrFound(st, c, running, scan) {
@@ -1252,7 +1261,7 @@
     }).join("") + "</div></div>";
   }
 
-  function forceOf(d) { return d.rowing && d.rowing.force; }   // only from a SmartRow
+  function forceOf(d) { return d.rowing && d.rowing.force; }   // only from a SmartRow or a PM5
 
   function forceChart(force, type) {  // the average stroke, over the way of the handle
     var a = force.avg, W = 206, left = a.peak < 1000 ? 30 : 36, base = 88, long = Math.max(CURVE_M, a.len), blocks = BLOCKS[type];
@@ -1271,7 +1280,7 @@
   function forceNumbers(force, type) {  // the average stroke over the strongest one, and their numbers side by side
     var a = force.avg, b = force.best;
     function line(name, one, two) { return "<div><span>" + name + "</span><b>" + one + "</b><b>" + two + "</b></div>"; }
-    return "<section>" + heading("Average force curve in newtons") + NOW + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (BLOCKS[type] ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
+    return "<section>" + heading("Average force curve in newtons") + NOW + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (type === "steps" ? ", without easy steps" : BLOCKS[type] ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
       line("Peak force", a.peak + " N", b.peak + " N") + line("Peak comes at", a.at + " %", b.at + " %") +
       line("Stroke length", Math.round(a.len * 100) + " cm", Math.round(b.len * 100) + " cm") + line("Work per stroke", a.work + " J", b.work + " J") + "</div></section>";
   }
@@ -1460,7 +1469,7 @@
     fact("Sent to", (d.outputs || []).map(function (o) { return LABELS[o] || esc(o); }).join(" and "));
     fact("Strokes", d.strokes && thousands(d.strokes));
     fact("Calories", d.kcal && d.kcal + " kcal");
-    fact("VO2max", d.vo2max ? d.vo2max.toFixed(1) + " ml/kg/min" : d.vo2max_why && '<span class="why">' + esc(d.vo2max_why) + "</span>");
+    fact(d.vo2max ? "VO2max *" : "VO2max", d.vo2max ? d.vo2max.toFixed(1) + " ml/kg/min" : d.vo2max_why && '<span class="why">' + esc(d.vo2max_why) + "</span>");
     fact("Average power", d.avg_watts && d.avg_watts + " W");
     fact("Max power", d.max_watts && d.max_watts + " W");
     fact("Power per kg", kg && kg + " W/kg");
@@ -1489,7 +1498,7 @@
         (s.full && paces.length > 1 && worst > best ? (s.pace_s === best ? "best" : s.pace_s === worst ? "worst" : "") : "") + '" style="width: ' + w.toFixed(0) + '%"></i></span><span>' +
         clock(s.total_s) + "</span><span>" + spmOf(s.spm) + "</span><span>" + (s.watts || dash) + "</span><span>" + (s.hr || dash) + "</span></div>";
     });
-    return "<section>" + heading("All numbers") + '<dl class="facts">' + facts.join("") + "</dl></section>" + (splits.length ? "<section>" + heading("500 m splits") + table + "</section>" : "");
+    return "<section>" + heading("All numbers") + '<dl class="facts">' + facts.join("") + "</dl>" + (d.vo2max ? '<p class="hint vosrc">' + vo2Source(d.vo2max_sex) + "</p>" : "") + "</section>" + (splits.length ? "<section>" + heading("500 m splits") + table + "</section>" : "");
   }
 
   function zoneLines(z, which) {  // highest zone first, as in Garmin Connect
@@ -1499,7 +1508,7 @@
       var n = i + start, share = Math.round(100 * sec / total);
       if (n === 0 && !sec) return;
       var from = i ? z.highs[i - 1] + 1 : 0, last = i === z.time_s.length - 1;
-      rows.push('<div class="zline"><span>' + (n === 0 ? "Below 1" : "Zone " + n) + '</span><span class="zfrom">' + (!i ? "up to " + z.highs[0] : last ? "from " + from : from + " to " + z.highs[i]) + (which === "h" ? " bpm" : " W") + '</span><span class="meter"><i class="' + which + "z" + n + '" style="width: ' + (100 * sec / most).toFixed(1) + '%"></i></span><b>' + clock(sec) + "</b><span>" + (sec && !share ? "&lt;1" : share) + " %</span></div>");
+      rows.push('<div class="zline' + (which === "p" ? " named" : "") + '"><span>' + (n === 0 ? "Below 1" : which === "p" ? "<i>Zone </i>" + n + " " + POWER_NAMES[i] : "Zone " + n) + '</span><span class="zfrom">' + (!i ? "up to " + z.highs[0] : last ? "from " + from : from + " to " + z.highs[i]) + (which === "h" ? " bpm" : " W") + '</span><span class="meter"><i class="' + which + "z" + n + '" style="width: ' + (100 * sec / most).toFixed(1) + '%"></i></span><b>' + clock(sec) + "</b><span>" + (sec && !share ? "&lt;1" : share) + " %</span></div>");
     });
     return rows.reverse().join("");
   }
@@ -1661,8 +1670,7 @@
     if (drawn && mPart !== "water" && !due.some(function (c) { return partOf(c) === mPart; })) mPart = due[0] ? partOf(due[0]) : "water";
     setText("m-next", next ? "Next: " + next.label : r.type ? "Checks" : "First");
     setText("m-when", next ? dueText(next) : r.type ? "All off" : "Pick your rower");
-    var h = r.duration_s / 3600;
-    setHtml("m-odo", stat(thousands(r.odometer_m), "m", "Rowed on this rower") + stat(h >= 10 ? thousands(h) : h.toFixed(1), "h", "Time") + stat(thousands(r.strokes), "", "Strokes"));
+    setHtml("m-odo", stat(thousands(r.odometer_m), "m", "Rowed on this rower") + stat(thousands(r.strokes), "", "Strokes"));
     setHtml("m-main", !r.type ? pickType(r) : mEdit.rower ? rowerForm(r) : mEdit.water ? waterForm(r) : mEdit.checks ? checksForm(r) : drawn ? partInfo(r, due) : checksList(due));
     if (drawn) { setHtml("m-stage", rowerDrawing(r, due)); Feel.drawn(r.id, isWater(r) ? "water" : "fan"); }
     setHtml("m-side", r.type ? rowerFacts(r) : "");
@@ -1814,8 +1822,7 @@
       var p = parts[id], a = p.at;
       return '<g data-part="' + id + '" class="' + (id === "water" ? water : by[id].state) + '"><path class="wide" d="M' + p.from + "L" + a + '"/><path class="narrow" d="M' + p.narrow + "L" + a + '"/><circle cx="' + a[0] + '" cy="' + a[1] + '" r="9"/></g>';
     }).join("") + "</svg>";
-    var h = r.duration_s / 3600;
-    return '<dl class="stats modo">' + stat(thousands(r.odometer_m), "m", "Rowed on this rower, in " + (h >= 10 ? thousands(h) : h.toFixed(1)) + " hours") + "</dl>" + '<div class="mdraw">' + svg + '</div><div class="mtags">' + ids.map(function (id) {
+    return '<dl class="stats modo">' + stat(thousands(r.odometer_m), "m", "Rowed on this rower") + "</dl>" + '<div class="mdraw">' + svg + '</div><div class="mtags">' + ids.map(function (id) {
       var c = by[id], days = r.days_in_tank;
       return '<button type="button" class="mtag at-' + parts[id].place + " " + (c ? c.state : water) + '" data-part="' + id + '" aria-pressed="' + (mPart === id) + '"><span>' + (several[id] ? TOGETHER[id] : c ? esc(c.label) : "Water") + "</span><b>" +
         (c ? dueText(c) : days === null ? "Date not set" : days + (days === 1 ? " day old" : " days old")) + "</b></button>";
@@ -2249,11 +2256,10 @@
 
   function athError(msg) { var el = $("ath-error"); el.textContent = msg || ""; el.hidden = !msg; }
   // Power zones of the FTP typed in the form (the same split the rower process uses)
-  var PZ_PCT = [49, 68, 82, 94, 108, 135];   // Garmin default
   function renderPowerZones() {
     var ftp = Number($("ath-form").elements.ftp.value);
     if (!(ftp >= 30)) { setHtml("ath-pz", '<span class="muted small">Enter an FTP to see your 7 power zones.</span>'); return; }
-    var w = PZ_PCT.map(function (p) { return Math.floor(ftp * p / 100 + 0.5); }), rows = [];
+    var w = POWER_ZONES.map(function (p) { return Math.floor(ftp * p / 100 + 0.5); }), rows = [];
     for (var z = 1; z <= 7; z++) {     // low to high, like the heart rate zone fields above
       var lo = z === 1 ? 0 : w[z - 2] + 1, hi = z === 7 ? null : w[z - 1];
       rows.push('<span class="pz"><i class="pz' + z + '"></i>Z' + z + " " + (z === 1 ? "up to " + hi : hi === null ? "over " + w[5] : lo + "–" + hi) + " W</span>");

@@ -150,7 +150,10 @@ sudo usermod -a -G bluetooth "$CURRENT_USER"
 # new Bluetooth dongles can come up rfkill soft-blocked; let the bluetooth group lift that
 # (PiRowFlo runs "rfkill unblock" before it uses a radio)
 echo 'KERNEL=="rfkill", GROUP="bluetooth", MODE="0664"' | sudo tee /etc/udev/rules.d/99-pirowflo-rfkill.rules > /dev/null
+# a Concept2 monitor on a USB cable (input "PM5 USB cable")
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="17a4", MODE="0666"' | sudo tee /etc/udev/rules.d/99-pirowflo-pm5.rules > /dev/null
 sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=misc --sysname-match=rfkill || true
+sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=17a4 || true
 sudo usermod -a -G dialout "$CURRENT_USER"
 
 echo " "

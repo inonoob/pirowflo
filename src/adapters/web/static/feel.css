@@ -206,7 +206,7 @@ button.me { font: inherit; font-weight: 600; max-width: 10.5rem; } .me .chev { w
 #view-connections:not(.there) { opacity: 0; }
 /* a rower without a drawing: its sensors side by side; three sensors on a phone leave no room for the link */
 .nodraw .rwdraw, .nodraw .rwleads { display: none; } .rwstage.nodraw { height: auto; } .nodraw .rwtags { position: static; width: auto; flex-direction: row; margin-top: 1rem; } .nodraw .rwtag { flex: 1; max-width: 14rem; }
-@media (max-width: 700px) { .three .rwadd { display: none; } }
+@media (max-width: 700px) { .three .rwadd { display: none; } .four .rwtags { flex-wrap: wrap; } .four .rwtag { flex-basis: calc(50% - 0.25rem); } }
 .rwname small:empty { display: none; }
 #stage [data-tabs] button { flex: 1 1 auto; min-width: 0; }
 /* Maintenance with two or more rowers: the name of the rower is a drop-down, the same one as on Connections */
@@ -275,3 +275,4 @@ button.me { font: inherit; font-weight: 600; max-width: 10.5rem; } .me .chev { w
 .stage .preset { line-height: 1.1; } .stage select[data-pick="rule"], .stage select[data-pick="against"] { width: 100%; }
 /* Trainings: the name, and below it what was rowed */
 #td-title, #tf-title { min-width: 0; overflow-wrap: anywhere; } #td-title small, #tf-title small { display: block; margin-top: 0.15rem; font-size: 1.0625rem; font-weight: 400; line-height: 1.3; color: var(--soft); }
+.six .rwadd { display: none; } .six .rwtags { gap: 0.5rem; }

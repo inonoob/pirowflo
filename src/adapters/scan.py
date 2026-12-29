@@ -10,7 +10,7 @@ function that gets the list), so the page shows a device at once and not after 3
 Bluetooth: BlueZ discovery over D-Bus, no main loop needed: discovery runs for SCAN_S and the
 devices BlueZ saw with a signal (RSSI) are read, every LOOK_S and at the end. FTMS rowers are recognised by the FTMS
 service (0x1826, machine type rower) or, without it, by a known rower name (ftms/rowernames.py),
-SmartRow pulleys by their name ("SmartRow...") or, when
+a PM5 by its own service or its name (pm5/), SmartRow pulleys by their name ("SmartRow...") or, when
 BlueZ has no name for them yet, by their service 0x1234 or manufacturer id 0x1234 in the
 advertisement. Every device heard is logged, so a scan that finds nothing can be checked in the
 web page's log card or with `journalctl -u pirowflo-web`. A rower with a changing (private)
@@ -48,9 +48,10 @@ EXT_RSSI = 0x40
 # --- Bluetooth ------------------------------------------------------------------------------
 
 def classify(name, uuids, service_data, manufacturer_data=None):
-    """"sr", "ftms" or None for a Bluetooth device."""
+    """"sr", "ftms", "pmble" (a PM5's own service) or None for a Bluetooth device."""
     from adapters.ftms.rowerdata import is_rower
     from adapters.ftms.rowernames import is_known_rower, is_pulley_name
+    from adapters.pm5 import BASE_SERVICE_UUID, is_pm5
     if is_pulley_name(name):
         return "sr"
     # The SmartRow handle is an FTMS rower, not a pulley.
@@ -58,6 +59,8 @@ def classify(name, uuids, service_data, manufacturer_data=None):
             SMARTROW_SERVICE_UUID in uuids
             or SMARTROW_COMPANY_ID in [int(k) for k in (manufacturer_data or {})]):
         return "sr"
+    if is_pm5(name, uuids) and (BASE_SERVICE_UUID in uuids or FTMS_SERVICE_UUID not in uuids):
+        return "pmble"
     if FTMS_SERVICE_UUID in uuids and name != OWN_NAME:
         data = next((bytes(v) for k, v in service_data.items() if str(k).lower() == FTMS_SERVICE_UUID), None)
         return "ftms" if is_rower(data) else None

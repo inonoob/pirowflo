@@ -79,6 +79,8 @@ def _device_property(device, name, default=None):
 
 class FTMSRower(gatt.Device):
 
+    LABEL = "FTMS rower"
+
     def __init__(self, mac_address, manager):
         super().__init__(mac_address=mac_address, manager=manager)
         self._callbacks = set()
@@ -120,16 +122,16 @@ class FTMSRower(gatt.Device):
 
     def connect_succeeded(self):
         super().connect_succeeded()
-        logger.info("Connected to FTMS rower [%s]", self.mac_address)
+        logger.info("Connected to %s [%s]", self.LABEL, self.mac_address)
 
     def connect_failed(self, error):
         super().connect_failed(error)
-        logger.error("Connection to FTMS rower failed [%s]: %s", self.mac_address, error)
+        logger.error("Connection to %s failed [%s]: %s", self.LABEL, self.mac_address, error)
         self._set_lost()
 
     def disconnect_succeeded(self):
         super().disconnect_succeeded()
-        logger.error("FTMS rower disconnected [%s]", self.mac_address)
+        logger.error("%s disconnected [%s]", self.LABEL, self.mac_address)
         self._set_lost()
 
     def services_resolved(self):
@@ -255,14 +257,16 @@ class FTMSRowerManager(gatt.DeviceManager):
     """Discovers devices that advertise the FTMS service, later also known rowers by name, and
     picks the first rower."""
 
+    KIND, LABEL, PIN = "ftms", FTMSRower.LABEL, "PIROWFLO_FTMS_DEVICE"
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.lock = threading.Lock()
         self.found = None
-        self.pin = os.environ.get("PIROWFLO_FTMS_DEVICE", "").strip()
+        self.pin = os.environ.get(self.PIN, "").strip()
         self.local = _local_addresses()
         self.skipped = set()
-        self.chooser = devices.RowerChooser("ftms")
+        self.chooser = devices.RowerChooser(self.KIND)
         self.fallback_name = None
         self.by_name = False        # also take rowers that don't advertise the FTMS service
         self.search_start = time.monotonic()
@@ -327,7 +331,7 @@ class FTMSRowerManager(gatt.DeviceManager):
             if self.found:
                 return
             self.found = address
-        logger.info("Found FTMS rower %s [%s]", name, address)
+        logger.info("Found %s %s [%s]", self.LABEL, name, address)
         connstatus.set_input("connecting", name=name, address=address)
         self.stop()
 

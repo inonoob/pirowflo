@@ -18,6 +18,8 @@ flowchart LR
     SR["SmartRow pulley"] -- BLE --> Pi
     FTMS["Any other FTMS rower"] -- "BLE (FTMS)" --> Pi
     SRA["SmartRow pulley"] -- SmartRow --> APP["SmartRow app<br/>FTMS rebroadcast"] -- "BLE (FTMS)" --> Pi
+    PM5["ANT+ rower,<br/>e.g. Concept2 PM5"] -- "ANT+ (FE)" --> Pi
+    C2["Concept2 PM5"] -- "USB (CSAFE) or its own BLE service" --> Pi
     Pi["Raspberry Pi<br/>running PiRowFlo"] -- BLE --> Apps["Apps<br/>Kinomap, CityRow Go,<br/>Coxswain, Holofit, ..."]
     Pi -- ANT+ --> Watch["Garmin watch"]
 ```
@@ -41,13 +43,13 @@ and then `http://localhost:9001` in the browser on your computer. From the conso
 it inside the venv:
 
     cd ~/pirowflo
-    venv/bin/python3 src/waterrowerthreads.py -i {s4,sr,ftms} [-b] [-a]
+    venv/bin/python3 src/waterrowerthreads.py -i {s4,sr,ftms,fec,pmusb,pmble} [-b] [-a]
 
 | Option | Meaning |
 |---|---|
-| `-i s4` / `-i sr` / `-i ftms` | input: S4 monitor over USB, SmartRow pulley, or FTMS rower over Bluetooth |
+| `-i s4` / `-i sr` / `-i ftms` / `-i fec` / `-i pmusb` / `-i pmble` | input: S4 monitor over USB, SmartRow pulley, FTMS rower over Bluetooth, a rower over ANT+, or a Concept2 PM5 over USB or over its own Bluetooth |
 | `-b` | send the data over BLE |
-| `-a` | send the data over ANT+ |
+| `-a` | send the data over ANT+ (not with `-i fec`: that rower sends ANT+ itself) |
 | `-h` | show the help |
 
 Example, S4 monitor sent over BLE and ANT+: `venv/bin/python3 src/waterrowerthreads.py -i s4 -b -a`
@@ -85,6 +87,8 @@ again from `services/supervisord.conf.orig`, so add your settings again after an
 | `PIROWFLO_FTMS_SERVICE` | the one that sends data | which FTMS service to use if the device has several |
 | `PIROWFLO_SMARTROW_REST_S` | `600` | seconds without rowing before PiRowFlo lets go of the SmartRow so it can switch off; `0` keeps it connected |
 | `PIROWFLO_ANT_DEVICE_NUMBER` | from `/etc/machine-id` | ANT+ device number of the rower, stable per Pi. Watches paired with the old fixed number 57591 have to pair again |
+| `PIROWFLO_ANT_ROWER_DEVICE` | first ANT+ rower heard | ANT+ device number of the rower to listen to (`-i fec`) |
+| `PIROWFLO_PM5_DEVICE` | first PM5 found | Bluetooth address or name of the PM5 to use (`-i pmble`) |
 | `PIROWFLO_ANT_HRM_DEVICE` | `0` (first strap found) | device number of the ANT+ heart rate strap to use |
 
 Without a USB dongle, the built-in radio does both the BLE output and the rower connection.
@@ -95,6 +99,12 @@ hci numbers change after a reboot.
 Other settings:
 
 - **Heart rate:** with FTMS input it comes from the rower (or its Heart Rate service), otherwise from an ANT+ strap.
+- **ANT+ rower:** `src/adapters/ant/antrower.py` listens to pages 16, 18, 22 and 80 of the ANT+ FE profile. The totals are
+  rolling bytes, so they count from the first message. Written from the profile, not tested on a real rower yet.
+- **Concept2 PM5:** `src/adapters/pm5`. `csafe.py` has the USB frames, `usbrower.py` asks the monitor about ten times a second,
+  `blerower.py` listens to its own Bluetooth service, and `monitor.py` makes PiRowFlo's values of both. `install.sh` adds a
+  udev rule for USB vendor 17a4. The force curve comes as points in time and is spread evenly over the length of the pull.
+  Written from Concept2's documents, not tested on a real PM5 yet.
 - **Finding an FTMS rower:** by the FTMS service in its advertisement. If none is found in 10 seconds, also by the
   names in `src/adapters/ftms/rowernames.py`, for rowers that leave the service out. A rower that is still not found
   can be set by its MAC address with `PIROWFLO_FTMS_DEVICE`.

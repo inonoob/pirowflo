@@ -66,6 +66,10 @@ def clean_plan(body):
     if (body["type"] == "free") != (not out):
         raise ValueError("this training needs parts")
     plan, name = {"type": body["type"], "parts": out}, own.name_of(body.get("name"))
+    if body.get("test"):
+        if body["test"] != "ftp" or body["type"] != "time" or sum(p.get("s", 0) for p in out) != 1200:
+            raise ValueError("the FTP test takes 20 minutes")
+        plan["test"] = "ftp"                # see ftp.py
     return dict(plan, name=name) if name and body["type"] in BLOCKS else plan      # as it was saved, see own.py
 
 
@@ -357,6 +361,8 @@ def analyze(session, plan=None, athlete=None):
     }
     if plan.get("name"):
         out["name"] = plan["name"]
+    if plan.get("test") and done:
+        out["test"] = plan["test"]
     if parts and not whole:                 # where each part ended, for the laps of rowingfit.py
         out["parts"] = [[p["k"]] + list(e) for p, e in zip(parts, ends)]
         if len(ends) < len(parts):
@@ -401,7 +407,11 @@ def equal_time(seconds, metres, other):
 def vo2max(seconds, metres, athlete):
     """ml/kg/min estimated from an all-out row, or None without weight and sex.
 
-    Power of the equal 2.000 m time, then Jensen 2021 (men) or Klusiewicz-Faff 2003 (women)."""
+    Power of the equal 2.000 m time, then litres per minute from it:
+    men: Jensen et al. 2021, https://doi.org/10.1123/ijspp.2019-0932
+    women: Klusiewicz and Faff 2003, Biology of Sport 20, 181-194 (the formula is also in
+    https://pmc.ncbi.nlm.nih.gov/articles/PMC5260653)
+    The web pages name them too: vo2Source() in web/static/shared.js."""
     kg, sex = athlete.get("weight_kg"), athlete.get("sex")
     if not kg or not sex or seconds < VO2_MIN_S or metres < 1000:
         return None
@@ -499,6 +509,9 @@ def row(s):
     for key, new, old in (("pace", "pace_s", "pace_s"), ("watts", "watts", "avg_watts"), ("hr", "hr", "avg_hr"),
                           ("spm", "spm", "avg_spm"), ("kcal", "kcal", "kcal")):
         out[key] = r.get(new) or s.get(old) or 0
+    out.update(effort=s.get("ftp_effort"), ftp=(s.get("load") or {}).get("ftp"), kg=s.get("weight_kg"))      # for ftp.py and W/kg
+    if r.get("test"):
+        out.update(test=True, about="FTP test" + (", FTP %d W" % out["effort"]["ftp"] if out["effort"] else ""))
     if out["type"] in BLOCKS and out["same"]:
         out.update(_blocks(r), name=own.name_of(r.get("name")))
     if out["type"] == "free":
@@ -559,5 +572,6 @@ def history(rows, athlete):
         r["vo2max"] = max((v for _t, v in seen), default=None)
         r["vo2max_new"] = bool(own)
         r["vo2max_row"] = own                         # of this row alone, for the Progress page
+        r["kg"] = r.get("kg") or athlete.get("weight_kg")      # not kept with the oldest ones: today's
         out.append(r)
     return out

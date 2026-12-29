@@ -86,16 +86,20 @@
   function wattsOf(pct) { return Math.round(ftp() * pct / 100); }
   function paceAt(pct) { return ftp() ? 500 / Math.cbrt(ftp() * pct / 100 / 2.8) : 0; }
   function pctOf(pace) { return ftp() ? between(Math.round(2.8 * Math.pow(500 / pace, 3) / ftp() * 20) * 5, 20, 150) : 80; }
+  // The power zone of a step, 0 to 6. The exact power of a pace counts, -1 without an FTP.
+  function stepZone(x, on) { return on ? powerZone(x.pct, 100) : ftp() ? powerZone(2.8 * Math.pow(500 / x.pace, 3), ftp()) : -1; }
   function byPower(c) { return (c || cfg()).by === "power"; }
-  function pctText(pct) { return pct + " %" + (ftp() ? '<i style="font-size: 0.43em; margin-left: 0.2em">' + wattsOf(pct) + " W</i>" : ""); }
+  function pctText(pct) {
+    return pct + ' %<i style="display: inline-block; font-size: 0.43em; line-height: 1.15; margin-left: 0.4em; text-align: left">' + (ftp() ? wattsOf(pct) + " W<br>" : "") + "zone " + (powerZone(pct, 100) + 1) + "</i>";
+  }
   // as E.build, with the power of each part
   function build(type, c) {
     var on = c.by === "power", out;
     if (type === "steps") {
       var most = c.list.reduce(function (a, x) { return Math.max(a, x.pct); }, 100);
       return c.list.map(function (x, i) {
-        var pace = on ? paceAt(x.pct) : x.pace, pct = on ? x.pct : pctOf(x.pace);
-        return { k: "work", low: pct < 75, name: "Step " + (i + 1) + " of " + c.list.length, s: x.s || 0, m: x.m || 0, h: Math.min(100, 12 + 88 * pct / most), est: x.s || x.m / (500 / (pace || 150)),
+        var pace = on ? paceAt(x.pct) : x.pace, pct = on ? x.pct : pctOf(x.pace), zone = stepZone(x, on);
+        return { k: "work", low: zone === 0 || zone === 1, zone: zone, name: "Step " + (i + 1) + " of " + c.list.length, s: x.s || 0, m: x.m || 0, h: Math.min(100, 12 + 88 * pct / most), est: x.s || x.m / (500 / (pace || 150)),
           pace: pace, pct: on ? x.pct : 0, w: on ? wattsOf(x.pct) : 0, key: "s" + i, own: false, tag: on ? x.pct + " %" : clock(x.pace) };
       });
     }
@@ -233,7 +237,7 @@
     if (status.program.state === "RUNNING" && i.state === "connected") return ["ok", kind === "sr" ? "Put the handle back first" : "Rower connected"];
     if (i.state === "resting") return ["wait", "The rower is asleep, pull to wake it"];
     if (i.state === "lost") return ["wait", "Rower lost, reconnecting…"];
-    if (i.state === "searching") return ["wait", kind === "sr" ? "Pull the handle to wake the SmartRow" : kind === "s4" ? "Searching, check the USB cable" : "Searching for the rower…"];
+    if (i.state === "searching") return ["wait", kind === "sr" ? "Pull the handle to wake the SmartRow" : kind === "s4" || kind === "pmusb" ? "Searching, check the USB cable" : "Searching for the rower…"];
     return ["wait", "Connecting to the rower…"];
   }
   function chosen() {        // as picked on the Connections page
@@ -247,6 +251,9 @@
     }).catch(function (e) { st.error = e.message; }).then(function () { st.busy = false; render(); });
   }
 
+  // The FTP test: the button on the Progress page was tapped, and it is still 20 minutes
+  function isTest() { return !!st.test && st.type === "time" && cfg().min === 20; }
+
   function setupView() {
     if (st.type === "steps") st.sel = between(st.sel, 0, cfg().list.length - 1);
     var c = cfg(), list = parts(), T = st.type, est = E.planSeconds(list), estM = E.planMetres(list), aim = "";
@@ -258,6 +265,7 @@
       else aim = (byPower() && ftp() ? "At " + wattsOf(c.pct) + " W, about " + clock(paceAt(c.pct)) + " per 500 m," : "At " + clock(list[0].pace || 130)) + (isD ? " you finish in " + clock(est) : " you row " + metres(estM)) +
         (!rec ? ". No record yet, so this one sets it." : !dif ? ", the same as your record." : ", " + by + (isD ? (dif > 0 ? " faster" : " slower") : (dif > 0 ? " more" : " less")) + " than your record.");
     }
+    if (isTest()) aim = "<b style=\"font-weight: 600\">FTP test.</b> Row easily for 10 minutes first and save that row. Then tap Ready and row 20 minutes as hard as you can keep up.";
     return {
       side: screenSize.side, types: TYPES, type: T, preset: myOwn() ? -1 : presetIndex(), mine: mineView(), open: [ownList, saveBox].map(function (d) { return d.classList.contains("open"); }), rule: c.rule, parts: list, sel: P ? st.sel : -1, presetless: ownBest() ? clock(ownBest().average) : "", parted: T === "pyramid" || T === "hiit" || T === "steps", byPower: byPower(), noFtp: byPower() && !ftp(), ownSteps: T === "steps" ? ownSteps().map(function (x) { var o = stepNow(); return Object.assign(show(x, x[1] === "len" ? o.m || o.s : o[x[1]]), x[1] === "len" ? { swap: "unit", label: o.m ? "Distance" : "Time" } : {}); }) : null,
       presets: PRESETS[T].map(function (p) {
@@ -270,7 +278,7 @@
       }),
       against: KEEP[T] ? { off: st.alone, best: racesSelf(), has: !!ownBest(), name: "My current record", note: bestNote() } : T === "free" ? null : { off: st.alone, best: racesBest(), has: bestPace() > 0, name: T === "distance" || T === "time" ? "My current record" : "" }, steps2: steps[1].map(function (x) { return show(x, c[x[1]]); }),
       partSteps: partSteps(P).map(function (x) { return show(x, x[1] === "len" ? P.m || P.s : P[x[1]]); }),
-      partTitle: function (i) { return list[i].k === "rest" ? "Pause after " + list[i - 1].name.toLowerCase() : list[i].name; },
+      partTitle: function (i) { return list[i].k === "rest" ? "Pause after " + list[i - 1].name.toLowerCase() : list[i].name + (list[i].zone >= 0 ? ", " + POWER_NAMES[list[i].zone] : ""); },
       isPause: !!P && P.k === "rest", isOwn: !!P && P.own, aim: aim, error: st.error, busy: st.busy, rower: rower[0], status: rower[1],
       total: T === "time" ? minutes(c.min) : clock(est) + (est < 3600 ? " min" : " h"),
       totalM: (T === "distance" ? "" : "about ") + metres(T === "distance" ? c.m : Math.round(estM / 100) * 100)
@@ -282,7 +290,7 @@
   }
 
   function start() {
-    var c = cfg(), list = parts(), target = amountOf(st.type, c), mode = trainerMode();
+    var c = cfg(), list = parts(), target = amountOf(st.type, c), mode = trainerMode(), test = isTest();
     if (rowerState()[0] !== "ok") return;
     fromTrainings = false;
     var self = racesSelf(), selfPaces = self ? ownBest().paces.slice() : [];
@@ -291,10 +299,10 @@
     st.busy = true; st.error = "";
     rowAt = Date.now();
     awake();         // in the tap itself: browsers may want one before a video plays
-    api("POST", "/api/rowing/start", { type: st.type, name: myName(),
+    api("POST", "/api/rowing/start", { type: st.type, name: myName(), test: test ? "ftp" : undefined,
       parts: list.map(function (p) { var k = p.low && hard ? "easy" : p.k; return p.s ? { k: k, s: p.s } : { k: k, m: p.m }; }) }).then(function (r) {
       run = E.newRun(st.type, list, record(st.type, target), r.plan.time);
-      run.name = V.esc(myName()) || planName(st.type, target); run.target = target; run.best = racesBest(); run.self = self; run.alone = st.alone;
+      run.name = test ? "FTP test, 20 min" : V.esc(myName()) || planName(st.type, target); st.test = false; run.target = target; run.best = racesBest(); run.self = self; run.alone = st.alone;
       if (mode === "live") {
         run.coach = T.coach([]);
         var mine = run;            // its easy strokes come from the saved rows, a slow Pi needs a moment for them
@@ -364,6 +372,8 @@
       hint = !target ? "easy, no target" : !pace ? name + clock(target) : !off ? (run.best ? "same as " : "on ") + name + clock(target) :
         Math.abs(off) + " s " + (off < 0 ? "faster" : "slower") + " than " + name + clock(target);
     } else if (waiting && target) hint = name + clock(target);
+    var power = waiting || !ftp() ? 0 : E.steadyPower(run, v.watts);
+    var pz = power ? powerZone(power, ftp()) : -1, lows = highs ? starts(highs.slice(1), highs[0]) : null, maxHr = data && data.athlete.max_hr;
     var hintW = "", dW = p && p.w ? (v.watts || 0) - p.w : 0;
     if (p && p.w && !run.best && !run.fin) hintW = waiting || !v.watts ? "target " + p.w + " W" : Math.abs(dW) <= p.w * 0.04 ? "on target " + p.w + " W" : Math.abs(dW) + " W " + (dW > 0 ? "above " : "below ") + p.w + " W";
     var line = b.line, input = status && status.live && status.live.connections && status.live.connections.input;
@@ -380,7 +390,8 @@
     return {
       W: screenSize.w, run: run, waiting: waiting || !live || live.strokes - run.base.strokes < 3, band: b, line: line, tap: tap, ready: waiting && !!live && up && !tap && !holds(), title: waiting && live ? run.name + ", start rowing" : run.name, titleShort: run.name,
       pace: pace ? clock(pace) : "–", hint: hintW && !run.self ? "&nbsp;" : hint, hintW: hintW, spm: v.spm ? v.spm.toFixed(1) : "–", ratio: v.ratio ? "1 : " + v.ratio.toFixed(1) : run.ratio ? "–" : "", race: E.race(run), watts: v.watts ? dots(v.watts) : "–", hr: hr || "–",
-      zone: zone, zoneStarts: highs ? starts(highs.slice(1), highs[0]) : null, maxHr: data && data.athlete.max_hr, view: st.view,
+      powerRoom: pz < 0 ? null : zoneRoom(power, pz, [0].concat(POWER_ZONES.map(function (x) { return Math.floor(ftp() * x / 100 + 0.5) + 1; })), 0, "W"),
+      hrRoom: zone < 0 ? null : zoneRoom(hr, zone, lows, maxHr, "bpm"), zone: zone, zoneStarts: lows, maxHr: maxHr, view: st.view,
       rower: man, always: always, tip: tip,
       average: run.d >= 5 ? clock(run.t / run.d * 500) : "–", split: run.split ? clock(run.split) : "–"
     };
@@ -515,7 +526,7 @@
         return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? E.gap(a) + " " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more"),
           shift: !q ? "same" : (q > 0 === isD ? "+" : "−") + (isD ? E.gap(a) : metres(a)) };      // the same for a phone
       }),
-      pacesName: isT ? "Pace per 500 m, every 5 minutes" : free || isD ? "Time for every 500 m" : "Pace per 500 m of the hard blocks",
+      pacesName: isT ? "Pace per 500 m, every 5 minutes" : free || isD ? "Time for every 500 m" : r.type === "steps" ? "Pace per 500 m without the easy steps" : "Pace per 500 m of the hard blocks",
       paceNames: r.paces.map(function (_, i) {       // where each bar ends; the last one can be shorter
         if (!isT && !isD && !free) return i + 1;
         var size = isT ? 300 : 500, all = isT ? r.time_s : r.distance_m, before = r.paces.length < 60 ? 0 : Math.max(0, Math.ceil(all / size) - 60);      // a long row keeps its last 60
@@ -527,7 +538,7 @@
     };
     v.long = beaten && earlier.length ? name + ", your record until " + day(beaten.start) : v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
     var line = rows().filter(function (x) { return x.start <= shown.start && x.vo2max && x.vo2max_new; }).slice(-8).map(function (x) { return x.vo2max; });
-    v.vo = { value: row.vo2max ? tenth(row.vo2max) : 0, isNew: !!row.vo2max_new, line: line,
+    v.vo = { value: row.vo2max ? tenth(row.vo2max) : 0, isNew: !!row.vo2max_new, line: line, sex: data && data.athlete.sex,
              why: whyNot(row) };
     return v;
   }
@@ -535,15 +546,17 @@
   // --- progress ------------------------------------------------------------------------------
 
   function tenth(v) { return v.toFixed(1); }
+  function cents(v) { return v.toFixed(2); }
 
   // [name, days, days per point]
   var RANGES = [["Week", 7, 1], ["Month", 30, 1], ["90 days", 91, 7], ["6 months", 182, 7], ["2 years", 730, 30.42]];
-  // sum: added up; span: the chart shows at least this much; fine: 10 for one decimal, axis: whole numbers there
+  // sum: added up; span: the chart shows at least this much; fine: 10 for one decimal, 100 for two; axis: fewer there
   var KPIS = [
     { key: "vo", name: "VO2max", unit: "", text: tenth, axis: dots, fine: 10, up: "higher", low: "lower", span: 6, of: function (r) { return r.vo2max_row; } },
     { key: "five", name: "Time rowed", unit: "min", text: dots, sum: true, of: function (r) { return r.t / 60; } },
     { key: "pace", name: "Average pace", unit: "", text: clock, up: "slower", low: "faster", span: 10, of: function (r) { return r.pace; } },
     { key: "watts", name: "Power", unit: "W", text: dots, up: "more", low: "less", span: 30, of: function (r) { return r.watts; } },
+    { key: "wkg", name: "Power per kg", unit: "W/kg", text: cents, axis: tenth, fine: 100, up: "more", low: "less", span: 0.4, of: function (r) { return r.kg && r.watts / r.kg; } },
     { key: "hr", name: "Heart rate", unit: "bpm", text: dots, up: "higher", low: "lower", span: 15, of: function (r) { return r.hr; } },
     { key: "spm", name: "Stroke rate", unit: "spm", text: tenth, axis: dots, fine: 10, up: "higher", low: "lower", span: 6, of: function (r) { return r.spm; } },
     { key: "m", name: "Distance rowed", unit: "m", text: dots, sum: true, of: function (r) { return r.m; } },
@@ -572,8 +585,30 @@
     if (type === "distance" && target) list[1] = { key: "five", name: metres(target) + " time", unit: "", text: clock, up: "slower", low: "faster", span: 60,
       of: function (r) { return r.done && r.t; } };
     else if (type === "time" && target) list[1] = { key: "five", name: "Distance in " + planName(type, target), unit: "m", text: dots, up: "more", low: "less", span: 200, of: function (r) { return r.done && r.m; } };
+    list.splice(1, 0, { key: "ftp", name: "FTP", unit: "W", text: dots, of: function () { return 0; } });      // see ftpView
     if (type === "free" || KEEP[type]) list[0] = { key: "vo", name: "Trainings", unit: "", text: dots, sum: true, count: true, of: function () { return 1; } };
     return list;
+  }
+
+  // The FTP (trainings/ftp.py on the Pi works it out): the hard rows that count, the FTP the zones use, the
+  // forecast. The same for every kind of training, and over 90 days at least: a hard row counts that long.
+  function ftpView(rg) {
+    var F = data && data.ftp, use = ftp(), now = Date.now() / 1000, days = Math.max(rg[1], 91), from = now - days * 86400;
+    if (!F) return { big: 0, tile: "not for Guest", from: "", head: "No FTP for Guest", text: "Pick yourself at the top before you row.", button: "" };
+    var n = F.now, pts = F.points.filter(function (p) { return p.start >= from; }), at = st.kpi === "ftp" && pts[st.pick] || null, shownOne = at || n;
+    var line = [], before = 0;      // the FTP in use: [when, watts] at every change
+    F.used.forEach(function (u) { if (u[0] < from) before = u[1]; else line.push(u); });
+    if (before) line.unshift([from, before]);
+    if (use) line.push([now, use]);
+    var minutes = function (s) { return s < 3600 ? s % 60 ? clock(s) + " min" : s / 60 + " min" : "1 h"; };
+    return {
+      big: at ? at.ftp : n ? n.ftp : use, best: n ? n.ftp : use, use: use, now: now, from: from, first: day(from), ahead: F.forecast, points: pts, pick: at ? st.pick : n ? pts.length - 1 : -1,
+      tile: n ? n.ftp === use ? "in use" : use ? use + " W in use" : "not in use yet" : use ? F.points.length ? "last test is old" : "not tested yet" : "not known yet",
+      line: line, sub: shownOne ? (shownOne.test ? "Test" : "From " + minutes(shownOne.s)) + " at " + shownOne.watts + " W, " + day(shownOne.start) : use ? "Typed in by you" + (F.points.length ? "" : ", not tested") : "Not known yet",
+      used: n && use ? n.ftp === use ? "Your zones use it" : "In use now: " + use + " W" : "",
+      head: "No hard row in the last 90 days", text: "Row 20 minutes as hard as you can keep up. Your FTP is about 95\u00a0% of that power. The forecast comes after three hard rows over at least four weeks.",
+      button: n && n.ftp !== use ? "Use " + n.ftp + " W" : "Row the 20 min test", act: n && n.ftp !== use ? "useftp" : "ftptest", error: st.error
+    };
   }
 
   function progressView() {
@@ -604,7 +639,7 @@
         return { points: all ? points : [], value: dots(all), sub: k.count && all ? (all / rg[1] * 7 < 1 ? "in this period" : (all / rg[1] * 7).toFixed(1) + " per week") : !all ? "nothing yet" : st.range ? dots(all / rg[1] * 7) + " " + k.unit + " per week" : n + (n === 1 ? " row" : " rows") };
       }
       if (!points.length) return { points: [], value: "–", sub: "nothing yet" };
-      var a = points[0], z = points[at] || points[points.length - 1], fine = k.fine || 1, d = (Math.round(z.v * fine) - Math.round(a.v * fine)) / fine, D = k.fine ? tenth(Math.abs(d)) : Math.abs(d);
+      var a = points[0], z = points[at] || points[points.length - 1], fine = k.fine || 1, d = (Math.round(z.v * fine) - Math.round(a.v * fine)) / fine, D = k.fine ? k.text(Math.abs(d)) : Math.abs(d);
       var amount = k.text === clock ? (D < 60 ? D + " s" : clock(D) + " min") : k.unit ? D + " " + k.unit : D;
       return { points: points, value: k.text(z.v), sub: points.length < 2 ? "only one so far" : z === a ? "the first in this period" : !d ? "no change" : amount + " " + (d > 0 ? k.up : k.low) };
     };
@@ -617,17 +652,21 @@
     };
     var list = kpiList(), K = list.filter(function (k) { return k.key === st.kpi; })[0] || list[0], I = info(K, st.pick), P = I.points;
     var v = {
-      W: screenSize.w, side: screenSize.side, ranges: RANGES.map(function (r) { return r[0]; }), range: st.range, kpi: st.kpi, name: K.name, value: I.value, average: average(K),
+      W: screenSize.w, side: screenSize.side, ranges: RANGES.map(function (r) { return r[0]; }), range: st.range, kpi: st.kpi, name: K.name + (K.key === "vo" && P.length ? " *" : ""), vo: K.key === "vo" && P.length > 0 && { sex: data.athlete.sex }, value: I.value, average: average(K),
       unit: P.length ? K.unit : "", under: K.name === "VO2max" ? "ml/kg/min" : "", sub: K.sum || P.length < 2 || !st.pick ? I.sub : I.sub + (I.sub === "no change" ? " since " + P[0].when : " than " + on(P[0])),
       note: K.low === "faster" ? "Lower in the chart is faster" : K.sum && !P[st.pick] ? "Total for the period" : "",
       empty: K.name === "VO2max" ? "No VO2max in this period.<br>" + whyNot().replace(/\. |, (?=as)/g, "$&<br>") : "Nothing in this period yet.",
       cats: catList(), cat: st.cat.split(":")[0], targets: targetList(), target: st.cat, kpis: list.map(function (k) { var n = info(k); return { key: k.key, name: k.name, unit: n.points.length ? k.unit : "", value: n.value, sub: n.sub }; })
     };
+    var f = ftpView(rg);
+    v.kpis.forEach(function (k) { if (k.key === "ftp") { k.unit = f.best ? "W" : ""; k.value = f.best || "–"; k.sub = f.tile; } });
+    if (K.key === "ftp") { v.ftp = f; return v; }
     if (!P.length) return v;
     var vs = P.map(function (p) { return p.v; }), lo = K.sum ? 0 : Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
     var gap = K.sum ? 0 : (K.span - (hi - lo)) / 2;      // never zoom in so far that ordinary ups and downs look dramatic
     if (gap > 0) { lo -= gap; hi += gap; }
     var by = 1, sizes = [1, 2, 5, 10, 15, 30, 60, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
+    if (K.fine === 100) sizes = [0.1, 0.2, 0.5].concat(sizes);
     sizes.some(function (q) { by = q; return Math.ceil(hi / q) - Math.floor(lo / q) <= 4; });
     lo = Math.floor(lo / by) * by; hi = Math.max(lo + by, Math.ceil(hi / by) * by);
     var grid = [], q, newest = P.length - 1, mid = Math.floor((N - 1) / 2), long = rg[2] > 30;
@@ -644,7 +683,7 @@
 
   // The page is drawn at a fixed size and scaled to the screen; what is left over is given to the drawing.
   var screenSize = { w: 1280, h: 800, side: 48, phone: false };
-  var HEIGHTS = { setup: [742, 784], sum: [788, 794], wait: [788, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
+  var HEIGHTS = { setup: [742, 784], sum: [788, 794], wait: [788, 844], prog: [762, 880], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
   var top = document.getElementById("top"), tabs = document.getElementById("tabs"), menu = document.getElementById("menu"), fitted = "";
   function openMenu(open) { tabs.classList.toggle("open", open); menu.setAttribute("aria-expanded", String(open)); }      // on a phone
   function fit() {
@@ -866,10 +905,10 @@
   // --- what the buttons do ---------------------------------------------------------------------
 
   var ACTIONS = {
-    type: function (t) { st.type = t; st.sel = -1; st.error = ""; setCfg({}); },
+    type: function (t) { st.test = false; st.type = t; st.sel = -1; st.error = ""; setCfg({}); },
     mine: function () { if (ownList.classList.contains("open")) { shut(ownList); return; } editing = false; drawList(); openSheet(ownList); fall(ownList.children); },
     saveas: function () { if (saveBox.classList.contains("open")) { shut(saveBox); return; } drawSave(); openSheet(saveBox); var f = saveBox.querySelector("input"); f.focus({ preventScroll: true }); f.select(); },
-    preset: function (i) { st.sel = -1; delete mineOf[st.type]; setCfg(Object.assign(st.type === "pyramid" || st.type === "hiit" ? { own: {} } : {}, PRESETS[st.type][i][1])); },
+    preset: function (i) { st.test = false; st.sel = -1; delete mineOf[st.type]; setCfg(Object.assign(st.type === "pyramid" || st.type === "hiit" ? { own: {} } : {}, PRESETS[st.type][i][1])); },
     step: function (set, i, way) { doStep(set, Number(i), Number(way)); },
     against: function (who) { st.alone = who === "off"; setCfg(st.alone ? {} : { against: who }); },      // off counts for every kind of training
     rule: function (r) {
@@ -920,12 +959,25 @@
     progress: function () {
       // start with the training that is set, or the one just rowed
       var set = st.screen === "sum" && shown ? shown.rowing : { type: st.type, target: amountOf(st.type, cfg()) };
-      setCat(catOf(set.type, set.target));
+      setCat(catOf(set.type, set.target)); st.test = false; st.error = "";
       st.screen = "prog"; history.pushState({ own: true }, "", "#progress");      // the same page as the menu's Progress
       load().then(render).catch(function () { /* keep the last */ });
     },
     range: function (i) { st.range = Number(i); st.pick = -1; },
-    kpi: function (k) { st.kpi = k; st.pick = -1; },
+    kpi: function (k) { st.kpi = k; st.pick = -1; st.error = ""; },
+    useftp: function () {
+      var a = data.athlete, w = data.ftp.now.ftp;
+      if (st.busy) return;
+      st.busy = true; st.error = "";
+      api("POST", "/api/athletes/ftp", { id: a.id, ftp: w }).then(function (d) {
+        window.dispatchEvent(new CustomEvent("pirowflo-athletes", { detail: d.athletes }));      // the other pages show it too
+        return load();
+      }).catch(function (e) { st.error = "Not changed: " + e.message; }).then(function () { st.busy = false; render(); });
+    },
+    ftptest: function () {      // the 20 min test, ready to start on the Rowing page
+      st.type = "time"; st.sel = -1; st.error = ""; setCfg({ min: 20 }); st.test = true;
+      st.screen = "setup"; history.pushState({ own: true }, "", location.pathname);
+    },
     pick: function (i) { st.pick = Number(i); }
   };
   Object.assign(ACTIONS, POWER_ACTIONS);

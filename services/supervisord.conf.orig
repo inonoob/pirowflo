@@ -72,6 +72,42 @@ user=#USER#
 command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i ftms -a
 autostart=false
 
+; no ANT+ here: the rower sends it to the watch itself
+[program:pirowflo_ANT_Rower_Bluetooth_only]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i fec -b
+autostart=false
+
+[program:pirowflo_PM5_USB_Bluetooth_AntPlus]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i pmusb -b -a
+autostart=false
+
+[program:pirowflo_PM5_USB_Bluetooth_only]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i pmusb -b
+autostart=false
+
+[program:pirowflo_PM5_USB_AntPlus_only]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i pmusb -a
+autostart=false
+
+[program:pirowflo_PM5_Bluetooth_Bluetooth_AntPlus]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i pmble -b -a
+autostart=false
+
+[program:pirowflo_PM5_Bluetooth_Bluetooth_only]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i pmble -b
+autostart=false
+
+[program:pirowflo_PM5_Bluetooth_AntPlus_only]
+user=#USER#
+command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i pmble -a
+autostart=false
+
 [program:shutdown_Raspberry_pi]
 user=root
 command=poweroff

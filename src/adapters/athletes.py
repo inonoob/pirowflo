@@ -35,7 +35,8 @@ MAX_ATHLETES = 20
 MAX_NAME = 30
 # heart rate zones from the max heart rate (Garmin's default): zone 1 starts at 50 %, 2 at 60 % ...
 HR_ZONE_PCT = (50, 60, 75, 85, 95)   # Garmin default (% of max HR): Z1 50-59, Z2 60-74, Z3 75-84, Z4 85-94, Z5 95-100
-# power zones from FTP (Garmin's default split): upper limits of zones 1-6 in % of FTP, zone 7 is above
+# power zones from FTP (Garmin's default split): upper limits of zones 1-6 in % of FTP, zone 7 is above;
+# web/static/shared.js has them too
 POWER_ZONE_PCT = (49, 68, 82, 94, 108, 135)   # Garmin default (% of FTP): Z1 0-49, Z2 49-68, Z3 68-82, Z4 82-94, Z5 94-108, Z6 108-135, Z7 >135
 
 _lock = threading.Lock()
@@ -179,6 +180,19 @@ def update(aid, body, path=None):
         a = make_athlete(aid, **_fields(body))
         _strap_free(data, a["hr_strap"], aid)
         data["athletes"][data["athletes"].index(old)] = a
+    return _change(fn, path)
+
+
+def set_ftp(aid, ftp, path=None):
+    """Only the FTP, from the Progress page."""
+    def fn(data):
+        a = get(data, aid)
+        if not a or aid == "guest":
+            raise ValueError("unknown athlete")
+        value = _int(ftp, 30, 1000)
+        if not value:
+            raise ValueError("an FTP is needed")
+        a["ftp"] = value
     return _change(fn, path)
 
 
