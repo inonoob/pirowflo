@@ -53,6 +53,7 @@ def main():
     app = App(settings, fonts, status, actions, info)
 
     grace = Graceful()
+    last_spec = None
     last_frame = None
     last_contrast = None
     errors = 0
@@ -64,11 +65,14 @@ def main():
                 except queue.Empty:
                     break
             app.update()
-            frame = app.render()
-            data = frame.tobytes()
-            if data != last_frame:   # only send changed frames over SPI
-                device.display(frame)
-                last_frame = data
+            spec = app.render_spec()
+            if spec != last_spec:
+                frame = app.render(spec)
+                data = frame.tobytes()
+                if data != last_frame:   # only send changed frames over SPI
+                    device.display(frame)
+                    last_frame = data
+                last_spec = spec
             contrast = app.contrast()
             if contrast != last_contrast:
                 device.contrast(contrast)
@@ -78,6 +82,7 @@ def main():
             # Never let one error end the screen: log it and carry on with the next frame.
             errors += 1
             logger.exception("Screen update failed")
+            last_spec = None
             last_frame = None
             if errors >= 50:
                 raise  # something is badly wrong: let systemd restart the service
