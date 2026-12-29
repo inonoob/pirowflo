@@ -55,7 +55,7 @@
 }
 @media (max-width: 700px) {
   .cbar { padding-inline: 1.1rem; } .krows { display: none; } .ktab { display: table; margin-top: 0.75rem; } .band .ctab tbody tr { border-color: var(--band-row); } .band .ctab td:first-child, .band .ctab small, .band .ctab .d { color: var(--band-muted); } .band .ctab .better { color: var(--ok) !important; }
-  .ktab .num { font-size: 1.625rem; } .ktab.n3 .num { font-size: 1.375rem; } .ktab.n4 .num { font-size: 1.1875rem; } .ktab.n4 td { padding-left: 0.35rem; } .ktab .num i { display: none; }
+  .ktab .num { font-size: 1.625rem; } .ktab.n3 .num { font-size: 1.375rem; } .ktab.n4 .num { font-size: 1.1875rem; } .ktab.n4 td { padding-left: 0.35rem; } .ktab .num i { display: none; } .ktab td { vertical-align: top; } .ktab td:not(:has(.num)) { white-space: normal; } .ktab.n2 td { vertical-align: middle; } .ktab.n2 small { font-size: 0.9375rem; }
   .verdict { font-size: 1.125rem; } .leg { gap: 0.1rem 0.9rem; font-size: 0.9375rem; } .cmpg .gx { margin-right: 0; } .cmpg .note { margin-left: 2.6rem; } .cmpg .bar { flex-wrap: wrap; gap: 0 0.75rem; } .cmpg .gavg { display: flex; gap: 0.8rem; margin-left: auto; } .cmpg .gavg span { display: inline-flex; align-items: center; gap: 0.35rem; } .bar:has(.gnow:not(:empty)) .gavg { display: none; } .cmpg .gnow { margin-left: auto; font-size: 0.9375rem; gap: 0.6rem; }
     .cmpg.lead .gavg { display: none; } .cmpg .gplot { height: 7rem; }
   .choosing .trow { grid-template-columns: 1.75rem minmax(0, 1fr) auto auto; grid-template-areas: "box day dist time" "box kind pace power"; } .choosing .trow > span:nth-child(n+3) { grid-area: auto; font-size: inherit; }

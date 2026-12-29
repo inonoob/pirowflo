@@ -3,6 +3,8 @@ the web API. All values are made up."""
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import threading
 import urllib.error
@@ -203,3 +205,43 @@ def test_web_api():
         assert post("delete", {"id": d["id"]}) == (200, {"ok": True, "own": []})
     finally:
         httpd.shutdown()
+
+
+# --- easy and hard steps on the page ---
+
+def test_the_effort_follows_the_garmin_zones():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs node")
+    static = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "adapters", "web", "static")
+    page = open(os.path.join(static, "rowing.js")).read()
+    code = """
+    globalThis.window = globalThis; require(%s); var E = window.RowingEngine = require(%s), clock = E.clock, data = null;
+    function cfg() { return {}; } function between(x, a, b) { return Math.min(b, Math.max(a, x)); }
+    %s
+    function low(by, list) { return build("steps", { by: by, list: list }).map(function (p) { return [p.low, p.zone]; }); }
+    function pct(p) { return { s: 60, pct: p }; } function pace(p) { return { s: 60, pace: p }; }
+    var out = { zones: POWER_ZONES, names: POWER_NAMES.length, power: low("power", [45, 65, 70, 80, 85, 110].map(pct)), noFtp: low("pace", [240, 120].map(pace)),
+      limits: [207, 210, 233].map(function (f) { return [f, [90, 143, 144, 172, 173, 400].map(function (w) { return powerZone(w, f); })]; }) };
+    data = { athlete: { ftp: 200 } };
+    out.pace = low("pace", [65, 67.9, 68.1, 81.9, 82.1].map(function (p) { return pace(paceAt(p)); }));
+    var run = { t: 0 };
+    out.steady = [[0, 100], [0.1, 900], [5, 200], [9, 0], [12, 300], [40, 150]].map(function (x) { run.t = x[0]; return E.steadyPower(run, x[1]); });
+    var pl = [0, 144, 173], hl = [94, 113, 141, 160, 179];
+    out.room = [[150, 1, pl, 0, "W"], [172.4, 1, pl, 0, "W"], [144, 1, pl, 0, "W"], [300, 2, pl, 0, "W"], [146, 2, hl, 188, "bpm"], [80, 0, hl, 188, "bpm"], [181, 4, hl, 188, "bpm"], [190, 4, hl, 188, "bpm"]]
+      .map(function (x) { var r = zoneRoom.apply(null, x); return [r.zone, Math.round(r.used), r.room]; });
+    console.log(JSON.stringify(out));
+    """ % (json.dumps(os.path.join(static, "shared.js")), json.dumps(os.path.join(static, "rowing-engine.js")),
+           page[page.index("  // The rower's own formula between"):page.index("  function stepNow()")])
+    out = json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert out["names"] == len(out["zones"]) + 1
+    assert tuple(out["zones"]) == athletes.POWER_ZONE_PCT
+    assert out["power"] == [[True, 0], [True, 1], [False, 2], [False, 2], [False, 3], [False, 5]]
+    assert out["pace"] == [[True, 1], [True, 1], [False, 2], [False, 2], [False, 3]]
+    assert out["noFtp"] == [[False, -1], [False, -1]]
+    for ftp, zones in out["limits"]:                                      # the same as in the saved training
+        highs = athletes.power_zone_highs({"ftp": ftp})
+        assert zones == [next(i for i, high in enumerate(highs) if w <= high) for w in (90, 143, 144, 172, 173, 400)]
+    assert out["room"] == [[1, 21, "23 W to zone 3"], [1, 97, "1 W to zone 3"], [1, 0, "29 W to zone 3"], [2, 100, "top zone"],
+                           [2, 26, "14 bpm to zone 4"], [0, 0, "33 bpm to zone 2"], [4, 22, "7 bpm to max"], [4, 100, "at your max"]]
+    assert out["steady"] == [100, 100, 150, 0, 250, 150]                  # the last 10 s; no power, no zone

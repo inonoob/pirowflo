@@ -43,7 +43,7 @@ CONTRAST_SAVER = 1
 RUNNING_STATES = ("RUNNING", "STARTING")
 SUPERVISOR_GRACE_S = 180   # at boot supervisor answers later than the screen starts
 
-_SettingsState = namedtuple("_SettingsState", "interface BluetoothOn AntplusOn")
+_SettingsState = namedtuple("_SettingsState", "interface outputs")
 LIVE_FIELDS = (
     "elapsed_s", "pace_s", "work_j", "stroke_length_cm", "force_n", "ratio", "drive_s",
     "spm", "distance_m", "watts", "heart_rate",
@@ -636,9 +636,8 @@ class App:
             return ("saver", self.saver_text(now), int(now * SAVER_FPS), int(now // 60))
         message = self._message_text(now)
         if self.page == "settings":
-            settings = _SettingsState(self.settings.interface, self.settings.BluetoothOn,
-                                      self.settings.AntplusOn)
-            return ("settings", settings, self.cursor, self.running, message)
+            chosen = _SettingsState(self.settings.interface, tuple(self.settings.outputs()))
+            return ("settings", chosen, self.cursor, self.running, message)
         elif self.page == "training":
             rows = self.menu_rows()
             title = "Athlete" if self.menu == "athlete" else training.NAMES.get(self.menu, "Training")
@@ -677,8 +676,10 @@ class App:
             steps = self.goal()["type"] == "steps"
             name = ("Step" if steps else PART_NAMES[part["k"]]) + (" %d of %d" % (part["n"], part["of"]) if steps or part["k"] == "work" else "")
             unit = "s" if following and "s" in following else "m"
-            following_text = "%s %s" % (PART_NAMES[following["k"]],
-                                        training.size_text(unit, following[unit])) if following else "last part"
+            following_text = "last part"
+            if following:
+                kind = "Step" if steps and following["k"] == "work" else PART_NAMES[following["k"]]
+                following_text = "%s %s" % (kind, training.size_text(unit, following[unit]))
             return ("interval", name,
                     draw.mmss(left) if part["unit"] == "s" else training.dots(left) + " m",
                     following_text, self._live_spec(values), part["k"] == "work", note, message)

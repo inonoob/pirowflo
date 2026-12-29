@@ -24,7 +24,7 @@ assignees: ''
 - PiRowFlo version (shown on the System card of the web page):
 
 **Setup**
-- Input: S4 over USB / SmartRow / FTMS rower (brand and model: ...) / SmartRow app rebroadcast
+- Input: S4 over USB / SmartRow / FTMS rower (brand and model: ...) / Concept2 PM5 over USB or Bluetooth (firmware: ...) / ANT+ rower (brand, model and firmware: ...) / SmartRow app rebroadcast
 - Outputs: Bluetooth / ANT+
 - Apps and watches used:
 

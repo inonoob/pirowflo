@@ -21,6 +21,7 @@ ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
         Also "hr_mode" (auto / fav / manual / pinned), "hr_number" (ANT+ device number of the
         paired strap, null until known), "hr_maker" (from the strap's manufacturer page) and
         "hr_wanted" (the saved strap PiRowFlo looks for, null in Auto).
+        With an ANT+ rower as input the stick only listens: "enabled": false, "state": "listening".
     "hr": {"source": "ant", "choice": "auto"}
         where the heart rate shown comes from: "rower" (the rower's own), "ant" (ANT+ strap) or
         null (none now); choice: Auto / Rower / ANT+ strap from the Devices tab.
@@ -237,7 +238,7 @@ def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None):
     return {
         "input": inp,
         "ble": {"enabled": ble_enabled, "clients": clients},
-        "ant": {"enabled": ant_enabled, "state": ant["state"] if ant_enabled else "off",
+        "ant": {"enabled": ant_enabled, "state": ant["state"] if ant_enabled or kind == "fec" else "off",
                 "hr_strap": _recent(ant["hr_time"], now),
                 "watch_heard": _recent(ant["watch_time"], now),
                 "hr_mode": ant["hr_mode"], "hr_number": ant["hr_number"],

@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Your own rowing computer on a Raspberry Pi, and a bridge from your rowing machine to your apps and watches.</b><br>
-  WaterRower, SmartRow and any rower with Bluetooth FTMS.
+  WaterRower, SmartRow, any rower with Bluetooth FTMS, and the Concept2 PM5 (experimental).
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@ at the same time:
 
 ```mermaid
 flowchart LR
-    Rower["Your rower<br/>S4, SmartRow or FTMS"] --> Pi["Raspberry Pi<br/>running PiRowFlo"]
+    Rower["Your rower<br/>S4, SmartRow, FTMS or PM5"] --> Pi["Raspberry Pi<br/>running PiRowFlo"]
     Pi -- "web page" --> Page["PiRowFlo's own rowing page<br/>tablet, phone or PC"]
     Pi -- Bluetooth --> Apps["Rowing apps"]
     Pi -- ANT+ --> Watch["Watch"]
@@ -53,13 +53,18 @@ Either way every training is saved on your Pi. No account and no cloud.
   <img src="docs/webserver/web-tablet.png" width="620" alt="The new rowing page: metres to go, time, pace, power, heart rate and force curve">
 </p>
 
+- 🧪 **[Concept2 PM5](#concept2-pm5), experimental:** over a USB cable, its own Bluetooth or ANT+, with the force curve over USB and
+  Bluetooth. Nobody has tried it on a real PM5 yet: if you have one, please
+  [tell us how it went](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md).
+- ⚡ **[FTP](#progress):** an estimate from your hard rows, a 20 minute test and a forecast, and
+  [your zone](#while-you-row) live while you row.
 - 🚣 **[Rowing page](#rowing):** just row, or set a distance, a time, a pyramid, HIIT or your own steps, with a target pace or
-  power and your record to beat. With a SmartRow you see the force curve of every stroke.
+  power and your record to beat. With a SmartRow or a Concept2 PM5 you see the force curve of every stroke.
 - 📌 **[Your own trainings](#your-own-trainings):** save a HIIT, a pyramid or your own steps under a name and row it again.
 - 🏎️ **[Race](#rowing)** against your target pace or your record: the bar shows how far you are in front or behind.
 - 🔁 **[Pull : recovery](#rowing)** live and for every training: how long you rest in a stroke compared with the pull.
 - 🧑‍🏫 **[Trainer](#trainer):** compares your strokes with your own easy stroke and tells you what to do better: legs, back or
-  arms (SmartRow only, experimental, off until you switch it on). With a moving rower in your own rhythm, and six common mistakes
+  arms (SmartRow or Concept2 PM5, experimental, off until you switch it on). With a moving rower in your own rhythm, and six common mistakes
   beside the right way.
 - 🖥️ **[Small screen](#oled-screen):** choose a training, see your record and heart rate, and a turning rower as screensaver.
 - 🆚 **[Compare](#compare-trainings)** two to four trainings side by side: who was in front, pace, power, heart rate and force.
@@ -91,6 +96,8 @@ Either way every training is saved on your Pi. No account and no cloud.
 | WaterRower S4 monitor | USB cable from the S4 to the Pi | The simplest setup. The S4 beeps once when PiRowFlo starts. |
 | SmartRow | Bluetooth, straight from the SmartRow | No phone needed, but the SmartRow app can't be connected at the same time. Shows the force curve of every stroke. |
 | FTMS rower | Bluetooth | Any rower with the Fitness Machine Service (FTMS), whatever the brand. See [FTMS rowers](#ftms-rowers). |
+| Concept2 PM5 | USB cable, or Bluetooth | Shows the force curve of every stroke. **Experimental:** not tested on a real PM5 yet. See [Concept2 PM5](#concept2-pm5). |
+| ANT+ rower | ANT+ stick | For a Concept2 PM5 without a cable that keeps its Bluetooth for ErgData. **Experimental:** not tested on a real PM5 yet. |
 
 What has been tested: [docs/Tested-devices.md](docs/Tested-devices.md). For developers: [docs/Develop.MD](docs/Develop.MD).
 
@@ -123,6 +130,7 @@ The steps in detail are below.
   [Trainings](#trainings), [Progress](#progress), [Athletes](#athletes), [Devices](#devices),
   [Maintenance](#maintenance), [System](#system)
 - [FTMS rowers](#ftms-rowers): any rower with Bluetooth FTMS
+- [Concept2 PM5](#concept2-pm5): over USB, Bluetooth or ANT+
 - [SmartRow app and Garmin watch at the same time](#smartrow-app-and-garmin-watch-at-the-same-time)
 - [OLED screen](#oled-screen)
 - [Updating](#updating)
@@ -139,7 +147,7 @@ The steps in detail are below.
 | Micro SD card + 5 V / 2 A power supply | always | |
 | USB cable S4 to Pi | S4 input | the Zero W needs a micro USB adapter |
 | USB Bluetooth dongle (not 5.0, e.g. LogiLink BT0015) | SmartRow or FTMS input | the built-in radio serves the apps, the dongle talks to the rower. With a second dongle, the two dongles do both jobs. A Pi without built-in Bluetooth needs two dongles of **different** brands |
-| ANT+ USB stick (avoid CYCPLUS) | ANT+ output | |
+| ANT+ USB stick (avoid CYCPLUS) | ANT+ output or an ANT+ rower | |
 | USB hub | Zero W with more than one USB device | a USB hub HAT keeps it compact |
 | OLED screen HAT (SH1106, 3 keys and a joystick) | optional | see [docs/Hardware](docs/Hardware) |
 
@@ -211,7 +219,7 @@ Start here. The Pi has to be connected to your rower before you can row.
 
 1. **Who is rowing:** tap the name at the top right and pick yourself, if you added [athletes](#athletes).
 2. **Your rower** is drawn with its sensors. Tap the one to use: S4 Monitor (USB), SmartRow or FTMS rower (both
-   Bluetooth). With more than one rower under [Maintenance](#maintenance), tap its name to pick another one: the default
+   Bluetooth), or ANT+ rower. With more than one rower under [Maintenance](#maintenance), tap its name to pick another one: the default
    device then follows, if you saved one for that rower.
 3. **Send the data to:** switch on Bluetooth for apps, ANT+ for watches, or both.
 4. Press **Start connection**. Pull the handle once if the rower is asleep.
@@ -221,7 +229,7 @@ Start here. The Pi has to be connected to your rower before you can row.
 **Connections** on the right shows whether the rower, the heart rate, the app and the watch are connected.
 
 - **Why Ready?** Nothing counts until you tap it, so the pull that wakes the rower doesn't start the timer. PiRowFlo
-  then sets the SmartRow or the S4 back to 0. An S4 with a programmed workout is not reset. FTMS rowers need no
+  then sets the SmartRow or the S4 back to 0. An S4 with a programmed workout is not reset. FTMS and ANT+ rowers need no
   tap: the timer starts when their numbers go up.
 - **Stop connection** saves the session and disconnects everything. Stop first to change the rower or the outputs.
 
@@ -265,6 +273,8 @@ rival then rows every block at the pace of that day. **Off** rows without one.
 
 **Own steps** is a training you put together yourself: tap a step in the drawing and set its length and target. **Add step**
 copies the step, **Delete** takes it out, **‹ Move** and **Move ›** change its place. Four ready-made ones are there to start from.
+The colour of a step follows Garmin's power zones: light for zones 1 and 2, Recovery and Endurance (up to 68 % of your FTP), darker for
+zone 3, Tempo (to 82 %), and full from zone 4, Threshold. A step in zone 1 or 2 has a target, but no race against it.
 
 <p align="center">
   <img src="docs/webserver/web-mine.png" width="620" alt="Rowing page, HIIT: the list My trainings with three saved trainings">
@@ -278,13 +288,21 @@ copies the step, **Delete** takes it out, **‹ Move** and **Move ›** change i
 #### While you row
 
 You see (picture under [What's new](#whats-new)) what is left, the time, pace, stroke rate, power and
-heart rate, and when you will finish compared with your record. With a SmartRow you also see the **force curve**: how
+heart rate, and when you will finish compared with your record. With a SmartRow or a Concept2 PM5 you also see the **force curve**: how
 hard you pull from the start to the end of each stroke.
 
+<p align="center">
+  <img src="docs/webserver/web-power-zone.png" width="620" alt="Rowing page during a step at 75 % of the FTP: power in zone 3, below it the seven zones, a bar that shows how much of the zone is used, and Tempo, 15 W to zone 4; the same for the heart rate">
+</p>
+
+- **Your zone:** below power and heart rate you see Garmin's zones (seven for power, five for heart rate) and in which one you row. The
+  bar below them is your zone alone: it fills up from the start of the zone to the next one. Below it stand the name and the room that
+  is left, for example "Tempo, 15 W to zone 4". Power needs your FTP and takes the average of the last 10 seconds, heart rate needs your
+  max heart rate.
 - **The race:** the bar is light green while you are in front of your rival and light red while you are behind. The gap is
   written below it. Every finished part stays green or red.
 - **Pull : recovery** compares the time you pull with the time you roll back, as an average of the last strokes: 1 : 2.0
-  means the way back takes twice as long. It needs a SmartRow or an S4. The summary, the details of a training and Compare
+  means the way back takes twice as long. It needs a SmartRow, an S4 or a Concept2 PM5. The summary, the details of a training and Compare
   show it too, also for every 500 m.
 - A set training stops and saves by itself at the end, exactly at the distance or time you set.
 - **Stop session** saves what you rowed so far. Sessions under 100 m are not kept.
@@ -298,7 +316,15 @@ hard you pull from the start to the end of each stroke.
 **The summary** shows your result, whether it is a new record, your last three of the same kind, and these tabs:
 **Fitness** (an estimated VO2max), **Heart rate**, **Power**, **Stroke** and **Pull and recovery**. For the VO2max
 PiRowFlo needs your weight and sex under [Athletes](#athletes), and a Distance or Time training of at least 4 minutes
-and 1.000 m rowed to its end.
+and 1.000 m rowed to its end. It takes the average power of your equal 2.000 m time, and there is one formula for men
+and one for women. The page names the one it used, marked with an asterisk (*):
+
+| | VO2max in ml/min, W = average power over 2.000 m | Source |
+|---|---|---|
+| Men | 10.96 × W + 1168 | [Jensen et al. 2021](https://doi.org/10.1123/ijspp.2019-0932), A Maximal Rowing Ergometer Protocol to Predict Maximal Oxygen Uptake |
+| Women | 8.8 × W + 1631 | [Klusiewicz and Faff 2003](https://www.researchgate.net/publication/47619695_Indirect_methods_of_estimating_maximal_oxygen_uptake_on_the_rowing_ergometer), Indirect methods of estimating maximal oxygen uptake on the rowing ergometer |
+
+Divided by your weight, that is the ml/kg/min on the page.
 
 #### Trainer
 
@@ -306,7 +332,7 @@ Still experimental: this part needs more work, so take its tips as a hint.
 
 The trainer tells you which part of your stroke to work on. It is off until you switch it on under **System** →
 **Trainer**: **After the row** adds a page to the summary, **While rowing too** also gives you tips on the rowing page. It
-needs the force curve of a SmartRow.
+needs the force curve of a SmartRow or a [Concept2 PM5](#concept2-pm5) (USB or its own Bluetooth).
 
 <p align="center">
   <img src="docs/webserver/web-trainer.gif" width="720" alt="Trainer page after rowing: a box for every 500 m, the force curve over the easy stroke, the moving rower and what to do">
@@ -434,17 +460,31 @@ are then deleted first.
 ### Progress
 
 <p align="center">
-  <img src="docs/webserver/web-progress.png" width="720" alt="Progress page: VO2max over a month and eight tiles">
+  <img src="docs/webserver/web-progress.png" width="720" alt="Progress page: VO2max over a month and ten tiles">
 </p>
 
 Pick all trainings, one kind, or one distance or time such as 5.000 m, and a period from the last week to two years. Tap
-a tile to see it as a graph: VO2max, time rowed or your best time, pace, power, heart rate, stroke rate, distance and
-calories. The small line in each tile compares with the time before.
+a tile to see it as a graph: VO2max, FTP, time rowed or your best time, pace, power, power per kg, heart rate, stroke
+rate, distance and calories. The small line in each tile compares with the time before.
 
 - **Every dot** is a training in Week and Month, and the average of a week or a month in the longer periods. Tap one to see
   its value.
 - **Faster is lower:** times and pace go down when you get faster. Everything else goes up.
 - **The average** of the period is below the large number.
+
+**FTP** is an estimate from your hard rows. Until there is one, the tile shows the FTP you typed in.
+
+<p align="center">
+  <img src="docs/webserver/web-ftp.png" width="720" alt="Progress page, FTP: five tests in six months, the button Use 209 W and a forecast of 209 to 218 W">
+</p>
+
+- **The test:** tap **Row the 20 min test**, warm up, and row 20 minutes as hard as you can keep up. Your FTP is about 95 %
+  of that power.
+- **Other rows** count when their best 6 to 60 minutes show more than the FTP in use. Easy rows never lower it, only a
+  test does. Trainings you saved before count too.
+- **You decide:** tap **Use … W** to take the new value for your power zones and targets. It never changes by itself. The
+  dashed line is the FTP in use.
+- **The forecast** for the next 6 weeks comes after three hard rows over at least four weeks. It is a range, not a promise.
 
 ### Athletes
 
@@ -547,7 +587,7 @@ whatever the brand, and sends its data on to your apps and your watch.
 |---|---|
 | SmartRow app with its FTMS rebroadcast | works, see [below](#smartrow-app-and-garmin-watch-at-the-same-time) |
 | WaterRower with the Bluetooth ComModule (no USB cable needed) | not confirmed yet |
-| Concept2 RowErg (PM5 monitor) | not tested yet |
+| Concept2 RowErg (PM5 monitor) | not tested yet, see [Concept2 PM5](#concept2-pm5) |
 | Other FTMS rowers | not tested yet |
 
 If you try one, please [tell us how it went](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md).
@@ -568,8 +608,53 @@ Good to know:
   silent after connecting gets a start command.
 - The heart rate comes from the rower if it sends one, otherwise from an ANT+ strap.
 - If the connection is lost, PiRowFlo searches again while your apps stay connected.
-- The force curve is only there with a SmartRow connected directly.
+- FTMS has no force curve. That needs a SmartRow connected directly, or a [Concept2 PM5](#concept2-pm5).
 - A USB Bluetooth dongle is recommended: it talks to the rower while the built-in Bluetooth serves the apps.
+
+## Concept2 PM5
+
+**Experimental: nobody has tried this on a real PM5 yet.** If you have one, please
+[tell us how it went](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md), with your firmware number.
+
+Update the PM5 with ErgData first. There are four ways to connect it:
+
+| | PM5 USB | PM5 Bluetooth | ANT+ rower | FTMS rower |
+|---|---|---|---|---|
+| Force curve and [Trainer](#trainer) | yes | yes | no | no |
+| ErgData at the same time | should work | probably not | should work | not known |
+| PM3 and PM4 | may work | no | no | no |
+| Needed on the Pi | USB cable, square end in the PM5 | Bluetooth | ANT+ USB stick | Bluetooth |
+| Your watch over ANT+ | takes the PM5 or PiRowFlo | takes the PM5 or PiRowFlo | takes the PM5 | takes PiRowFlo |
+
+With a cable within reach, **PM5 USB** is the best choice: it shows everything and leaves the PM5's Bluetooth free.
+
+<p align="center">
+  <img src="docs/webserver/web-pm5.png" width="720" alt="Connections page with a Concept2 rower on a USB cable: connected and ready to row">
+</p>
+
+1. Connect the PM5:
+   - **PM5 USB:** plug the cable into the PM5 and the Pi.
+   - **PM5 Bluetooth:** wake the PM5 and turn on wireless on its screen. Close ErgData.
+   - **ANT+ rower:** plug the ANT+ stick into the Pi and wake the PM5.
+2. On [Connections](#connections) pick the same one and press **Start connection**, over ANT+ before you row: the metres
+   then count from the moment PiRowFlo hears the PM5.
+3. **Row.** No Ready is needed. A new workout on the PM5 starts a new training in PiRowFlo.
+
+<p align="center">
+  <img src="docs/webserver/web-pm5-curve.png" width="720" alt="Rowing page with a PM5: the force curve of the last stroke, its work, peak and length">
+</p>
+
+Good to know:
+
+- PiRowFlo only reads. It doesn't set workouts on the PM5 or send it back to 0. Over Bluetooth it only asks the PM5 to send
+  its numbers more often.
+- **The force curve:** the peak, the length and the work of a stroke are the PM5's own numbers. Where in the pull the peak is
+  comes close: the PM5 doesn't tell how fast the handle moves during the pull.
+- **Intervals:** the metres and the time of the parts are added up, rests don't count.
+- **Your watch:** with PM5 USB and PM5 Bluetooth you can switch on ANT+ in PiRowFlo. A PM5 sends ANT+ itself, so a watch can
+  then see two rowers: pair it with one of them. With **ANT+ rower** PiRowFlo sends no ANT+.
+- **More than one PM5 nearby:** save yours under [Devices](#devices). **Scan** finds it over Bluetooth. Over ANT+, connect
+  once and save it while it is connected. SkiErgs and BikeErgs are skipped.
 
 ## SmartRow app and Garmin watch at the same time
 

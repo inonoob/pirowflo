@@ -56,6 +56,9 @@
           <button type="button" class="rwtag" data-input="s4" aria-pressed="false"><b>S4 Monitor</b><small>Not plugged in</small></button>
           <button type="button" class="rwtag" data-input="sr" aria-pressed="false"><b>SmartRow</b><small>Bluetooth</small></button>
           <button type="button" class="rwtag" data-input="ftms" aria-pressed="false"><b>FTMS rower</b><small>Bluetooth</small></button>
+          <button type="button" class="rwtag" data-input="fec" aria-pressed="false"><b>ANT+ rower</b><small>Concept2 PM5</small></button>
+          <button type="button" class="rwtag" data-input="pmusb" aria-pressed="false"><b>PM5 USB</b><small>With force curve</small></button>
+          <button type="button" class="rwtag" data-input="pmble" aria-pressed="false"><b>PM5 Bluetooth</b><small>With force curve</small></button>
           <a class="rwadd" href="#devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a sensor</a>
         </div>
       </div>
@@ -64,7 +67,7 @@
       <h2>Send the data to</h2>
       <div class="outs">
         <button type="button" class="outrow" data-output="ble" aria-pressed="false"><span><b>Bluetooth</b><small>Watches and apps</small></span><span class="sw2" aria-hidden="true"><i></i></span></button>
-        <button type="button" class="outrow" data-output="ant" aria-pressed="false"><span><b>ANT+</b><small>Garmin watches, Zwift</small></span><span class="sw2" aria-hidden="true"><i></i></span></button>
+        <button type="button" class="outrow" data-output="ant" aria-pressed="false"><span><b>ANT+</b><small id="out-ant">Garmin watches, Zwift</small></span><span class="sw2" aria-hidden="true"><i></i></span></button>
       </div>
     </section>
   </div>
@@ -292,7 +295,7 @@
         <div class="keys" role="group" aria-label="Date" id="o-dates"><button type="button" class="key" data-v="dmy">31 Dec 2026</button><button type="button" class="key" data-v="mdy">Dec 31, 2026</button></div>
       </div>
       <div class="opt stack">
-        <div><b>Trainer (experimental)</b><small>Compares your strokes with your easy stroke and tells you what to do better: legs, back or arms. Needs a SmartRow. Still experimental, this part needs more work.</small></div>
+        <div><b>Trainer (experimental)</b><small>Compares your strokes with your easy stroke and tells you what to do better: legs, back or arms. Needs a SmartRow or a PM5 over USB or Bluetooth. Still experimental, this part needs more work.</small></div>
         <div class="keys" role="group" aria-label="Trainer" id="o-trainer"><button type="button" class="key" data-v="off">Off</button><button type="button" class="key" data-v="after">After the row</button><button type="button" class="key" data-v="live">While rowing too</button></div>
       </div>
       <div class="opt stack" id="o-figure-row" hidden>

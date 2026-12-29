@@ -58,9 +58,20 @@ button:disabled { opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) { .race > span { transition: none; } }
 .profile { display: flex; align-items: flex-end; gap: 3px; }
 .profile span { border-radius: 2px 2px 0 0; }
-.zoneline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.zoneline { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
 .zoneline span { height: 8px; border-radius: 2px; }
-.zrow { display: grid; grid-template-columns: 56px 86px minmax(0, 1fr) 48px 54px; column-gap: 8px; align-items: center; white-space: nowrap; line-height: 1.25; }
+.zonefill { height: 14px; margin-top: 6px; border-radius: 2px; overflow: hidden; background: var(--zone-off); }
+.zonefill span { display: block; height: 100%; border-radius: 2px; }
+.zonetext { display: flex; justify-content: space-between; margin-top: 7px; font-size: 18px; line-height: 1; color: var(--muted); }
+.zonetext b { font-weight: 600; color: var(--text); }
+.zonebox.small .zoneline { gap: 3px; }
+.zonebox.small .zoneline span { height: 6px; }
+.zonebox.small .zonefill { height: 10px; margin-top: 5px; }
+.zonebox.small .zonetext { display: block; width: 0; margin-top: 6px; font-size: 14px; line-height: 1.15; }
+.zonebox.small .zonetext > * { display: block; }
+.zrow { display: grid; grid-template-columns: 56px 86px minmax(0, 1fr) 48px 54px; column-gap: 8px; align-items: center; white-space: nowrap; line-height: 1.25; padding-right: 3px; }
+.zrow.named { grid-template-columns: 136px 86px minmax(0, 1fr) 48px 54px; }
+.zrow.small { grid-template-columns: 116px minmax(0, 1fr) 48px 54px; } .zrow.small > :nth-child(2) { display: none; }
 .zrow.none { color: var(--band-muted); }
 .zrow > :nth-child(n+4) { text-align: right; }
 .track { height: 14px; border-radius: 3px; background: var(--grid); overflow: hidden; }

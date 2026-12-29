@@ -32,7 +32,7 @@
   function read(x) {
     var d = x.d, r = d.rowing || {}, e = d.extras || {}, ld = d.load || {}, force = r.force && r.force.avg, hr = d.avg_hr || null;
     var t = {
-      what: x.what, kind: x.kind, type: x.type, day: x.day, hour: x.hour, rower: x.rower, sr: d.interface === "sr", who: d.athlete ? d.athlete.name : "Guest", g: x.g,
+      what: x.what, kind: x.kind, type: x.type, day: x.day, hour: x.hour, rower: x.rower, sr: ["sr", "pmusb", "pmble"].indexOf(d.interface) >= 0, who: d.athlete ? d.athlete.name : "Guest", g: x.g,
       start: d.start, m: d.distance_m, s: Math.round(d.duration_s), pace: d.pace_s || null, w: d.avg_watts || null, hr: hr, spm: d.avg_spm || null, maxw: d.max_watts || null, maxhr: d.max_hr || null,
       kg: +wattsPerKg(d) || null, beat: +wattsPerBeat(d) || null, strokes: d.strokes || null, dps: d.strokes ? d.distance_m / d.strokes : null, kcal: d.kcal || null, water: d.water_l || null,
       pull: e.drive_s || null, rec: e.recovery_s || null, ratio: e.drive_s && e.recovery_s ? e.recovery_s / e.drive_s : null, rhythm: x.g && x.g.rhythm || [], np: ld.np || null, tss: ld.tss == null ? null : ld.tss, force: force, fmean: e.stroke_length_cm ? e.work_j / e.stroke_length_cm * 100 : null,
@@ -123,9 +123,10 @@
       return '<div class="krow"><div class="who"><b>' + mark(i) + esc(name(t)) + "</b>" + (t === base ? "<small>" + (kind && kind + ", ") + "compared with this</small>" : set.length > 2 ? '<button type="button" data-base="' + i + '">' + (kind && kind + ", ") + "compare with this</button>" : "<small>" + kind + "</small>") + "</div>" +
         main.map(function (n) { return '<div><span class="num">' + val(n, t) + "</span>" + (t === base ? "<small></small>" : diffOf(n, t, "small")) + "</div>"; }).join("") + "</div>";
     }).join("");
+    var pair = set.length === 2 && other();        // two trainings: the difference stands under the name, so both numbers are on one line
     $("c-table").className = "ctab ktab n" + set.length;
     $("c-table").innerHTML = head("") + "<tbody>" + (alike ? "" : "<tr><td>Training</td>" + set.map(function (t) { return "<td>" + esc(t.kind) + "</td>"; }).join("") + "</tr>") +
-      main.map(function (n) { return "<tr><td>" + title(n) + "</td>" + set.map(function (t) { return '<td><span class="num">' + val(n, t) + "</span>" + (t === base ? "" : diffOf(n, t, "small")) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody>";
+      main.map(function (n) { return "<tr><td>" + title(n) + (pair ? diffOf(n, pair, "small") : "") + "</td>" + set.map(function (t) { return '<td><span class="num">' + val(n, t) + "</span>" + (pair || t === base ? "" : diffOf(n, t, "small")) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody>";
     $("c-legend").innerHTML = set.map(function (t, i) { return "<span>" + mark(i) + esc(name(t)) + (alike ? "" : ", " + esc(t.kind)) + "</span>"; }).join("");
     $("c-over").querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === over)); });
     return ns;
@@ -245,7 +246,7 @@
       "<p>" + g.under + (few || !g.unit ? "" : ", " + g.unit) + '</p></div></div><div class="gx" aria-hidden="true">' + ticks + "</div>" + (none.length ? '<p class="note">' + esc(none.map(function (t) { return name(t) + ": " + missing(t, g.name); }).join(" ")) + "</p>" : "") + "</section>";
   }
   function missing(t, what) {
-    return what === "Force" && !t.sr ? "no force, it needs a SmartRow." : what === "Heart rate" && !t.hr ? "no heart rate." : "not saved for this older training.";
+    return what === "Force" && !t.sr ? "no force, it needs a SmartRow or a PM5." : what === "Heart rate" && !t.hr ? "no heart rate." : "not saved for this older training.";
   }
 
   function point(e) {      // the cursor: the values at one place, in every graph
@@ -294,7 +295,7 @@
     function part(key, by) { return function (t) { return t.force ? Math.round(t.force[key] * (by || 1)) : null; }; }
     return "<section>" + h("Average force curve in newtons") + curves("Average force curves", f, function (t) { return t.force && strokePath(t.force, function (m) { return f.X(m / long); }, f.Y); }, { cm: long * 100 }) +
       table("Stroke", [row("Peak force", part("peak"), fixed(0, " N"), 1), row("Peak comes at", part("at"), fixed(0, " %"), 0), row("Stroke length", part("len", 100), fixed(0, " cm"), 1), row("Work per stroke", part("work"), fixed(0, " J"), 1)]) +
-      (none.length ? '<p class="hint">' + esc(none.map(function (t) { return name(t) + ": no force curve, " + (t.sr ? "its strokes were not saved." : "it needs a SmartRow."); }).join(" ")) + "</p>" : "") + "</section>";
+      (none.length ? '<p class="hint">' + esc(none.map(function (t) { return name(t) + ": no force curve, " + (t.sr ? "its strokes were not saved." : "it needs a SmartRow or a PM5."); }).join(" ")) + "</p>" : "") + "</section>";
   }
   function powers() {
     var some = set.filter(function (t) { return t.curve; });

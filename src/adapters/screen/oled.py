@@ -32,6 +32,14 @@ class Graceful:
         self.run = False
 
 
+def next_press(events, wait_s=0):
+    """The next button press, or None if there is none within wait_s."""
+    try:
+        return events.get(timeout=wait_s) if wait_s else events.get_nowait()
+    except queue.Empty:
+        return None
+
+
 def main():
     settings = Settings()
     fonts = draw.Fonts(settings.font_text, settings.font_icons,
@@ -57,13 +65,13 @@ def main():
     last_frame = None
     last_contrast = None
     errors = 0
+    pressed = None
     while grace.run:
         try:
-            while True:
-                try:
-                    app.handle(events.get_nowait())
-                except queue.Empty:
-                    break
+            while pressed:
+                event, pressed = pressed, None
+                app.handle(event)
+                pressed = next_press(events)
             app.update()
             spec = app.render_spec()
             if spec != last_spec:
@@ -87,7 +95,7 @@ def main():
             if errors >= 50:
                 raise  # something is badly wrong: let systemd restart the service
             time.sleep(1)
-        time.sleep(app.frame_s())
+        pressed = pressed or next_press(events, app.frame_s())   # a press is shown at once
     gpio.cleanup()
 
 

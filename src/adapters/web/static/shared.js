@@ -3,6 +3,34 @@
   "use strict";
   var STEP_M = 0.0625;
   root.CURVE_M = 2;                     // every force curve is drawn over at least 200 cm of handle travel
+  // Where Garmin's power zones 1 to 6 end, in % of the FTP: POWER_ZONE_PCT of athletes.py
+  root.POWER_ZONES = [49, 68, 82, 94, 108, 135];
+  // The power zone, 0 for zone 1 to 6 for zone 7. watts and ftp in W, the limits in whole watts as athletes.py has them
+  root.powerZone = function (watts, ftp) {
+    for (var z = 0; z < 6 && watts > Math.floor(ftp * root.POWER_ZONES[z] / 100 + 0.5); z++);
+    return z;
+  };
+  // Their names from Garmin's cycling guide (https://www.garmin.com/en-GB/blog/?p=7845), without "Active", "Lactate",
+  // "Capacity" and "Power": there is little room on a phone
+  root.POWER_NAMES = ["Recovery", "Endurance", "Tempo", "Threshold", "VO2 Max", "Anaerobic", "Neuromuscular"];
+  // Where the VO2max comes from: vo2max() of adapters/trainings/rowing.py has one formula for men and one for women.
+  // sex: "m" or "f" names the one that was used, anything else both
+  root.vo2Source = function (sex) {
+    var link = function (name, url) { return '<a href="' + url + '" target="_blank" rel="noopener noreferrer" style="color: var(--accent)">' + name + "</a>"; };
+    var men = "formula for men, " + link("Jensen 2021", "https://doi.org/10.1123/ijspp.2019-0932");
+    var women = "formula for women, " + link("Klusiewicz and Faff 2003", "https://www.researchgate.net/publication/47619695_Indirect_methods_of_estimating_maximal_oxygen_uptake_on_the_rowing_ergometer");
+    return "* Source: " + (sex === "m" ? men : sex === "f" ? women : men + "; " + women);
+  };
+  // The heart rate zones 1 to 5, as Garmin's guide to them calls them
+  root.HR_NAMES = ["Warm up", "Easy", "Aerobic", "Threshold", "Maximum"];
+  // Where a value is inside its zone (0 for zone 1): how much of the zone is used, in %, and the room up to the next.
+  // lows: where each zone starts, end: where the last one ends, 0 for no end
+  root.zoneRoom = function (value, zone, lows, end, unit) {
+    value = Math.round(value);
+    var top = zone === lows.length - 1, next = top ? end : lows[zone + 1], used = next ? (value - lows[zone]) / (next - lows[zone]) * 100 : 100;
+    return { zone: zone, used: Math.max(0, Math.min(100, used)), room: !next ? "top zone" : top && value >= next ? "at your max" :
+      next - value + " " + unit + (top ? " to max" : " to zone " + (zone + 2)) };
+  };
   function n1(x) { return Number(x).toFixed(1); }
 
   // The lines of a force axis: 0, 200, 400, ... newtons, wider apart for a high peak.

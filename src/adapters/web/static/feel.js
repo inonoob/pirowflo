@@ -636,7 +636,7 @@
     if (all && !arrived)
       [].forEach.call(stage.querySelectorAll(".kpi"), function (k, i) {
         [].slice.call(k.children, 1).forEach(function (e) {
-          slide(e, 60 + (i % 4) * 45 + (i > 3 ? 70 : 0), 28);
+          slide(e, 60 + (i % 5) * 45 + (i > 4 ? 70 : 0), 28);
         });
       }); // across, and down
     if (!svg) return;
@@ -962,7 +962,7 @@
 
   // --- Connections: the rower in a drop-down; its sensors come in from the left when it changes ---
   // r: {id, name, about, drawing: "water", "fan" or "", inputs: what it can be connected with, all: every rower, s4: plugged in}
-  var AT = { water: { s4: [796, 444], sr: [1086, 424], ftms: [770, 432] }, fan: { ftms: [851, 147], sr: [851, 147], s4: [851, 147] } }; // in the drawing's own units
+  var AT = { water: { s4: [796, 444], sr: [1086, 424], ftms: [770, 432], fec: [770, 432] }, fan: { ftms: [851, 147], fec: [851, 147], sr: [851, 147], s4: [851, 147] } }; // in the drawing's own units
   var rw = document.getElementById("rw"),
     rwMenu = document.createElement("div"),
     rwNow = null,
@@ -972,6 +972,7 @@
   rwMenu.setAttribute("role", "menu");
   rwMenu.setAttribute("aria-label", "Rower");
   document.body.appendChild(rwMenu);
+  Object.keys(AT).forEach(function (k) { AT[k].pmusb = AT[k].pmble = AT[k].fec; });
   Feel.rower = function (r, locked) {
     var stageBox = document.getElementById("rw-stage"),
       first = !rwNow,
@@ -991,6 +992,8 @@
     rwKey = key;
     stageBox.classList.toggle("nodraw", !r.drawing);
     stageBox.classList.toggle("three", r.inputs.length > 2);
+    stageBox.classList.toggle("four", r.inputs.length > 3);
+    stageBox.classList.toggle("six", r.inputs.length > 5);
     [].forEach.call(document.querySelectorAll("#rw-sensors [data-input]"), function (e) {
       e.hidden = r.inputs.indexOf(e.dataset.input) < 0;
     });

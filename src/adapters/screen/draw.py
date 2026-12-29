@@ -212,6 +212,9 @@ SETTINGS_ROWS = [  # (kind, key, label)
     ("input", "sr", "SmartRow"),
     ("input", "s4", "S4 Monitor"),
     ("input", "ftms", "FTMS rower"),
+    ("input", "fec", "ANT+ rower"),
+    ("input", "pmusb", "PM5 USB cable"),
+    ("input", "pmble", "PM5 Bluetooth"),
     ("output", "ble", "Bluetooth LE"),
     ("output", "ant", "ANT+"),
 ]
@@ -223,14 +226,18 @@ def settings_screen(d, fonts, settings, cursor, locked):
     if locked:
         d.text((117, 1), ICON["lock"], font=fonts.fa(9), fill=0)
     y = 11
-    for i, (kind, key, label) in enumerate(SETTINGS_ROWS):
-        if i == 3:
+    first = min(max(0, cursor - 3), len(SETTINGS_ROWS) - 5)      # five rows fit
+    before = SETTINGS_ROWS[first][0]
+    outputs = settings.outputs
+    for i, (kind, key, label) in list(enumerate(SETTINGS_ROWS))[first:first + 5]:
+        if kind != before:
+            before = kind
             d.line((4, y + 1, 123, y + 1), fill=1)
             y += 3
         if kind == "input":
             icon = "dot" if settings.interface == key else "ring"
         else:
-            on = settings.BluetoothOn if key == "ble" else settings.AntplusOn
+            on = {"ble": "BLE", "ant": "ANT+"}[key] in outputs
             icon = "cbox" if on else "box"
         fg = 1
         if i == cursor:
@@ -271,7 +278,7 @@ def menu(d, fonts, title, rows, cursor):
 
 INPUT_STATES = {"searching": "searching", "connecting": "connecting", "connected": "connected",
                 "lost": "lost", "resting": "asleep"}
-INPUT_NAMES = {"sr": "SmartRow", "s4": "S4", "ftms": "FTMS"}
+INPUT_NAMES = {"sr": "SmartRow", "s4": "S4", "ftms": "FTMS", "fec": "ANT+", "pmusb": "PM5", "pmble": "PM5"}
 NO_DATA_S = 5
 
 

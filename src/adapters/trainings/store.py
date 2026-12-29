@@ -19,7 +19,7 @@ import shutil
 import threading
 import time
 
-from adapters.trainings import fitfile, journal, load as training_load, rowing as rowing_page, rowingfit, session as sessions
+from adapters.trainings import fitfile, ftp, journal, load as training_load, rowing as rowing_page, rowingfit, session as sessions
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,11 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
     except Exception as e:  # the basic FIT file is still saved
         logger.warning("Could not work out the training load: %s", e)
         ld = {}
+    try:
+        effort = ftp.effort(session["records"], s["start"], rowing)
+    except Exception as e:
+        logger.warning("Could not estimate the FTP: %s", e)
+        effort = None
     with _lock:
         os.makedirs(d, exist_ok=True)
         base = time.strftime("%Y%m%d-%H%M%S", time.localtime(s["start"]))
@@ -96,6 +101,7 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
         summary["load"] = _load_summary(ld)
         if rowing:
             summary["rowing"] = rowing
+        summary["ftp_effort"] = effort
         if interface == "sr":
             summary["pull_on_time"] = True      # see fine_pull
         summary.update(id=tid, interface=interface, outputs=outputs or [], fit_bytes=len(fit),
@@ -144,6 +150,7 @@ def put(tid, summary, files, path=None):
         _write(os.path.join(d, tid + ".json"), json.dumps(dict(summary, id=tid)).encode())
     fine_rate(tid, path)
     fine_pull(tid, path)
+    add_effort(tid, path)
     return tid
 
 
@@ -200,9 +207,27 @@ def fine_pull(tid, path=None):
     return True
 
 
+def add_effort(tid, path=None):
+    """Trainings saved before there was an FTP estimate (ftp.py) get theirs from their seconds."""
+    s = load(tid, path)
+    if not s or "ftp_effort" in s:
+        return False
+    rs = records(tid, path)
+    effort = ftp.effort(rs, 0, s.get("rowing")) if rs else None      # t counts from the start
+    with _lock:
+        s = load(tid, path)                 # it may have changed or gone meanwhile
+        if not s:
+            return False
+        s["ftp_effort"] = effort
+        _write(os.path.join(_dir(path), tid + ".json"), json.dumps(s).encode())
+        _rows.pop((_dir(path), tid), None)
+    return True
+
+
 def bring_up_to_date(path=None):
-    """fine_rate() and fine_pull() for all trainings; the web page does it when it starts."""
-    for work, what in ((fine_rate, "Average stroke rate with one decimal"), (fine_pull, "End of the pull corrected")):
+    """fine_rate(), fine_pull() and add_effort() for all trainings; the web page does it when it starts."""
+    for work, what in ((fine_rate, "Average stroke rate with one decimal"), (fine_pull, "End of the pull corrected"),
+                       (add_effort, "FTP estimated")):
         done = 0
         for tid in ids(path):
             try:

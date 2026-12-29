@@ -215,6 +215,14 @@
     o.countName = o.count ? "Stop watch in" : "Stop watch now";
   }
 
+  // The average power of the last 10 s: the power zone would jump with every stroke. 0 without power
+  function steadyPower(run, watts) {
+    var list = run.power = (run.power || []).filter(function (x) { return x[0] > run.t - 10 && x[0] <= run.t; });
+    if (!(watts > 0)) return 0;
+    if (!list.length || run.t - list[list.length - 1][0] >= 0.5) list.push([run.t, watts]);
+    return list.reduce(function (a, x) { return a + x[1]; }, 0) / list.length;
+  }
+
   function sum(parts, key) { return parts.reduce(function (a, p) { return a + (p[key] || 0); }, 0); }
 
   // What the band at the top says. speed: m/s now, for the time left of a part in metres.
@@ -280,6 +288,6 @@
 
   root.RowingEngine = { dots: dots, metres: metres, clock: clock, span: span, gap: gap, amount: amount, DEFAULTS: DEFAULTS,
     build: build, planSeconds: planSeconds, planMetres: planMetres, newRun: newRun, whole: whole, feed: feed, tick: tick,
-    skip: skip, band: band, race: race };
+    skip: skip, steadyPower: steadyPower, band: band, race: race };
   if (typeof module !== "undefined") module.exports = root.RowingEngine;
 })(typeof window !== "undefined" ? window : globalThis);

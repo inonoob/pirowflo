@@ -358,3 +358,19 @@ if __name__ == "__main__":
         if name.startswith("test_") and callable(fn):
             fn()
             print("ok", name)
+
+
+def test_vo2max_names_its_formula(monkeypatch):
+    from adapters.web import server
+    done = {"id": "20261229-090000", "start": 1, "athlete": {"id": "a1"},
+            "rowing": {"type": "distance", "target": 2000, "done": True, "distance_m": 2000, "time_s": 420}}
+    monkeypatch.setattr(server.trainings, "load", lambda tid: json.loads(json.dumps(done)))
+    monkeypatch.setattr(server.trainings, "shown", lambda data: data)
+    monkeypatch.setattr(server.trainings, "has_rowing_fit", lambda tid: False)
+    monkeypatch.setattr(server.athletes, "with_weight", lambda data: data)
+    for sex, litres in (("m", 10.96 * 302.3 + 1168), ("f", 8.8 * 302.3 + 1631)):
+        monkeypatch.setattr(server.athletes, "load", lambda: {"current": "a1", "athletes": [dict(ALEX, sex=sex)]})
+        d = server.training_data(done["id"])
+        assert d["vo2max_sex"] == sex and abs(d["vo2max"] - litres / 80) < 0.1
+    done["rowing"]["done"] = False
+    assert not server.training_data(done["id"])["vo2max_sex"]

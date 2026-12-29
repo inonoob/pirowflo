@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 MAINTENANCE_FILE = os.environ.get("PIROWFLO_MAINTENANCE_FILE", os.path.join(REPO_DIR, "maintenance.json"))
 
+CABLES = ("s4", "pmusb")                  # one of each, on USB
+KINDS = CABLES + ("sr", "ftms", "fec", "pmble")
+
 DAY = 86400
 WEEK = 7 * DAY
 MONTH = 30.44 * DAY
@@ -243,7 +246,7 @@ def _in_tank(r, at):
 def _clean_rower(r):
     r = r if isinstance(r, dict) else {}
     out = {
-        "kind": r.get("kind") if r.get("kind") in ("rower", "s4", "sr", "ftms") else "s4",
+        "kind": r.get("kind") if r.get("kind") in ("rower",) + KINDS else "s4",
         "name": _text(r.get("name"), "Rower"),
         "type": r.get("type") if r.get("type") in TYPES else None,
         "model": r.get("model") if r.get("model") in MODELS else None,
@@ -289,7 +292,7 @@ def _clean(data):
 
 
 def valid_id(rid):
-    return isinstance(rid, str) and bool(re.fullmatch(r"rower-[0-9]{1,2}|(s4|sr|ftms)(-[a-z0-9._-]{1,50})?", rid))
+    return isinstance(rid, str) and bool(re.fullmatch(r"rower-[0-9]{1,2}|(s4|sr|ftms|fec|pmusb|pmble)(-[a-z0-9._-]{1,50})?", rid))
 
 
 def resolve(data, rid):
@@ -334,9 +337,9 @@ def saved_rowers(prefer_kind=None):
         return []
     out, seen = [], set()
     for d in sorted(saved, key=lambda d: (d.get("kind") != prefer_kind, not d.get("default"))):
-        if d.get("kind") not in ("s4", "sr", "ftms"):
+        if d.get("kind") not in KINDS:
             continue
-        rid = "s4" if d["kind"] == "s4" else d["id"]
+        rid = d["kind"] if d["kind"] in CABLES else d["id"]
         if rid not in seen and valid_id(rid):
             seen.add(rid)
             out.append((rid, d["kind"], d.get("nick") or d.get("name")))
@@ -456,10 +459,12 @@ def rower_id(kind, address=None, name=None, changing=None):
     their name ("ftms-name-android-tablet"). changing: whether the address changes (from the
     search); None = guess from the address.
     """
-    if kind not in ("s4", "sr", "ftms"):
+    if kind not in KINDS:
         return None
-    if kind == "s4":
-        return "s4"
+    if kind in CABLES:
+        return kind
+    if kind == "fec":                 # address: the ANT+ device number
+        return "fec-%s" % address if re.fullmatch(r"[0-9]{1,5}", str(address)) else "fec"
     from adapters import devices
     if changing is None:
         changing = devices.changing_address(address)
@@ -474,7 +479,9 @@ def suggest_type(kind, name=None):
     """What kind of rower it most likely is. The user confirms it on the web page."""
     if kind == "s4":
         return "waterrower"          # the S4 Monitor only comes on WaterRowers
-    if kind == "ftms":
+    if kind in ("pmusb", "pmble"):
+        return "air"
+    if kind in ("ftms", "fec"):
         n = (name or "").lower()
         if any(k in n for k in ("waterrower", "wrx", "comms", "s4 ")):
             return "waterrower"
@@ -484,7 +491,8 @@ def suggest_type(kind, name=None):
 
 
 def _default_name(kind, name):
-    return _text(name, {"rower": "My rower", "s4": "S4 Monitor", "sr": "SmartRow", "ftms": "FTMS rower"}[kind])
+    return _text(name, {"rower": "My rower", "s4": "S4 Monitor", "sr": "SmartRow", "ftms": "FTMS rower", "fec": "ANT+ rower",
+                        "pmusb": "Concept2 PM5", "pmble": "Concept2 PM5"}[kind])
 
 
 def new_rower(kind, name=None, now=None):
@@ -997,7 +1005,7 @@ def add_sensor(sensor, name=None, rower=None, path=None, now=None):
     """Put an input on a rower (sensor: its id, as available() lists it), also before rowing
     with it. rower None: the current rower."""
     rid = sensor
-    if not valid_id(rid) or rid.startswith("rower-") or rid in ("sr", "ftms"):
+    if not valid_id(rid) or rid.startswith("rower-") or rid in ("sr", "ftms", "fec", "pmble"):
         raise ValueError("unknown sensor")
     kind = rid.split("-")[0]
 

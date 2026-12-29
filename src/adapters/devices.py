@@ -11,9 +11,10 @@ updates). The rower process reads it when it starts, so changes apply at the nex
                {"id": "hr-12345", "kind": "hr", "ant_number": 12345, "name": "HR strap #12345",
                 "nick": "My strap", "default": true}]}
 
-kind: "ftms" or "sr" (Bluetooth), "hr" (ANT+ heart rate, by device number) or
-"s4" (WaterRower S4 on USB, by its USB serial number, or "USB" without one).
-One default per kind.
+kind: "ftms" or "sr" (Bluetooth), "hr" (ANT+ heart rate, by device number),
+"pmble" (a PM5 over its own Bluetooth), "pmusb" (a PM5 on a USB cable, its "address" is "USB"),
+"fec" (a rower over ANT+; its "address" is the ANT+ device number, e.g. "12345") or
+"s4" (WaterRower S4 on USB, by its USB serial number, or "USB" without one). One default per kind.
 
 Bluetooth rowers are matched by address when it is fixed (a public address, or a random static
 one like the SmartRow pulley's). Phones and tablets (the SmartRow app's FTMS rebroadcast, for
@@ -30,7 +31,7 @@ Modes, separately for the rower and the heart rate strap:
             HR_FALLBACK_S without a beat. The default mode.
     manual  only the default saved device; PiRowFlo waits for it. With none saved: auto.
 
-PIROWFLO_FTMS_DEVICE and PIROWFLO_ANT_HRM_DEVICE still win over all of this.
+PIROWFLO_FTMS_DEVICE, PIROWFLO_PM5_DEVICE, PIROWFLO_ANT_ROWER_DEVICE and PIROWFLO_ANT_HRM_DEVICE still win over all of this.
 
 "hr_source": where the heart rate comes from when both the rower and an ANT+ strap send one:
     auto    the rower's own heart rate (S4, FTMS rower), else the ANT+ strap (the default)
@@ -52,7 +53,9 @@ DEVICES_FILE = os.environ.get("PIROWFLO_DEVICES_FILE", os.path.join(REPO_DIR, "d
 
 MODES = ("auto", "fav", "manual")
 MATCHES = ("address", "name")
-KINDS = ("ftms", "sr", "hr", "s4")
+KINDS = ("ftms", "sr", "pmble", "pmusb", "fec", "hr", "s4")
+BLUETOOTH = ("ftms", "sr", "pmble")
+MODE_KEYS = ("rower", "hr")
 HR_SOURCES = ("auto", "rower", "ant")
 FAV_WAIT_S = 30        # Favourites: wait this long for a saved rower before taking any rower
 HR_FALLBACK_S = 30     # Favourites: no beat from the saved strap for this long -> any strap
@@ -72,7 +75,7 @@ def _clean(data):
     if not isinstance(data, dict):
         return out
     modes = data.get("modes") if isinstance(data.get("modes"), dict) else {}
-    for key in ("rower", "hr"):
+    for key in MODE_KEYS:
         if modes.get(key) in MODES:
             out["modes"][key] = modes[key]
     if data.get("hr_source") in HR_SOURCES:
@@ -145,8 +148,11 @@ def changing_address(address, address_type=None):
 def _real_name(kind, name):
     """A name worth matching on: given by the device, not PiRowFlo's stand-in."""
     name = _text(name)
-    return bool(name) and name not in ("SmartRow" if kind == "sr" else "FTMS rower",) \
+    return bool(name) and name not in (FALLBACK_NAME.get(kind),) \
         and not re.fullmatch(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}", name)
+
+
+FALLBACK_NAME = {"sr": "SmartRow", "ftms": "FTMS rower", "pmble": "Concept2 PM5"}
 
 
 def name_id(kind, name):
@@ -156,7 +162,7 @@ def name_id(kind, name):
 def make_device(kind, address=None, ant_number=None, name=None, nick=None, default=False, match=None):
     """A saved device. For Bluetooth rowers match is "address" (default) or "name"; "name"
     needs a real device name and falls back to "address" without one."""
-    if kind in ("ftms", "sr"):
+    if kind in BLUETOOTH:
         address = str(address or "").upper()
         if not re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", address):
             raise ValueError("bad Bluetooth address: %r" % (address,))
@@ -167,13 +173,22 @@ def make_device(kind, address=None, ant_number=None, name=None, nick=None, defau
         else:
             dev = {"id": kind + "-" + address.replace(":", "").lower(), "kind": kind, "address": address,
                    "match": "address"}
-        fallback = "SmartRow" if kind == "sr" else "FTMS rower"
+        fallback = FALLBACK_NAME[kind]
     elif kind == "s4":
         address = str(address or "USB")
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", address):
             raise ValueError("bad S4 USB id: %r" % (address,))
         dev = {"id": "s4-" + address.lower(), "kind": "s4", "address": address}
         fallback = "S4 Monitor"
+    elif kind == "pmusb":         # there is one cable
+        dev = {"id": "pmusb", "kind": "pmusb", "address": "USB"}
+        fallback = "Concept2 PM5"
+    elif kind == "fec":
+        number = int(address)
+        if not 1 <= number <= 65535:
+            raise ValueError("bad ANT+ device number: %r" % (address,))
+        dev = {"id": "fec-%d" % number, "kind": "fec", "address": str(number)}
+        fallback = "ANT+ rower"
     elif kind == "hr":
         number = int(ant_number)
         if not 1 <= number <= 65535:
@@ -205,7 +220,7 @@ def _find(data, dev_id):
 
 
 def set_mode(which, mode, path=None):
-    if which not in ("rower", "hr") or mode not in MODES:
+    if which not in MODE_KEYS or mode not in MODES:
         raise ValueError("bad mode: %r %r" % (which, mode))
     return _change(lambda data: data["modes"].__setitem__(which, mode), path)
 
@@ -230,7 +245,7 @@ def add(kind, address=None, ant_number=None, name=None, nick=None, path=None, ma
         address_type=None):
     """Save a device. A Bluetooth rower with a changing address (address_type from BlueZ, or
     match="name" from the web page) is saved by its name."""
-    if kind in ("ftms", "sr") and match is None:
+    if kind in BLUETOOTH and match is None:
         match = "name" if address_type and changing_address(address, address_type) else "address"
     dev = make_device(kind, address, ant_number, name, nick, match=match)
 
@@ -287,7 +302,7 @@ def matches(d, address=None, name=None):
 
 
 def rower_targets(kind, data=None):
-    """How to pick a Bluetooth rower of this kind ("ftms" or "sr").
+    """How to pick a Bluetooth rower of this kind ("ftms", "sr" or "pmble").
 
     Returns (mode, saved): the saved devices to look for in order of preference (default
     first). mode is "auto", "fav" or "manual"; manual without a saved default of this kind is
@@ -305,12 +320,6 @@ def rower_targets(kind, data=None):
     if mode == "auto":
         return "auto", []
     return "fav", saved
-
-
-def rower_plan(kind, data=None):
-    """Like rower_targets, with the saved addresses (upper case) instead of the devices."""
-    mode, saved = rower_targets(kind, data)
-    return mode, [d["address"] for d in saved]
 
 
 def hr_plan(data=None):
@@ -331,7 +340,7 @@ def nick_for(kind, address=None, ant_number=None, data=None, name=None):
     for d in data["saved"]:
         if d["kind"] != kind:
             continue
-        if kind in ("ftms", "sr") and matches(d, address, name):
+        if kind in BLUETOOTH and matches(d, address, name):
             return d["nick"]
         if ant_number and d.get("ant_number") == ant_number:
             return d["nick"]
@@ -350,7 +359,7 @@ class RowerChooser:
         data = data if data is not None else load()
         self.mode, self.targets = rower_targets(kind, data)
         self.addresses = [d["address"] for d in self.targets]
-        self.configured = data["modes"]["rower"]   # as set on the web page, for the status
+        self.configured = data["modes"]["rower"]   # as set on the web page
         self.wanted = [d["nick"] for d in self.targets]
         self.wait_s = wait_s
         self.clock = clock

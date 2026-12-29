@@ -44,6 +44,7 @@ from adapters.trainings import recorder  # noqa: E402  (saves what a power cut l
 from adapters.trainings import trainer  # noqa: E402  (compares strokes with the rower's easy stroke)
 from adapters.trainings import graphs  # noqa: E402  (a training's values over the session)
 from adapters.trainings import own  # noqa: E402  (the trainings saved under a name)
+from adapters.trainings import ftp  # noqa: E402  (the FTP estimated from the trainings)
 from adapters.trainings import rowing  # noqa: E402  (plans and summaries of the rowing page)
 from adapters.web import zipstream  # noqa: E402  (many files as one download)
 from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
@@ -58,10 +59,14 @@ LIVE_MAX_STREAMS = 8     # pages with pushed values at the same time; more pages
 PROGRAM_LOG_FILE = os.path.join(REPO_DIR, "src", "pirowflo.log")  # see src/logging.conf
 
 # Same program names as services/supervisord.conf.orig and the OLED screen (screen/settings.py)
-INPUTS = {"s4": "pirowflo_S4_Monitor", "sr": "pirowflo_SR_SmartRow", "ftms": "pirowflo_FTMS_Rower"}
+INPUTS = {"s4": "pirowflo_S4_Monitor", "sr": "pirowflo_SR_SmartRow", "ftms": "pirowflo_FTMS_Rower",
+          "fec": "pirowflo_ANT_Rower", "pmusb": "pirowflo_PM5_USB", "pmble": "pirowflo_PM5_Bluetooth"}
+CHOICE_KEYS = {"s4": "S4MonitorOn", "sr": "SmartRowOn", "ftms": "FTMSOn", "fec": "AntRowerOn", "pmusb": "Pm5UsbOn",
+               "pmble": "Pm5BluetoothOn"}          # in the screen's settings.ini
 OUTPUT_SUFFIX = {("ble", "ant"): "Bluetooth_AntPlus", ("ble",): "Bluetooth_only", ("ant",): "AntPlus_only"}
 UPDATE_PROGRAM = "update_PiRowFlo"
 SHUTDOWN_PROGRAM = "shutdown_Raspberry_pi"
+PM5_USB_VENDOR = "17a4"  # Concept2 monitors
 ANT_USB_VENDOR = "0fcf"  # Dynastream (Garmin) ANT+ USB sticks
 
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -72,9 +77,12 @@ STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=
 # --- PiRowFlo programs ---------------------------------------------------------------------
 
 def program_name(interface, outputs):
-    """Supervisor program for an input ("s4", "sr", "ftms") and outputs (["ble"], ["ant"], both)."""
+    """Supervisor program for an input (INPUTS) and outputs (["ble"], ["ant"], both).
+    An ANT+ rower ("fec") always goes out over Bluetooth only: it sends ANT+ to the watch itself."""
     if interface not in INPUTS:
         raise ValueError("unknown input: %r" % (interface,))
+    if interface == "fec":
+        outputs = ["ble"]
     key = tuple(o for o in ("ble", "ant") if o in outputs)
     if key not in OUTPUT_SUFFIX:
         raise ValueError("pick at least one output (ble, ant)")
@@ -177,7 +185,7 @@ def read_choice(path=None):
 
     def on(key, default="0"):
         return c.get(CHOICE_SECTION, key, fallback=default).strip() == "1"
-    interface = "ftms" if on("FTMSOn") else "sr" if on("SmartRowOn") else "s4"
+    interface = next((i for i, key in CHOICE_KEYS.items() if i != "s4" and on(key)), "s4")
     outputs = [o for o, key, d in (("ble", "BluetoothOn", "1"), ("ant", "AntplusOn", "0")) if on(key, d)]
     return {"input": interface, "outputs": outputs or ["ble"]}
 
@@ -193,9 +201,8 @@ def write_choice(interface, outputs, path=None):
     c.read(path)
     if not c.has_section(CHOICE_SECTION):
         c.add_section(CHOICE_SECTION)
-    for key, value in (("SmartRowOn", interface == "sr"), ("S4MonitorOn", interface == "s4"),
-                       ("FTMSOn", interface == "ftms"), ("BluetoothOn", "ble" in outputs),
-                       ("AntplusOn", "ant" in outputs)):
+    for key, value in [(key, interface == i) for i, key in CHOICE_KEYS.items()] + [
+            ("BluetoothOn", "ble" in outputs), ("AntplusOn", "ant" in outputs)]:
         c.set(CHOICE_SECTION, key, str(int(value)))
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -501,6 +508,16 @@ def s4_usb():
     return info["port"] if info else None
 
 
+def pm5_usb():
+    """The name of a Concept2 monitor on USB, or None."""
+    for path in glob.glob("/sys/bus/usb/devices/*/idVendor"):
+        if (read_text(path) or "").strip().lower() == PM5_USB_VENDOR:
+            product = read_text(os.path.join(os.path.dirname(path), "product")) or ""
+            model = re.search(r"PM\d", product)
+            return "Concept2 " + (model.group() if model else "monitor")
+    return None
+
+
 def bluetooth_adapters():
     """The Bluetooth radios, e.g. [{"name": "hci0", "usb": False}, {"name": "hci1", "usb": True}].
 
@@ -603,6 +620,7 @@ def status():
             "bluetooth_adapters": bluetooth_adapters(),
             "s4_usb": s4.get("port") if s4 else None,
             "s4": s4,
+            "pm5_usb": pm5_usb(),
             "version": VERSION,
             **STATIC_SYSTEM,
         },
@@ -840,11 +858,14 @@ def found_inputs():
             out.append({"id": "s4", "kind": "s4", "name": "S4 Monitor", "source": "usb"})
     except Exception as e:  # the list is a help, never a reason to fail the page
         logger.debug("S4 for maintenance: %s", e)
+    pm5 = pm5_usb()
+    if pm5:
+        out.append({"id": "pmusb", "kind": "pmusb", "name": pm5, "source": "usb"})
     with _scan_lock:
         found = list(_scan["bt"].get("found") or [])
     for d in found:
         rid = maintenance.rower_id(d.get("kind"), d.get("address"), d.get("name"), d.get("changing"))
-        if rid and d.get("kind") in ("sr", "ftms") and rid != d.get("kind"):
+        if rid and d.get("kind") in ("sr", "ftms", "pmble") and rid != d.get("kind"):
             out.append({"id": rid, "kind": d["kind"], "name": d.get("name") or d["kind"], "source": "scan"})
     return out
 
@@ -862,10 +883,12 @@ def athletes_action(action, body):
         return athletes.remove(body.get("id"))
     if action == "current":
         return athletes.set_current(body.get("id"))
+    if action == "ftp":
+        return athletes.set_ftp(body.get("id"), body.get("ftp"))
     raise ValueError("unknown action: %r" % (action,))
 
 
-ATHLETE_ACTIONS = ("add", "update", "remove", "current")
+ATHLETE_ACTIONS = ("add", "update", "remove", "current", "ftp")
 
 
 # --- the rowing page (static/rowing.js) ----------------------------------------------------
@@ -877,8 +900,9 @@ def rowing_data(training=None):
     who = next((r["athlete"] for r in rows if r["id"] == training), store["current"])
     athlete = athletes.get(store, who) or dict(athletes.GUEST)
     newest = max(rows, key=lambda r: r["start"], default=None)
-    return {"athlete": athlete, "trainer": trainings.trainer(), "figure": trainings.figure(), "hr_highs": athletes.hr_zone_highs(athlete),
-            "rows": rowing.history(rows, athlete), "own": own.load()["trainings"],
+    mine = rowing.history(rows, athlete)
+    return {"athlete": athlete, "ftp": ftp.view(mine, athlete, time.time()), "trainer": trainings.trainer(), "figure": trainings.figure(), "hr_highs": athletes.hr_zone_highs(athlete),
+            "rows": mine, "own": own.load()["trainings"],
             "newest": newest and {"id": newest["id"], "start": newest["start"]}}
 
 
@@ -932,7 +956,7 @@ def training_data(tid):
     who = athletes.get(athletes.load(), (data.get("athlete") or {}).get("id") or "guest")
     row = rowing.row(data)
     value, why = rowing.vo2max_of(row, who)
-    return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why,
+    return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why, vo2max_sex=value and who["sex"],
                 name=row.get("name"), about=row.get("about"))
 
 

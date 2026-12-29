@@ -47,15 +47,15 @@ def sample(values):
         "watts": _num(values.get("watts")),
         "hr": int(_num(values.get("heart_rate"))),
         "speed": 500.0 / pace if 0 < pace < 3600 else 0.0,     # m/s from the pace (s per 500 m)
-        # SmartRow only (0 = unknown)
+        # SmartRow and PM5 only (0 = unknown)
         "stroke_length": _num(values.get("stroke_length")),
         "work": _num(values.get("work")),
         "force": _num(values.get("force")),
         "curve": values.get("force_curve") or None,
-        # the average of the last strokes in s, S4 and SmartRow (0 = unknown)
+        # the average of the last strokes in s, S4, SmartRow and PM5 (0 = unknown)
         "drive": _num(values.get("drive_time")),
         "recovery": _num(values.get("recovery_time")),
-        "ends": values.get("stroke_ends") or (),             # SmartRow and S4, see _new_ends()
+        "ends": values.get("stroke_ends") or (),             # SmartRow, S4 and PM5, see _new_ends()
     }
 
 
