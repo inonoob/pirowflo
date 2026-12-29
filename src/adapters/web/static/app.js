@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var $ = function (id) { return document.getElementById(id); };
+  var $ = function (id) { return document.getElementById(id); }, Feel = window.PiRowFloFeel;
   function ic(name) { return '<svg class="ic" aria-hidden="true"><use href="icons.svg#i-' + name + '"/></svg>'; }
   var LABELS = { s4: "S4 Monitor", sr: "SmartRow", ftms: "FTMS rower", ble: "Bluetooth", ant: "ANT+" };
   var ACTIVE = ["RUNNING", "STARTING", "STOPPING", "BACKOFF"];
@@ -90,6 +90,39 @@
     renderConnections(st, running && st.live ? st.live.connections : null, live, running);
   }
 
+  // The rowers of the Maintenance page, to choose from on the Connections page. What each can be
+  // connected with: its own sensors, and what fits its kind; a rower without a kind can have anything
+  var rowerInput = {};      // what each was connected with last
+  try { rowerInput = JSON.parse(localStorage.getItem("pirowflo-rowers") || "{}"); } catch (e) { /* private mode */ }
+  function inputsOf(r) {
+    var own = r.sensors.map(function (x) { return x.kind; });
+    var fit = !r.type ? ["s4", "sr", "ftms"] : r.type === "waterrower" ? ["s4", "sr"] : own.length ? [] : ["ftms"];
+    return ["s4", "sr", "ftms"].filter(function (k) { return own.concat(fit).indexOf(k) >= 0; });
+  }
+  function rowerList(st) {
+    var all = (st.maintenance || {}).rowers || [];
+    return all.length ? all : [{ id: "", name: "My rower", type: null, about: "", sensors: [] }];
+  }
+  function rowerShown(st, input) {      // the current one, or the first that has the input that was chosen
+    var all = rowerList(st), has = function (r) { return inputsOf(r).indexOf(input) >= 0; };
+    var now = all.filter(function (r) { return r.id === st.maintenance.current; })[0] || all[0], r = has(now) ? now : all.filter(has)[0] || now;
+    var inputs = inputsOf(r);
+    if (inputs.indexOf(input) < 0) inputs.push(input);
+    return { id: r.id, name: r.name, about: r.about, drawing: r.type === "air" ? "fan" : !r.type || isWater(r) ? "water" : "", inputs: inputs, all: all, s4: !!(st.system.s4 || st.system.s4_usb) };
+  }
+  Feel.chooseRower = function (id) {
+    var r = rowerList(last).filter(function (x) { return x.id === id; })[0], inputs = inputsOf(r), saved = last.devices.saved;
+    if (inputs.indexOf(rowerInput[id]) >= 0) choice.input = rowerInput[id];
+    else if (inputs.indexOf(choice.input) < 0) choice.input = inputs[0];
+    last.maintenance.current = id;
+    save();
+    render();
+    api("POST", "/api/maintenance/select", { rower: id }).then(function (data) { maint = data.maintenance; mSel = null; }).catch(function (e) { showError(e.message); });
+    // of two rowers of one kind, PiRowFlo connects to the one that is the default on the Devices page
+    var mine = saved.filter(function (d) { return d.kind === choice.input && r.sensors.some(function (x) { return x.id === d.id; }); });
+    if (mine.length && !mine.some(function (d) { return d.default; })) devAction("default", { id: mine[0].id });
+  };
+
   function shownChoice(st) {  // what runs, else what is picked
     var prog = st ? st.program : {};
     return ACTIVE.indexOf(prog.state) >= 0 && prog.input ? { input: prog.input, outputs: prog.outputs } : choice;
@@ -97,15 +130,17 @@
 
   function render() {
     var st = last;
-    if (st) window.PiRowFloPages.menu(st);
+    if (st) { window.PiRowFloPages.menu(st); }
     var prog = st ? st.program : { state: "CONNECTING" };
     var running = ACTIVE.indexOf(prog.state) >= 0;
     var shown = shownChoice(st);
+    if (st) renderUpdate();
 
     document.querySelectorAll("[data-input]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.dataset.input === shown.input));
       b.disabled = running || busy;
     });
+    if (st) Feel.rower(rowerShown(st, shown.input), running || busy);
     document.querySelectorAll("[data-output]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(shown.outputs.indexOf(b.dataset.output) >= 0));
       b.disabled = running || busy;
@@ -179,7 +214,7 @@
     setText("s-model", sys.model || "–");
     setText("s-os", sys.os || "–");
     setText("s-kernel", sys.kernel || "–");
-    setText("f-version", (sys.version || "–").replace(/(\d{4})-(\d\d)-(\d\d)$/, function (x, y, m, d) { return Dates.day(new Date(y, m - 1, d)); }));
+    setText("f-version", versionText(sys.version) || "–");
     var radios = sys.bluetooth_adapters || [], usb = radios.filter(function (r) { return r.usb; }).length, parts = [];
     if (usb < radios.length) parts.push("Built-in");
     if (usb) parts.push(usb + (usb === 1 ? " USB stick" : " USB sticks"));
@@ -215,7 +250,7 @@
       else hr = a.enabled && a.hr_strap ? ["warn", "Strap paired, no beat"] : ["none", "No signal"];
     }
     var rows = [[name, rower], ["Heart rate", hr], ["Bluetooth", ble ? out : ["none", "Not used"]], ["ANT+", ant ? antOut : ["none", "Not used"]]];
-    setHtml("chain", rows.map(function (r) {
+    Feel.chain(rows.map(function (r) {
       return '<li class="' + r[1][0] + '"><i aria-hidden="true"></i><b>' + esc(r[0]) + "</b><span>" + esc(r[1][1]) + "</span></li>";
     }).join(""));
   }
@@ -295,21 +330,24 @@
     var rows = devSel === "hr" ? hrFound(st, c, running, scan) : rowerFound(st, c, running, scan);
     var used = {};
     rows.forEach(function (r) { r.saved = r.kind === "hr" || r.kind === "s4" ? savedById(store, r.id) : savedRower(store, r.kind, r.address, r.name); if (r.saved) used[r.saved.id] = true; });
-    var searched = !running && scan.state === "done";
+    var searched = !running && scan.state === "done" && !scan.cancelled, looking = scan.state === "running", left = Math.max(0, Math.ceil(scan.seconds - (st.time - scan.started)));
     savedOf(store, dev.kinds).forEach(function (d) {
       if (!used[d.id]) rows.push({ kind: d.kind, name: d.name, saved: d, far: d.kind === "s4" ? "Not plugged in" : searched ? "Not in range" : "" });
     });
     rows.sort(function (a, b) { return rank(b) - rank(a); });
     var no = running ? (devSel === "hr" && shownChoice(st).outputs.indexOf("ant") < 0 ? "ANT+ is off in this session." : "Nothing found yet.") : scan.state === "running" ? "" :
       scan.state === "done" ? "Nothing found. " + dev.tip : devSel === "hr" && !st.system.ant_dongle ? "No ANT+ USB stick found." : "Nothing saved yet. Press Scan to look for what is nearby.";
-    setHtml("dev-list", rows.map(devRow).join("") || (no ? '<li class="empty">' + no + "</li>" : ""));
+    Feel.found(function () { setHtml("dev-list", rows.map(devRow).join("") || (no ? '<li class="empty">' + no + "</li>" : "")); }, scan);
 
     var noStick = devSel === "hr" && !st.system.ant_dongle;
     var pinned = c && ((devSel === "rower" && c.rower_mode && c.rower_mode.mode) || (devSel === "hr" && c.ant && c.ant.hr_mode)) === "pinned";
     setText("dev-tip", pinned ? "This one is fixed in the settings on the Pi, so the choice here is not used." :
-      running ? "Changes apply at the next start. A scan needs the connection stopped." : noStick ? "No ANT+ USB stick found, a scan needs it." : scan.state === "running" ? "Looking around, this takes 30 seconds. " + dev.tip : dev.tip);
-    setText("scan", scanStop ? "Stopping…" : scan.state === "running" ? "Scanning…" : running ? "Stop and scan" : "Scan");
-    $("scan").disabled = scanStop || anyScan || noStick;
+      running ? "Changes apply at the next start. A scan needs the connection stopped." : noStick ? "No ANT+ USB stick found, a scan needs it." : scan.state === "running" ? "What is found is shown at once. " + dev.tip : dev.tip);
+    setText("scan", scanStop ? "Stopping…" : scan.stopping ? "Stopping…" : looking ? "Cancel, " + left + " s" : running ? "Stop and scan" : "Scan");
+    // the same button cancels the scan; not in its first moment, so that a double tap doesn't end it at once
+    $("scan").disabled = scanStop || noStick || (looking ? scan.stopping || st.time - scan.started < 0.7 : anyScan);
+    $("scan").classList.toggle("pri", !looking);
+    $("scan").classList.toggle("cancel", looking);
     $("forget-all").hidden = !store.saved.length;
     var error = devError || (scan.state === "error" ? "Scan failed: " + scan.error : "");
     setText("dev-error", error); $("dev-error").hidden = !error;
@@ -468,8 +506,10 @@
 
   function getStatus() {
     return api("GET", "/api/status").then(function (data) {
+      var first = !last;
       last = data;
       window.PiRowFloPages.status(data);
+      if (first && !tLoading) renderTrainings();      // the trainings can be here before the first status
       usePushed(data);
       // follow a choice made on the OLED screen (or on another phone)
       if (data.choice && Date.now() - choiceSentAt > 3000 && choice.outputs.length &&
@@ -499,7 +539,7 @@
       lastState = state;
       lastScanState = scanState;
     }).catch(function () {
-      last = last ? Object.assign({}, last, { supervisor: false, program: { state: "NO SUPERVISOR", outputs: [] } }) : null;
+      last = last ? Object.assign({}, last, { offline: true, supervisor: false, program: { state: "NO SUPERVISOR", outputs: [] } }) : null;
     });
   }
 
@@ -517,6 +557,62 @@
     }).catch(function () { /* the status poll shows connection problems */ });
   }
 
+  function versionText(v) { return (v || "").replace(/(\d{4})-(\d\d)-(\d\d)$/, function (x, y, m, d) { return Dates.day(new Date(y, m - 1, d)); }); }
+
+  // --- the update, step by step (updater/progress.py) ---
+  var updAsked = null, updSeen = 0, updRuns = false;
+  try { updSeen = Number(localStorage.getItem("pirowflo-update-seen")) || 0; } catch (e) { /* private mode */ }
+  var UPD_STEPS = [["check", "Look for a new version"], ["packages", "System packages"], ["modules", "Python modules"], ["setup", "Set up PiRowFlo"], ["restart", "Restart the Pi"]];
+  var UPD_WHY = {
+    branch: "This Pi is on a test version, and only the normal version can update itself. Switch back to it first: git checkout master",
+    changed: "Files of PiRowFlo were changed by hand on this Pi. Nothing was updated.",
+    pull: "The new version could not be loaded. Is the Pi connected to the internet? Nothing was changed.",
+    "no-git": "PiRowFlo was not installed with git, so it can't update itself.",
+    install: "The new version is there, but installing it went wrong. Press Update PiRowFlo to try again.",
+    password: "This Pi asks for a password, and this button can't type one. Install once by hand, after that the button works: cd ~/pirowflo && sudo ./install.sh",
+    restarted: "The Pi was restarted before the update was finished. Press Update PiRowFlo to try again.",
+    ended: "The update ended before it was finished. Press Update PiRowFlo to try again."
+  };
+  function updateNow() {      // what to show, or null
+    var u = last && last.update;
+    if (updAsked) {
+      if (u && u.since !== updAsked.before) updAsked = null;
+      else if (Date.now() - updAsked.at < 30000) return { state: "running", step: "check", seconds: Math.round((Date.now() - updAsked.at) / 1000) };
+      else return { state: "stopped", step: "check", why: "start" };
+    }
+    return u && (u.state === "running" || u.since !== updSeen) ? u : null;
+  }
+  function renderUpdate() {
+    var u = updateNow(), on = !!u && u.state === "running", off = on && last.offline, el = $("upd");
+    if (updRuns && u && u.state === "done") { updRuns = false; location.reload(); return; }      // the pages are new too
+    if (on) updRuns = true;
+    $("btn-update").disabled = on || busy;
+    $("btn-shutdown").disabled = on;                    // in the middle of it nothing would start any more
+    setText("btn-update", on ? "Updating…" : "Update PiRowFlo");
+    if (u) {
+      var at = UPD_STEPS.map(function (s) { return s[0]; }).indexOf(off && u.step === "setup" ? "restart" : u.step), changes = u.changes ? u.changes + (u.changes === 1 ? " change" : " changes") : "";
+      var head = on ? "Updating PiRowFlo" : u.state === "done" ? "PiRowFlo is updated" : u.state === "current" ? "You already have the newest version" : "The update stopped";
+      var note = off ? (at === 4 ? "The Pi is restarting. This page comes back by itself." : "No answer from the Pi at the moment. This page keeps trying.") :
+        on ? "Leave the Pi switched on. It takes a few minutes and ends with a restart." :
+        u.state === "done" ? [changes, versionText(last.system.version)].filter(Boolean).join(", ") : u.state === "current" ? versionText(last.system.version) : UPD_WHY[u.why] || "It did not start. Please try again, or restart the Pi first.";
+      setHtml("upd", '<div class="updhead"><div><h2>' + head + "</h2><p>" + esc(note) + "</p>" + (u.state === "stopped" && u.error ? '<p class="upderr">' + esc(u.error) + "</p>" : "") + "</div>" +
+        (on ? '<span class="num" id="upd-time" aria-hidden="true"></span>' : '<button type="button" class="key" id="upd-close">OK</button>') + "</div>" +
+        (u.state === "current" ? "" : "<ol>" + UPD_STEPS.map(function (s, i) {
+          var is = u.state === "done" || i < at ? "done" : i > at ? "" : on ? "now" : "bad";
+          return '<li class="' + is + '"' + (is === "now" ? ' aria-current="step"' : "") + "><i>" + (is === "done" ? ic("check") : "") + "</i><b>" + s[1] + "</b>" +
+            (is === "now" && u.now && !off ? "<small>" + esc(u.now) + "</small>" : "") + "</li>";
+        }).join("") + "</ol>"));
+      if (on) setText("upd-time", clock(off ? Date.now() / 1000 - u.since : u.seconds));
+    }
+    el.hidden = !u;
+  }
+  $("upd").addEventListener("click", function (e) {
+    if (!e.target.closest("#upd-close")) return;
+    updAsked = null; updSeen = last && last.update ? last.update.since : 0;
+    try { localStorage.setItem("pirowflo-update-seen", updSeen); } catch (x) { /* private mode */ }
+    renderUpdate();
+  });
+
   function action(path, body) {
     busy = true; showError(""); render();
     return api("POST", path, body).catch(function (e) { showError(e.message); })
@@ -529,7 +625,13 @@
     if (document.hidden) followLive(); else { streamTriedAt = 0; pollNow(); }
   });
   document.querySelectorAll("[data-input]").forEach(function (b) {
-    b.addEventListener("click", function () { choice.input = b.dataset.input; save(); render(); });
+    b.addEventListener("click", function () { 
+      choice.input = b.dataset.input;
+      if (last) rowerInput[rowerShown(last, choice.input).id] = choice.input;
+      try { localStorage.setItem("pirowflo-rowers", JSON.stringify(rowerInput)); } catch (e) { /* private mode */ }
+      save();
+      render();
+    });
   });
   document.querySelectorAll("[data-output]").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -567,8 +669,12 @@
   });
   $("btn-update").addEventListener("click", function () {
     if (confirm("Update PiRowFlo from GitHub now? Stop rowing first; the update takes a few minutes.")) {
-      showLog(true);
-      action("/api/update", {}).then(function () { setTimeout(loadLog, 2000); });
+      updAsked = { at: Date.now(), before: last && last.update ? last.update.since : 0 };
+      action("/api/update", {}).then(function () {
+        if (!$("error").hidden) updAsked = null;         // it says why there
+        renderUpdate();
+        $("upd").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
     }
   });
   $("btn-shutdown").addEventListener("click", function () {
@@ -607,7 +713,14 @@
     }
   });
   $("scan").addEventListener("click", function () {
-    var what = DEV[devSel].scan, running = last && ACTIVE.indexOf(last.program.state) >= 0;
+    var what = DEV[devSel].scan, now = last && last.scan && last.scan[what];
+    if (now && now.state === "running") {
+      now.stopping = true;
+      render();
+      api("POST", "/api/scan/cancel", { what: what }).then(function (data) { last.scan = data.scan; }).catch(function (e) { devError = e.message; }).then(render);
+      return;
+    }
+    var running = last && ACTIVE.indexOf(last.program.state) >= 0;
     var rowing = running && last.live && last.live.workout && last.live.workout.state === "active";
     if (rowing && !confirm("You are rowing. Stop the connection and scan? The session is saved.")) return;
     devError = "";
@@ -670,16 +783,17 @@
   // or Rower only (without it); the list offers what this athlete has rowed
   var tWhat = "";
   function whatKeys() {
-    var order = ["free", "rower", "distance", "time", "pyramid", "hiit"], seen = {};
+    var order = ["free", "rower", "distance", "time", "pyramid", "hiit", "steps"], seen = {};
     byAthlete().forEach(function (t) { seen[t.what] = t; });
-    if (!seen[tWhat]) tWhat = "";
+    var some = byAthlete().some(function (t) { return t.record; });
+    if (tWhat === "records" ? !some : !seen[tWhat]) tWhat = "";
     var kinds = Object.keys(seen).sort(function (a, b) { return order.indexOf(a.split("-")[0]) - order.indexOf(b.split("-")[0]) || (a.split("-")[1] || 0) - (b.split("-")[1] || 0); });
-    setHtml("t-what", '<option value="">All kinds</option>' + kinds.map(function (k) { return '<option value="' + esc(k) + '">' + esc(kindName(seen[k])) + "</option>"; }).join(""));
+    setHtml("t-what", '<option value="">All kinds</option>' + (some ? '<option value="records">Records</option>' : "") + kinds.map(function (k) { return '<option value="' + esc(k) + '">' + esc(kindName(seen[k])) + "</option>"; }).join(""));
     if ($("t-what").value !== tWhat) $("t-what").value = tWhat;
   }
   function filtered() {
     var list = byAthlete();
-    if (tWhat) list = list.filter(function (t) { return t.what === tWhat; });
+    if (tWhat) list = list.filter(function (t) { return tWhat === "records" ? t.record : t.what === tWhat; });
     if (tUnit === "all") return list;
     var r = periodRange(tUnit, tOffset);
     return list.filter(function (t) { return t.start >= r[0] && t.start < r[1]; });
@@ -763,6 +877,14 @@
   function renderTrainings() {
     athleteKeys();
     var mine = byAthlete();
+    if ($("view-trainings").classList.contains("tload")) {      // the places are held until all of it is there, then it builds up once
+      if (!last || tTotals === null && $("t-error").hidden) return;
+      if (mine.length && !tDetail && !tFull) {
+        if (!mine.some(function (t) { return t.id === tSel; })) selectTraining(mine[0].id);
+        return;
+      }
+      $("view-trainings").classList.remove("tload");
+    }
     if (last && trainings.length && !tFull && !tPicked && !mine.some(function (t) { return t.id === tSel; })) {      // the panel shows one from the list
       tSel = null; tDetail = null;
       if (mine.length) { selectTraining(mine[0].id); return; }
@@ -787,12 +909,12 @@
     $("t-compare").setAttribute("aria-pressed", String(!!tPicked));
     var rows = sorted(list).slice(0, tShown).map(function (t) {
       var at = order ? order.indexOf(t) : -1;
-      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind">' + esc(kindName(t)) + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
+      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind' + (t.record ? " best" : "") + '" title="' + esc(whatName(t)) + '">' + esc(whatName(t)) + (t.record ? STAR : "") + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
         '</span><span class="num">' + (tSort === "tss" ? (t.tss != null ? Math.round(t.tss) : "–") + "<i> TSS</i>" : (t.avg_watts || "–") + "<i> W</i>") + "</span></button></li>";
     });
-    if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? "No training" + (tWhat ? " of this kind" : "") + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
+    if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? (tWhat === "records" ? "No record" : "No training" + (tWhat ? " of this kind" : "")) + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
       "No trainings yet. Start rowing: when you stop (or rest for 5 minutes, or reset the monitor) the training is saved here with a FIT file.") + "</li>");
-    setHtml("t-list", rows.join(""));
+    Feel.list(function () { setHtml("t-list", rows.join("")); });
     $("t-head").hidden = !list.length || !!order;
     $("t-head").lastElementChild.textContent = tSort === "tss" ? "Load" : "Power";
     setText("t-count", trainings.length ? trainings.length + " saved, " + mb(tUsed) + " of " + mb(tMaxBytes) + " used. When it is full, the oldest go first." : "");
@@ -839,11 +961,17 @@
     return "/api/trainings/export?" + q.join("&");
   }
 
+  var STAR = '<svg class="recstar" viewBox="0 0 24 24" role="img" aria-label="Your record"><title>Your record</title><path d="M12 2.5l2.8 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.8 3.3 1.3-6.5-4.9-4.5 6.6-.8z"/></svg>';
   // What was rowed, as on the rowing page: 5.000 m, 30 min, HIIT ...
   function kindName(t) {
     return t.kind === "distance" && t.target ? thousands(t.target) + " m" : t.kind === "time" && t.target ? Math.round(t.target / 60) + " min" :
-      { pyramid: "Pyramid", hiit: "HIIT" }[t.kind] || (t.what === "rower" ? "Rower only" : "Just row");
+      { pyramid: "Pyramid", hiit: "HIIT", steps: "Own steps" }[t.kind] || (t.what === "rower" ? "Rower only" : "Just row");
   }
+
+  var BLOCKS = { hiit: true, pyramid: true, steps: true };      // made of parts, the numbers are of the hard ones
+  // The name you gave it, else the kind with its blocks. Below it in the details: what exactly was rowed
+  function whatName(t) { return t.name || kindName(t) + (t.about ? ", " + t.about.split(",")[0] : ""); }
+  function titleHtml(t, who) { return esc((t.name || kindName(t)) + who) + (t.about ? "<small>" + esc((t.name ? kindName(t) + ", " : "") + t.about) + "</small>" : ""); }
 
   // The trainings in the list are fetched ahead, a few at a time, so that a tap shows one at once
   var tKnown = {}, tAsked = {}, tAsking = false, AHEAD = 10;
@@ -910,6 +1038,7 @@
   function showFull(id) {
     var was = tFull;
     tFull = id;
+    if (!id) Feel.opened(null);
     document.body.classList.toggle("one", !!id);
     if (id && id !== tSel) selectTraining(id); else if (id || was) renderDetail();
     if (id && !was) window.scrollTo(0, 0);
@@ -934,7 +1063,13 @@
     }
     return into[id];
   }
-  function choose(ids) { tPicked = ids; if (ids) ids.forEach(keep); if (ids) tExport = false; renderTrainings(); }
+  function choose(ids) {
+    var was = !!tPicked;
+    tPicked = ids;
+    if (ids) { ids.forEach(keep); tExport = false; }
+    renderTrainings();
+    if (was !== !!ids) Feel.picking(!!ids);
+  }
   function tick(id) {
     var at = tPicked.indexOf(id);
     if (at >= 0) tPicked.splice(at, 1); else if (picked().length < PiRowFloCompare.MOST) { tPicked.push(id); keep(id); } else toast("Up to four trainings at once. Take one out first.");
@@ -950,7 +1085,7 @@
       tip("Your first " + kindName(first), like[like.length - 1]);
     }
     setHtml("t-pick", '<div><h2>Compare trainings</h2><p class="hint">Tick two to four in the list, of any kind.</p></div><ul class="chosen">' + order.map(function (t, i) {
-      return "<li>" + PiRowFloCompare.mark(i) + "<div><b>" + esc(kindName(t)) + "</b><small>" + esc(tDate(t.start) + ", " + tHour(t.start)) + '</small></div><span class="num">' + clock(t.duration_s) + '</span><button type="button" class="x" data-tick="' + esc(t.id) + '" aria-label="Take out ' + esc(tDate(t.start)) + '">×</button></li>';
+      return "<li>" + PiRowFloCompare.mark(i) + "<div><b>" + esc(whatName(t)) + "</b><small>" + esc(tDate(t.start) + ", " + tHour(t.start)) + '</small></div><span class="num">' + clock(t.duration_s) + '</span><button type="button" class="x" data-tick="' + esc(t.id) + '" aria-label="Take out ' + esc(tDate(t.start)) + '">×</button></li>';
     }).join("") + (n < 2 ? '<li class="free">' + (n ? "Tick one more" : "Nothing ticked yet") + "</li>" : "") + "</ul>" +
       (tips.length && n < PiRowFloCompare.MOST ? '<section class="sugg"><h3>Or add quickly</h3>' + tips.map(function (x) { return '<button type="button" class="key" data-tick="' + esc(x[1].id) + '"><span>' + esc(x[0]) + "</span><span>" + esc(tDate(x[1].start)) + ", " + clock(x[1].duration_s) + "</span></button>"; }).join("") + "</section>" : "") +
       '<div class="gobar"><button type="button" class="key" data-pick="cancel">Cancel</button><button type="button" class="key pri" data-pick="go"' + (n < 2 ? " disabled" : "") + ">Compare" + (n > 1 ? " " + n + " trainings" : "") + "</button></div>");
@@ -977,7 +1112,7 @@
       if (!tCompare || tCompare.join() !== ids) return;
       $("t-cmp").classList.remove("wait");
       PiRowFloCompare.draw(rows.map(function (t, i) {
-        return { d: got[i][0], g: got[i][1], what: t.what, kind: kindName(t), type: t.kind, day: tDate(t.start), hour: tHour(t.start), rower: LABELS[t.interface] || "Rower" };
+        return { d: got[i][0], g: got[i][1], what: t.what, kind: whatName(t), type: t.kind, day: tDate(t.start), hour: tHour(t.start), rower: LABELS[t.interface] || "Rower" };
       }));
     }).catch(function (e) { tCompared = ""; if (tCompare && tCompare.join() === ids) { tError("Could not load the trainings: " + e.message); location.replace("#trainings"); } });
   }
@@ -1003,18 +1138,18 @@
     $("view-trainings").classList.toggle("single", !d);
     if (!d) return;
     var row = trainings.filter(function (t) { return t.id === d.id; })[0] || d, dash = "–";
-    setText("td-title", kindName(row) + (d.athlete && d.athlete.id !== tAthlete ? ", " + d.athlete.name : ""));
+    setHtml("td-title", titleHtml(row, d.athlete && d.athlete.id !== tAthlete ? ", " + d.athlete.name : ""));
     setText("td-when", tDate(d.start) + ", " + tHour(d.start));
     var dist = thousands(d.distance_m), time = clock(d.duration_s), long = dist.length + time.length;
     $("td-huge").className = "huge num" + (long > 12 ? " longer" : long > 10 ? " long" : "");
     setHtml("td-huge", "<span>" + dist + "<i> m</i></span><span>" + time + "</span>");
     setHtml("td-stats", stat(tenths(d.pace_s), "/500 m", "Pace") + stat(d.avg_watts || dash, "W", "Power") + stat(d.avg_hr || dash, "bpm", "Heart rate") + stat(spmOf(d.avg_spm), "spm", "Stroke rate"));
     setHtml("td-charts", charts(d));
-    setHtml("td-acts", summaryKey(d) + '<button type="button" class="key pri" data-open>Details</button>' + files(d, " *"));
-    setHtml("td-rfit-note", "* A second FIT file with every single stroke, after the open <a href=\"https://github.com/Rowing-Industry-Trade-Association/rowing-data-standard\" target=\"_blank\" rel=\"noopener noreferrer\">rowing data standard</a>. For Garmin Connect use FIT." + (d.rowing_fit ? "" : " No Rowing FIT" + (d.interface === "sr" && !forceOf(d) ? " or force curve" : "") + " for this one: its strokes were not saved one by one. Trainings you row from now on have it."));
+    setHtml("td-acts", summaryKey(d) + '<button type="button" class="key pri" data-open>Details</button>' + files(d));
+    Feel.training(d.id);
     $("t-full").hidden = !tFull;
     if (!tFull) return;
-    setText("tf-title", $("td-title").textContent);
+    setHtml("tf-title", $("td-title").innerHTML);
     setText("tf-when", $("td-when").textContent);
     setHtml("tf-acts", summaryKey(d) + '<button type="button" class="key" data-compare>Compare</button>' + files(d));
     var kg = wattsPerKg(d), beat = wattsPerBeat(d);
@@ -1029,6 +1164,7 @@
     setHtml("tf-numbers", allNumbers(d));
     drawTrainer();
     showDown();
+    Feel.opened(d.id, !!row.record);
   }
 
   // The trainer (rowing-trainer.js) as the last part of the full page, as in the summary. Nothing of it
@@ -1059,10 +1195,11 @@
       setHtml("tf-trainer", '<h3>Trainer *</h3><p class="soft" role="status">' + (coach.failed ? "Could not load the trainer: " + esc(coach.failed) + ". Go back and open the training again." : "Comparing your strokes. This can take a few seconds.") + "</p>");
       return;
     }
-    var room = getComputedStyle(el), W = Math.floor(el.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight)), small = W < 1080;
+    var room = getComputedStyle(el), W = Math.floor(el.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight)), small = W < 900;
+    var wide = Math.max(W, coach.fault >= 0 ? 1160 : 1080);      // a smaller tablet gets the same page, drawn a little smaller
     var t = coach.data.none ? coach.data : window.RowingTrainer.page(coach.data, coach.box), o = { rower: (last.figure || "off") !== "off", slow: coach.slow, fault: coach.fault, right: coach.right, id: "-full", high: 400 };
     var V = window.RowingViews;
-    setHtml("tf-trainer", (small ? "" : '<div class="bar"><h3>Trainer *</h3><div class="keys">' + V.trainerKeys(t, o, false) + "</div></div>") + V.trainerPage(t, small, small ? Math.min(W, 640) + 44 : W, o));
+    setHtml("tf-trainer", (small ? "" : '<div class="bar"><h3>Trainer *</h3><div class="keys">' + V.trainerKeys(t, o, false) + "</div></div>") + (small ? V.trainerPage(t, true, Math.min(W, 640) + 44, o) : '<div style="zoom: ' + (W / wide).toFixed(4) + '">' + V.trainerPage(t, false, wide, o) + "</div>"));
   }
   $("tf-trainer").addEventListener("click", function (e) {
     var b = e.target.closest("[data-do]"), a = b && b.dataset.do.split(":");
@@ -1082,11 +1219,10 @@
   function summaryKey(d) {  // the page that comes up after rowing; older trainings have none
     return d.rowing ? '<a class="key" data-summary="' + esc(d.id) + '" href="/rowing#t=' + encodeURIComponent(d.id) + '">Summary</a>' : "";
   }
-  function files(d, star) {  // take it along, or delete it
+  function files(d) {  // take it along (feel.js opens the list of files), or delete it by holding the button
     var url = "/api/trainings/" + encodeURIComponent(d.id);      // the Pi gives the files their names
-    return '<a class="key" href="' + url + '.fit" download aria-label="Download the FIT file">FIT</a>' +
-      '<a class="key" ' + (d.rowing_fit ? 'href="' + url + '.rowing.fit" download' : 'aria-disabled="true"') + ' aria-label="Download the Rowing FIT file, with a record for each stroke">Rowing FIT' + (star || "") + '</a>' +
-      '<button type="button" class="key danger" data-del="' + esc(d.id) + '">Delete</button>';
+    return '<button type="button" class="key dl" aria-haspopup="menu" aria-expanded="false" aria-controls="dl-menu" data-dl="' + url + '"' + (d.rowing_fit ? ' data-rfit="1"' : "") + '><span class="txt"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</span><span class="ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>' +
+      '<button type="button" class="key danger" data-hold data-del="' + esc(d.id) + '" aria-label="Delete, keep it pressed"><span class="holdfill" aria-hidden="true">Delete</span>Delete</button>';
   }
 
   // The button that leads down to the zones and the numbers, as long as they are below the edge of the screen
@@ -1119,7 +1255,7 @@
   function forceOf(d) { return d.rowing && d.rowing.force; }   // only from a SmartRow
 
   function forceChart(force, type) {  // the average stroke, over the way of the handle
-    var a = force.avg, W = 206, left = a.peak < 1000 ? 30 : 36, base = 88, long = Math.max(CURVE_M, a.len), blocks = type === "hiit" || type === "pyramid";
+    var a = force.avg, W = 206, left = a.peak < 1000 ? 30 : 36, base = 88, long = Math.max(CURVE_M, a.len), blocks = BLOCKS[type];
     var X = function (m) { return left + m / long * (W - left); }, Y = function (n) { return base - n / (a.peak || 1) * 60; };
     var x = X(a.f.indexOf(Math.max.apply(null, a.f)) * 0.0625), cm = Math.round(a.len * 100) + " cm";
     var axis = forceTicks(a.peak, 4).map(function (n) {
@@ -1135,7 +1271,7 @@
   function forceNumbers(force, type) {  // the average stroke over the strongest one, and their numbers side by side
     var a = force.avg, b = force.best;
     function line(name, one, two) { return "<div><span>" + name + "</span><b>" + one + "</b><b>" + two + "</b></div>"; }
-    return "<section>" + heading("Average force curve in newtons") + NOW + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (type === "hiit" || type === "pyramid" ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
+    return "<section>" + heading("Average force curve in newtons") + NOW + forceGraph(force, 436, 248, 15) + '<div class="strokes"><div><span>' + thousands(force.count) + " strokes" + (BLOCKS[type] ? ", hard blocks" : "") + '</span><span class="avg">Average</span><span class="best">Strongest</span></div>' +
       line("Peak force", a.peak + " N", b.peak + " N") + line("Peak comes at", a.at + " %", b.at + " %") +
       line("Stroke length", Math.round(a.len * 100) + " cm", Math.round(b.len * 100) + " cm") + line("Work per stroke", a.work + " J", b.work + " J") + "</div></section>";
   }
@@ -1176,7 +1312,7 @@
         if (d.id in gLines) { gLines[d.id] = data; renderDetail(); }
       });
     }
-    if (gLines[d.id] === undefined) { if (gShown.id !== d.id) setHtml("tf-graphs", ""); return; }
+    if (gLines[d.id] === undefined) { if (gShown.id !== d.id) setHtml("tf-graphs", Feel.emptyGraphs); return; }
     if (gShown.id === d.id) return;
     var g = gLines[d.id], zones = (d.load || {}).hr_zones, x = d.extras || {};
     // [from second, to second, value]; without the seconds, one step for every 500 m
@@ -1197,6 +1333,7 @@
     ].filter(function (x) { return x.avg > 0 && x.pts.some(function (p) { return p[2] > 0; }); });
     gShown.id = d.id;
     setHtml("tf-graphs", gShown.map(function (x) { return x.dots ? dotGraph(x) : x.pull ? pullGraph(x) : graph(x); }).join("") + pullBars(g && g.rhythm || []));
+    Feel.graphs(d.id);
   }
 
   function spmOf(v) { return v ? v.toFixed(1) : "–"; }
@@ -1369,8 +1506,6 @@
 
   function deleteTraining(id) {
     var t = trainings.filter(function (x) { return x.id === id; })[0];
-    var what = t ? tDate(t.start) + " " + tHour(t.start) + " (" + thousands(t.distance_m) + " m)" : "this training";
-    if (!confirm("Delete the training of " + what + "? Its FIT file is removed from the Pi.")) return;
     api("POST", "/api/trainings/delete", { id: id }).then(function () {
       if (tSel === id) { tSel = null; tDetail = null; }
       delete tKnown[id];
@@ -1400,7 +1535,14 @@
     try { localStorage.setItem("pirowflo-trainings-unit", tUnit); } catch (e) { /* private mode */ }
     renderTrainings();
   });
-  $("t-what").addEventListener("change", function () { tWhat = this.value; tShown = PAGE; renderTrainings(); });
+  $("t-what").addEventListener("change", function () {
+    var before = tWhat;
+    tWhat = this.value; tShown = PAGE;
+    // the records of all time, not only those of this week; any other kind goes back to the period from before
+    if (tWhat === "records") { tUnit = "all"; tOffset = 0; }
+    else if (before === "records") { try { tUnit = localStorage.getItem("pirowflo-trainings-unit") || "all"; } catch (e) { /* private mode */ } }
+    renderTrainings();
+  });
   $("t-sort").addEventListener("change", function () { tSort = SORTS[this.value] ? this.value : "date"; tShown = PAGE; renderTrainings(); });
   $("t-prev").addEventListener("click", function () { tOffset--; tShown = PAGE; renderTrainings(); });
   $("t-next").addEventListener("click", function () { if (tOffset < 0) tOffset++; tShown = PAGE; renderTrainings(); });
@@ -1434,7 +1576,11 @@
   var TYPE_SUB = { waterrower: "Water, chlorine, level, parts drawings", water: "Water and level", air: "Fan cleaning, chain oiling",
                    magnetic: "Mechanical checks", other: "Mechanical checks" };
 
-  function mError(msg) { var el = $("m-error"); el.textContent = msg || ""; el.hidden = !msg; }
+  function mError(msg) {
+    var el = $("m-error");
+    el.textContent = msg || ""; el.hidden = !msg;
+    if (msg) $("m-cols").hidden = false;
+  }
   function dayText(t) { return t ? Dates.day(new Date(t * 1000)) : "–"; }
   function dateValue(t) {  // for the date fields: 2026-12-23
     var d = t ? new Date(t * 1000) : new Date();
@@ -1499,11 +1645,8 @@
     $("m-band").hidden = $("m-cols").hidden = !on;
     if (!on) return;
     var r = curRower();
-    // rower picker, only with more than one
-    $("m-rowers").hidden = maint.rowers.length < 2;
-    setHtml("m-rowers", maint.rowers.map(function (x) {
-      return '<button type="button" class="key" data-rower="' + esc(x.id) + '" aria-pressed="' + (x.id === mSel) + '">' + esc(x.name) + "</button>";
-    }).join(""));
+    // the rower as a drop-down, only with more than one
+    $("m-band").classList.toggle("many", maint.rowers.length > 1); if (r) Feel.mRowers(r, maint);
     var drawn = !!r && hasDrawing(r);   // the other types keep the list of checks
     $("m-band").classList.toggle("drawn", drawn);
     $("m-cols").classList.toggle("drawn", drawn);
@@ -1521,9 +1664,18 @@
     var h = r.duration_s / 3600;
     setHtml("m-odo", stat(thousands(r.odometer_m), "m", "Rowed on this rower") + stat(h >= 10 ? thousands(h) : h.toFixed(1), "h", "Time") + stat(thousands(r.strokes), "", "Strokes"));
     setHtml("m-main", !r.type ? pickType(r) : mEdit.rower ? rowerForm(r) : mEdit.water ? waterForm(r) : mEdit.checks ? checksForm(r) : drawn ? partInfo(r, due) : checksList(due));
-    if (drawn) setHtml("m-stage", rowerDrawing(r, due));
+    if (drawn) { setHtml("m-stage", rowerDrawing(r, due)); Feel.drawn(r.id, isWater(r) ? "water" : "fan"); }
     setHtml("m-side", r.type ? rowerFacts(r) : "");
   }
+
+  Feel.pickRower = function (id) {   // shown at once, the Pi hears of it meanwhile
+    mSel = id; mEdit = {}; mLog = null; mPart = null;
+    renderMaint();
+    mAction("select", { rower: id });
+  };
+  Feel.addRower = function () {
+    mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit = { rower: true }; renderMaint(); } });
+  };
 
   function mTitle(text, id, button, pri) {
     return '<div class="bar"><h2>' + text + '</h2><button type="button" class="' + (pri ? "key pri" : "link") + '" id="' + id + '">' + button + "</button></div>";
@@ -1644,6 +1796,10 @@
       part("fan", '<ellipse class="thin" cx="978.2" cy="376" rx="79.5" ry="89.8" transform="rotate(-14 978.2 376)"/>' + '<ellipse cx="973.3" cy="377.2" rx="64.9" ry="75.2" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="53.4" ry="61.9" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="41.9" ry="48.5" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="30.3" ry="35.2" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="18.8" ry="21.8" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse cx="972.7" cy="377.2" rx="10.3" ry="12.1" transform="rotate(-14 972.7 377.2)"/>' + thin("M945.4 311.1L968.5 364.5M982.4 389.9L1001.8 443.3M910.8 366.9L962.4 375.4M984.9 379L1038.3 388.1M1009.1 322L979.4 366.9M938.1 433L966.7 388.7")) +
       part("bolts", dots([[210.7, 451.8, 4.2, 4.2], [688.8, 495.5, 4.2, 4.2], [675.4, 540.4, 4.2, 4.2], [893.2, 437.3, 4.2, 4.2], [897.5, 287.4, 4.2, 4.2], [871.4, 245.5, 4.2, 4.2], [821.7, 180.6, 4.2, 4.2], [1052.8, 655.7, 4.2, 4.2], [1067.4, 649, 4.2, 4.2], [1067.4, 658.1, 4.2, 4.2], [1054.6, 275.9, 4.2, 4.2], [1084.4, 450, 4.2, 4.2], [1020.7, 698.7, 4.2, 4.2], [1155.3, 633.2, 4.2, 4.2]]));
   }
+  Feel.drawing = function (water) {      // the rower alone, for the Connections page and until the Pi has answered
+    var part = function (id, html) { return '<g class="p-' + id + '">' + html + "</g>"; };
+    return '<svg viewBox="110 52 1080 710">' + (water ? waterRower({}, part).replace(/<text.*?<\/text>/, "") : fanRower(part, function () { return ""; })).replace(/m-tank/g, "rw-tank") + "</svg>";
+  };
   function rowerDrawing(r, list) {
     var by = {};
     var several = {};
@@ -1956,13 +2112,18 @@
     var t = e.target.closest("button, [data-part]");
     if (!t) return;
     var r = curRower();
-    if (t.dataset.rower) { mSel = t.dataset.rower; mEdit = {}; mLog = null; mAction("select", { rower: mSel }); return; }
     if (t.dataset.part) { mPart = t.dataset.part; mEdit = {}; mLog = null; renderMaint(); $("m-main").scrollIntoView({ block: "nearest" }); return; }
     if (t.dataset.type) { mAction("rower", { type: t.dataset.type }); return; }
     if (t.dataset.done) {
-      var c = r.checks.filter(function (x) { return x.id === t.dataset.done; })[0];
-      var q = t.dataset.done === "chlorine" ? "Log a chlorine tablet added today?" : "Mark \"" + (c ? c.label : t.dataset.done) + "\" as done today?";
-      if (confirm(q)) mAction("done", { check: t.dataset.done }).then(function (ok) { if (ok) toast("Done today, date saved"); });
+      // no question: it can be undone, with the time the Pi has written down for it
+      var id = t.dataset.done, times = function (x) { return x.checks.filter(function (c) { return c.id === id; })[0].log.map(function (e) { return e.at; }); };
+      var before = times(r), refill = Feel.meter(t);
+      mAction("done", { check: id }).then(function (ok) {
+        if (!ok) return;
+        refill();
+        var at = times(maint.rowers.filter(function (x) { return x.id === r.id; })[0]).filter(function (x) { return before.indexOf(x) < 0; })[0];
+        Feel.undo("Done today, date saved", function () { mAction("remove_done", { rower: r.id, check: id, was: at }); });
+      });
       return;
     }
     var log = t.closest("[data-log]"), check = log && log.dataset.log, d = t.dataset;
@@ -2004,9 +2165,7 @@
         var sel = $("ms-add");
         if (sel.value) mAction("add_sensor", { sensor: sel.value, name: sel.selectedOptions[0].dataset.name, rower: r.id });
         break;
-      case "mr-add":
-        mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit = { rower: true }; renderMaint(); } });
-        break;
+      case "mr-add": Feel.addRower(); break;
       case "mr-remove":
         if (confirm("Remove " + r.name + "? Its metres and checks are deleted; its sensors go to your other rower.")) {
           mEdit.rower = false;
@@ -2076,11 +2235,6 @@
     if (tAthlete !== before) { tShown = PAGE; renderTrainings(); }
     var store = athleteStore(), devs = st.devices;
     if (location.hash === "#athletes" && $("ath-form").hidden && !athShown) { athShown = true; showAthlete(); }
-    setHtml("athlete-chips", [{ id: "guest", name: "Guest" }].concat(store.athletes).map(function (a) {
-      return '<button type="button" class="pick" data-ath="' + esc(a.id) + '" aria-pressed="' + (store.current === a.id) + '"><span><b>' + esc(a.name) + "</b><small>" +
-        esc(a.id === "guest" ? "No heart rate zones" : athleteFacts(a, devs)) + "</small></span></button>";
-    }).join(""));
-    $("athlete-hint").hidden = store.athletes.length > 0;
     setHtml("ath-list", (store.athletes.map(function (a) {
       return '<li class="line"><div class="grow"><b>' + esc(a.name) + "</b>" + (store.current === a.id ? "<em>Rows now</em>" : "") + "<small>" + esc(athleteFacts(a, devs)) + '</small></div>' + rowAs(store, a.id) + '<button type="button" class="key" data-ath-edit="' + esc(a.id) +
         '">Edit</button></li>';
@@ -2145,6 +2299,7 @@
     });
   }
 
+  window.addEventListener("pirowflo-athletes", function (e) { if (last) { last.athletes = e.detail; render(); renderTrainings(); } });      // picked at the top
   $("ath-add").addEventListener("click", function () { openAthForm(""); });
   $("ath-cancel").addEventListener("click", function () { $("ath-form").hidden = true; athEditing = null; });
   $("ath-form").elements.max_hr.addEventListener("input", zonePlaceholders);
@@ -2181,10 +2336,6 @@
     var id = athEditing;
     if (!id || !confirm("Remove " + athleteName(id) + "? Their saved trainings stay.")) return;
     athAction("remove", { id: id }).then(function () { $("ath-form").hidden = true; athEditing = null; }).catch(function (err) { athError(err.message); });
-  });
-  $("athlete-chips").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-ath]");
-    if (b) athAction("current", { id: b.dataset.ath }).catch(function (err) { showError(err.message); });
   });
 
   // --- Settings: how times and dates are written (for all devices, saved on the Pi: dates.js) ---

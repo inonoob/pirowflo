@@ -235,7 +235,7 @@ def _cut(start, end):
 
 
 def pieces(some, details):
-    """The strokes of every 500 m, or of every hard block of a pyramid or HIIT training (its number is
+    """The strokes of every 500 m, or of every hard block of a training made of parts (its number is
     "block"; a long one is cut into 500 m too)."""
     parts, out = details.get("parts"), []
     if not parts:

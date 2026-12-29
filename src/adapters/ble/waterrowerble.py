@@ -24,6 +24,7 @@ from .ble import (
     Descriptor,
     Agent,
 )
+from .apptotals import AppTotals
 
 MainLoop = None
 
@@ -85,8 +86,15 @@ def register_app_error_cb(error):
 # Function is needed to trigger the reset of the waterrower. It puts the "reset_ble" into the queue (FIFO) in order
 # for the WaterrowerInterface thread to get the signal to reset the waterrower.
 
+# During a session the rower is left alone: only what the apps see goes back to 0 (apptotals.py).
+
+app_totals = AppTotals()
+
 def request_reset_ble():
-    out_q_reset.put("reset_ble")
+    if app_totals.reset():
+        logger.info("Reset by an app during a session: only the apps start at 0 again")
+    else:
+        out_q_reset.put("reset_ble")
 
 def Convert_Waterrower_raw_to_byte():
 
@@ -422,7 +430,7 @@ class FitnessMachineControlPoint(Characteristic):
             return
         op_code = int(value[0])
         # Start and stop are acknowledged but not acted on: the rower itself decides
-        # when a session runs. Reset really resets the S4 or the SmartRow.
+        # when a session runs. Reset really resets the S4 or the SmartRow, but not during a session.
         if op_code in (self.REQUEST_CONTROL, self.RESET, self.START_OR_RESUME, self.STOP_OR_PAUSE):
             result = self.SUCCESS
         else:
@@ -590,6 +598,7 @@ def Waterrower_poll():
         # Numbers only: SmartRow also hands over its force curve (a list).
         WaterrowerValuesRaw = {k: int(v) for k, v in ble_in_q_value.pop().items()
                                if isinstance(v, (int, float))}
+        WaterrowerValuesRaw = app_totals.view(WaterrowerValuesRaw)
         update_averages(WaterrowerValuesRaw)
 
         if WaterrowerValuesRaw_polled != WaterrowerValuesRaw:

@@ -8,6 +8,7 @@
   var POWER_COLORS = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--p4)", "var(--p5)", "var(--p6)", "var(--p7)"];
   var PART_COLORS = { work: "var(--accent)", rest: "var(--part-rest)", warm: "var(--part-easy)", cool: "var(--part-easy)" };
 
+  var MEDAL = '<span class="medal"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.5 5.3 5.8.7-4.3 4 1.2 5.8L12 16.4l-5.2 2.9L8 13.5l-4.3-4 5.8-.7z"/></svg></span>';
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   var LOST = "#E6BDB6";                 // the force you lose, and the boxes of the trainer that need work
   function n1(x) { return Number(x).toFixed(1); }
@@ -25,6 +26,7 @@
       `<div class="num" style="font-size: ${size}px">${value}${unit ? `<i style="font-size: ${Math.round(size * (size > 90 ? 0.3 : 0.45))}px; margin-left: 6px">${unit}</i>` : ""}</div>${below || ""}</div>`;
   }
 
+  function live(v, w) { return '<b class="val" style="min-width: ' + w + 'ch">' + v + "</b>"; }
   function full(size, more) {
     return `<button type="button" class="full" data-full aria-label="Full screen on or off" style="width: ${size}px; height: ${size}px" ${more || ""}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="off" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/><path class="on" d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>`;
   }
@@ -37,12 +39,17 @@
 
   // --- setup -------------------------------------------------------------------------------
 
+  // both choices in one button, the chosen one filled, arrows between them
+  function swapKey(st, ls) {
+    var two = st.swap === "by" ? ["Pace", "Watt"] : ["Time", "Distance"], second = st.label === "Target power" || st.label === "Distance";
+    return `<div class="row swapline" style="gap: 8px; font-size: ${ls}px">${st.swap === "by" ? '<span class="lab">Target</span>' : ""}<button type="button" class="swap" data-do="${st.swap}" aria-label="${two[+second]}, change to ${two[+!second].toLowerCase()}" style="font-size: ${ls - 1}px"><span${second ? "" : ' class="on"'}>${two[0]}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/></svg><span${second ? ' class="on"' : ""}>${two[1]}</span></button></div>`;
+  }
   function steppers(list, set, vs, ls, bs, gap) {
     return each(list, function (st, i) {
       var b = function (way, sign, word) {
         return `<button type="button" data-do="step:${set}:${i}:${way}" aria-label="${esc(st.label)}, ${word}" ${st.fixed ? "disabled" : ""} style="width: ${bs}px; height: ${bs}px">${sign}</button>`;
       };
-      return `<div class="col stepper" style="gap: ${gap}px"><div class="lab" style="font-size: ${ls}px">${st.label}</div>` +
+      return `<div class="col stepper" style="gap: ${gap}px">${st.swap ? swapKey(st, ls) : `<div class="lab" style="font-size: ${ls}px">${st.label}</div>`}` +
         `<div class="row" style="justify-content: space-between; gap: 6px">${b(-1, "−", st.less || "less")}<div class="num" style="font-size: ${vs}px">${st.text}</div>${b(1, "+", st.more || "more")}</div></div>`;
     });
   }
@@ -59,9 +66,9 @@
   function planChart(v, tag) {
     var numbers = blockNumbers(v, tag);
     return `<div class="plan fill">` + each(v.parts, function (p, i) {
-      var on = i === v.sel, text = tag && (p.k === "work" && v.parted && v.parts.length < 26 || on && v.type === "pyramid") ? E.amount(p) : "";
+      var on = i === v.sel, text = tag && (p.k === "work" && v.parted && v.parts.length < 26 || on && v.type === "pyramid") ? p.tag || E.amount(p) : "";
       return `<button type="button" data-do="part:${i}" ${v.parted ? "" : "disabled"} aria-label="${esc(v.partTitle(i))}, ${E.amount(p)}" style="flex: ${p.est.toFixed(1)} 1 0px">` +
-        `<span class="tag nw" style="font-size: ${tag}px">${text}</span><span class="bar" style="height: calc(${p.h.toFixed(1)}% * ${tag ? 0.86 : 1}); background: ${on ? "var(--now)" : PART_COLORS[p.k]}; font-size: ${tag ? 16 : 12}px">${numbers[i]}</span></button>`;
+        `<span class="tag nw" style="font-size: ${tag}px">${text}</span><span class="bar" style="height: calc(${p.h.toFixed(1)}% * ${tag ? 0.86 : 1}); background: ${on ? "var(--now)" : p.low ? PART_COLORS.warm : PART_COLORS[p.k]}; font-size: ${tag ? 16 : 12}px">${numbers[i]}</span></button>`;
     }) + `</div>`;
   }
 
@@ -73,36 +80,54 @@
       `<div class="row" style="flex-wrap: wrap; gap: 10px">${v.isPause ? btn("part-all", "Use for all pauses", fs, bs - 4, 20) : ""}${v.isOwn ? btn("part-undo", "Undo this change", fs, bs - 4, 20) : ""}${btn("part-close", "Back to all settings", fs, bs - 4, 20)}</div>`;
   }
 
+  function ownSteps(v, p) {
+    var bs = p ? 46 : 52, fs = p ? 16 : 19;
+    var arrow = function (way, sign, word) { return `<button type="button" data-do="part-by:${way}" aria-label="${word}" class="fix" style="width: ${bs}px; height: ${bs}px; font-size: ${fs + 8}px">${sign}</button>`; };
+    var n = v.parts.length, key = function (act, text, off, name) { return btn(act, text, fs, bs, p ? 4 : 16, 'aria-label="' + name + '"' + (off ? " disabled" : "")); };
+    var keys = key("own-add", "Add step", n >= 30, "Add a step after this one") + key("own-del", "Delete", n < 2, "Delete this step") + key("own-move:-1", "‹ Move", !v.sel, "Move this step to the left") + key("own-move:1", "Move ›", v.sel === n - 1, "Move this step to the right");
+    return `<div class="row" style="gap: ${p ? 8 : 12}px"><h2 class="${p ? "fill" : "nw"}" style="font-size: ${p ? 20 : 28}px; ${p ? "" : "min-width: 176px"}">${v.partTitle(v.sel)}</h2>${arrow(-1, "‹", "Step before")}${arrow(1, "›", "Next step")}${p ? "" : '<span class="fill"></span>' + keys}</div>` +
+      `<div class="roomy" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: ${p ? 12 : 48}px">${steppers(v.ownSteps, "own", p ? 23 : 42, p ? 15 : 18, p ? 44 : 56, p ? 2 : 8)}</div>` +
+      (p ? `<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">${keys}</div>` : "");
+  }
+
   function setup(v, p) {
     var grid = function (gap, body) { return `<div style="display: grid; grid-template-columns: repeat(${p ? 2 : 3}, minmax(0, 1fr)); column-gap: ${p ? 12 : 48}px; row-gap: ${gap}px">${body}</div>`; };
     var st = function (list, set) { return steppers(list, set, p ? 23 : 42, p ? 15 : 18, p ? 44 : 56, p ? 2 : 8); };
-    var types = each(v.types, function (t) { return btn("type:" + t[0], t[1], p ? 17 : 22, p ? 46 : 64, p ? 14 : 20, pressed(t[0] === v.type)); });
+    var types = each(v.types, function (t) { return btn("type:" + t[0], t[1], p ? 17 : 22, p ? 46 : 56, p ? 14 : 20, pressed(t[0] === v.type)); });
     var presets = each(v.presets, function (x, i) {
       return `<button type="button" class="preset" data-do="preset:${i}" ${pressed(i === v.preset)} style="font-size: ${p ? 16 : 19}px; min-height: ${p ? 46 : 52}px; padding: 0 ${p ? 8 : 16}px">${x.name}${x.record ? `<small style="font-size: ${p ? 14 : 17}px">Record ${x.record}</small>` : ""}</button>`;
     });
+    if (v.mine) {
+      var m = v.mine, look = (w) => `style="font-size: ${p ? 16 : 19}px; min-height: ${p ? 46 : 52}px; padding: 0 ${p ? 12 : 16}px; ${w}"`;
+      presets += `<button type="button" class="mine" data-mine data-do="mine" aria-haspopup="true" aria-expanded="${v.open[0]}" ${pressed(m.name)} ${look(p ? "" : "max-width: " + (v.type === "pyramid" ? 204 : 270) + "px")}><span>${m.name ? esc(m.name) : "My trainings"}${m.changed ? `<small style="font-size: ${p ? 14 : 16}px">changed</small>` : ""}</span><svg aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button>` +
+        `<button type="button" class="saveas" data-saveas data-do="saveas" aria-haspopup="dialog" aria-expanded="${v.open[1]}" ${m.save ? "" : "disabled"} ${look(p ? "" : "margin-left: auto")}>Save as…</button>`;
+    }
     var rules = `<div class="col" style="gap: ${p ? 6 : 8}px"><div class="lab" style="font-size: ${p ? 15 : 18}px">Pause after each step</div><div class="row" style="gap: ${p ? 6 : 8}px; align-items: stretch">` +
-      each([["half", "Half the step"], ["same", "As long as the step"], ["fixed", "Always the same"]], function (x) {
-        return btn("rule:" + x[0], x[1], p ? 15 : 19, p ? 46 : 54, p ? 10 : 24, pressed(v.rule === x[0]) + (p ? ' class="wrap"' : ""));
+      each([["half", "Half the step"], ["same", "The whole step"], ["fixed", "Fixed"]], function (x) {
+        return btn("rule:" + x[0], x[1], p ? 15 : 19, p ? 46 : 54, p ? 10 : 16, pressed(v.rule === x[0]) + (p ? ' class="wrap"' : ""));
       }) + `</div></div>`;
+    var half = (label, body) => `<div class="col" style="gap: 6px"><div class="lab" style="font-size: 15px">${label}</div>${body}</div>`, tgt = v.byPower ? "Target watt" : "Target pace";
+    if (p && v.type === "pyramid") rules = grid(0, half("Pause after a step", choose("rule", "Pause after each step", [{ id: "half", name: "Half the step" }, { id: "same", name: "As the step" }, { id: "fixed", name: "Fixed" }], v.rule, p, 200)) +
+      half("Race against", choose("against", "Race against", [{ id: "off", name: "Off" }, { id: "target", name: tgt }].concat(v.against.has ? [{ id: "best", name: "My record " + v.presetless }] : []), v.against.off ? "off" : v.against.best ? "best" : "target", p, 200)));
     // the other boat in the race
-    var a = v.against, against = !a ? "" : `<div class="col" style="gap: ${p ? 6 : 8}px"><div class="lab" style="font-size: ${p ? 15 : 18}px">Race against${a.has || !a.name ? "" : ` (no record yet)`}</div><div class="row" style="gap: ${p ? 6 : 8}px">` +
-      each([["off", "Off", a.off], ["target", "Target pace", !a.off && !a.best]].concat(a.name ? [["best", a.name, a.best]] : []), function (x) {
-        return btn("against:" + x[0], x[1], p ? 16 : 19, p ? 46 : 54, p ? 14 : 24, pressed(x[2]) + (x[0] === "best" && !a.has ? " disabled" : ""));
+    var a = v.against, against = !a ? "" : `<div class="col" style="gap: ${p ? 6 : 8}px"><div class="lab" style="font-size: ${p ? 15 : 18}px">Race against${a.note ? " (" + a.note + ")" : a.has || !a.name ? "" : ` (no record yet)`}</div><div class="row" style="gap: ${p ? 6 : 8}px">` +
+      each([["off", "Off", a.off], ["target", v.byPower ? "Target watt" : "Target pace", !a.off && !a.best]].concat(a.name ? [["best", a.name, a.best]] : []), function (x) {
+        return btn("against:" + x[0], x[1], p ? 16 : 19, p ? 46 : 54, p ? 14 : v.type === "pyramid" ? 16 : 24, pressed(x[2]) + (x[0] === "best" && !a.has ? " disabled" : ""));
       }) + `</div></div>`;
     var body = v.type === "free" ? para("Row as long as you like. The session ends when you save it, or after 5 minutes without rowing.", p ? 20 : 26) :
       (p ? grid(8, presets).replace("column-gap: 12px", "column-gap: 8px") : `<div class="row" style="gap: 12px">${presets}</div>`) +
-      (v.sel >= 0 ? onePart(v, p) : grid(p ? 10 : v.type === "hiit" ? 14 : 34, st(v.steps, "main")) + (v.type === "pyramid" ? (p ? rules : `<div class="row" style="gap: 48px">${rules}${against}</div>`) + grid(10, st(v.steps2, "extra")) : against)) +
+      (v.type === "steps" ? ownSteps(v, p) + against : v.sel >= 0 ? onePart(v, p) : grid(p ? 14 : v.type === "hiit" ? 20 : 34, st(v.steps, "main")) + (v.type === "pyramid" ? (p ? rules : `<div class="row" style="gap: 48px">${rules}${against}</div>`) + grid(10, st(v.steps2, "extra")) : against)) +
       (v.aim ? `<div style="font-size: ${p ? 19 : 26}px; line-height: 1.4; max-width: 760px">${v.aim}</div>` : "");
     var note = v.error ? `<div class="note" role="alert" style="font-size: ${p ? 16 : 19}px">${esc(v.error)}</div>` : "";
-    var start = `<button type="button" class="go" data-do="${v.rower === "off" ? "connect" : "start"}" ${v.busy || v.rower === "wait" ? "disabled" : ""} style="font-size: ${p ? 20 : 26}px; min-height: ${p ? 56 : 76}px">${v.busy ? "One moment…" : v.rower === "off" ? "Start connection" : "Ready"}</button>`;
-    if (p) return `<div class="row fix" style="padding: 8px 20px 0; flex-wrap: wrap; gap: 8px"><div class="types" style="display: contents">${types}</div></div>` +
+    var start = `<button type="button" class="go${v.rower === "ok" ? "" : " notyet"}" data-do="${v.rower === "off" ? "connect" : "start"}" ${v.busy || v.rower === "wait" ? "disabled" : ""} style="font-size: ${p ? 20 : 26}px; min-height: ${p ? 56 : 76}px">${v.busy ? "One moment…" : v.rower === "off" ? "Start connection" : v.rower === "wait" ? "Not ready yet" : "Ready"}</button>`;
+    if (p) return `<div class="row fix" style="padding: 8px 20px 0; flex-wrap: wrap; gap: 8px"><div class="types" style="display: contents"><button type="button" class="kind" data-kind aria-haspopup="menu" aria-expanded="false" aria-label="Kind of training"><b>${v.types.filter(function (t) { return t[0] === v.type; })[0][1]}</b><svg class="ic chev" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></button><span hidden>${types}</span></div></div>` +
       `<div class="col fill" style="padding: 14px 20px 0; gap: 12px">${note}${body}</div>` +
       `<div class="band col fix" style="height: 222px; padding: 12px 20px 16px; justify-content: flex-end; gap: 10px">` +
-      (v.type === "free" ? para(esc(v.status), 15) : `<div class="row fix" style="gap: 12px; min-height: 44px"><div class="num" style="font-size: 30px">${v.total}</div><div class="fill soft" style="font-size: 15px; line-height: 1.2">${v.totalM}</div>${v.parted && v.sel < 0 ? btn("part-open", "Change parts", 15, 44, 12) : ""}</div>${planChart(v, 0)}` + (v.rower === "ok" ? "" : para(esc(v.status), 15))) +
+      (v.type === "free" ? para(esc(v.status), 15) : `<div class="row fix" style="gap: 12px; min-height: 44px"><div class="num" style="font-size: 30px">${v.total}</div><div class="fill soft" style="font-size: 15px; line-height: 1.2">${v.noFtp ? "Power needs your FTP: tap your name" : v.totalM}</div>${v.parted && v.sel < 0 ? btn("part-open", "Change parts", 15, 44, 12) : ""}</div>${planChart(v, 0)}` + (v.rower === "ok" ? "" : para(esc(v.status), 15))) +
       `${start}</div>`;
     return `<div class="fix" style="height: 420px; padding: 24px ${v.side}px 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); column-gap: 56px"><div class="col types left" style="gap: 10px">${types}</div><div class="col" style="gap: 24px">${note}${body}</div></div>` +
       `<div class="band fill" style="padding: 26px ${v.side}px 22px; display: grid; grid-template-columns: minmax(0, 1fr) 280px; column-gap: 48px"><div class="col" style="gap: 8px; min-height: 0; padding-bottom: 28px">` +
-      (v.type === "free" ? "" : (v.parted && v.sel < 0 ? `<div class="soft" style="font-size: 18px; line-height: 22px">Tap a step or a pause to change only that one</div>` : "") + planChart(v, 16)) +
+      (v.type === "free" ? "" : (v.noFtp ? `<div style="font-size: 18px; line-height: 22px; color: var(--now)">Power needs your FTP: tap your name at the top and fill it in</div>` : v.type === "steps" ? `<div class="soft" style="font-size: 18px; line-height: 22px">Tap a step to change it</div>` : v.parted && v.sel < 0 ? `<div class="soft" style="font-size: 18px; line-height: 22px">Tap a step or a pause to change only that one</div>` : "") + planChart(v, 16)) +
       `</div><div class="col" style="justify-content: space-between"><span></span>${v.type === "free" ? "" : `<div class="col" style="gap: 10px"><div class="num" style="font-size: 50px">${v.total}</div><div class="soft" style="font-size: 20px; line-height: 1.2">${v.totalM}</div></div>`}` +
       `<div class="col" style="gap: 8px">${start}<div class="soft nw" style="font-size: 17px; line-height: 20px; overflow: hidden; text-overflow: ellipsis">${esc(v.status)}</div></div></div></div>`;
   }
@@ -248,7 +273,7 @@
     if (b.big.length > 7) bigSize = Math.round(bigSize * 7 / b.big.length);
     var three = b.three ? `<div role="status" class="col" style="position: absolute; left: ${p ? 47 : 46}%; top: 0; bottom: 0; transform: translateX(-50%); align-items: center; justify-content: space-between"><div style="font-size: ${fs}px; font-weight: 600; line-height: 1">${b.countName}</div>` +
       `<div class="count num" style="width: ${p ? 50 : 160}px; height: ${p ? 50 : 160}px; font-size: ${p ? 40 : 132}px; background: ${b.hard ? "var(--on-fill)" : "var(--fill)"}; color: ${b.hard ? "var(--fill)" : "var(--on-fill)"}">${b.count}</div></div>` : "";
-    var head = `<div class="spread nw" style="position: relative">${three}<div class="col" style="gap: ${p ? 9 : 14}px"><div style="font-size: ${fs}px; font-weight: 600; line-height: 1">${b.head}</div><div class="num" style="font-size: ${bigSize}px; height: ${p ? 52 : 162}px; display: flex; align-items: flex-end; margin-left: ${p ? -2 : -6}px">${b.big}</div></div>` +
+    var head = `<div class="spread nw" style="position: relative">${three}<div class="col" style="gap: ${p ? 9 : 14}px"><div style="font-size: ${fs}px; font-weight: 600; line-height: 1">${b.head}</div><div class="num" style="font-size: ${bigSize}px; height: ${p ? 52 : 162}px; display: flex; align-items: flex-end; margin-left: ${p ? -2 : -6}px">${b.big}</div></div>${v.ready && !b.three ? `<div class="readyword num" style="font-size: ${b.big.replace(/<.*?>/g, "").length > 7 ? (p ? 20 : 64) : p ? 24 : 88}px; height: ${p ? 52 : 162}px; color: ${b.hard ? "inherit" : "var(--accent)"}">READY</div>` : ""}` +
       `<div class="col fix" style="width: ${sideW}px; justify-content: space-between"><div style="font-size: ${fs}px; font-weight: 600; line-height: 1">${b.sideName}</div><div class="num" style="font-size: ${sideSize}px; margin-left: ${p ? -1 : -4}px">${b.side}</div></div></div>`;
     var below = p ? `<div class="col" style="gap: 3px; line-height: 1.2"><span style="font-size: 17px; font-weight: 600">${v.line}</span>${b.line2 ? `<span style="font-size: 16px">${b.line2}</span>` : ""}${b.parts ? `<div class="row" style="align-items: flex-end; gap: 12px"><span style="font-size: 15px">${b.totalLeft}</span>${profile(v, 22)}</div>` : ""}</div>` :
       `<div class="spread nw" style="align-items: baseline; gap: 32px; line-height: 1.1"><div style="font-size: 32px; font-weight: 600">${v.line}</div>${b.line2 ? `<div style="font-size: 28px; font-weight: 600">${b.line2}</div>` : ""}${b.parts ? `<div class="row" style="width: ${wide - 520}px; align-items: flex-end; gap: 24px"><div style="font-size: 24px">${b.totalLeft}</div>${profile(v, 34)}</div>` : ""}</div>`;
@@ -256,25 +281,25 @@
     var zoneLine = v.zone >= 0 ? `<div class="zoneline" aria-hidden="true">${each(HR_COLORS, function (c, i) { return `<span style="background: ${i === v.zone ? c : "var(--zone-off)"}"></span>`; })}</div>` : "";
     var top = `<h1 class="fill nw" style="font-size: ${p ? 18 : 22}px; overflow: hidden; text-overflow: ellipsis">${esc(p ? v.titleShort : v.title)}</h1>` +
       (b.parts && v.run.started ? btn("skip", "Skip", p ? 16 : 18, p ? 44 : 46, p ? 12 : 22) : "") +
-      (v.run.started ? btn("drop", v.sure ? (p ? "Really?" : "Really dismiss?") : p ? "Dismiss" : "Dismiss session", p ? 16 : 18, p ? 44 : 46, p ? 9 : 22, `aria-label="${v.sure ? "Really dismiss the session, without saving" : "Dismiss session"}" aria-pressed="${v.sure}"`) : "") +
+      btn("drop", `<span class="holdfill" aria-hidden="true">${p ? "Dismiss" : "Dismiss session"}</span>${p ? "Dismiss" : "Dismiss session"}`, p ? 16 : 18, p ? 44 : 46, p ? 9 : 22, `data-hold aria-label="Dismiss session without saving, keep it pressed" ${v.run.started ? "" : 'class="keep" disabled'}`) +
       (v.tap ? btn("ready", "Ready", p ? 16 : 18, p ? 44 : 46, p ? 14 : 22) : "") +
       btn(v.run.started ? "save" : "cancel", "Stop session", p ? 16 : 18, p ? 44 : 46, p ? 14 : 22, 'class="stop"') + (p ? "" : full(46));
-    var diff = `<div class="nw" style="font-size: ${p ? 16 : 20}px; color: var(--muted)">${v.hint}</div>`;
+    var diff = `<div class="nw" style="font-size: ${p ? 16 : 20}px; color: var(--muted)">${p && v.hintW ? (v.hint === "&nbsp;" ? "Power " : v.hint + " · ") + v.hintW : v.hint}</div>`;
     var graph = function (w, h) { return heartGraph({ w: w, h: h, l: p ? 32 : 40, r: p ? 52 : 66, f: p ? 13 : 15, points: v.run.hrs, seconds: v.run.t, starts: v.zoneStarts, max: v.maxHr, zone: v.zone }); };
-    var small = v.ratio ? 26 : 32;      // four values in the bottom row of a phone instead of three
+    var small = 26;
     if (p) return `<div class="row fix" style="height: 60px; padding: 0 16px 0 22px; gap: 8px">${top}</div>` +
       `<div class="col fix nw" style="height: 178px; padding: 14px 22px 0; gap: 10px; ${colors}">${head}${marks(v, 9, 16)}${below}</div>` +
       `<div class="fix" style="padding: 14px 22px 0">${stat("Pace per 500 m", v.pace, "", 84, 16, diff)}</div>` +
-      `<div class="fix spread" style="padding: 18px 22px">${stat("Stroke rate", v.spm, "spm", 48, 15)}${stat("Power", v.watts, "W", 48, 15)}${stat("Heart" + zone, v.hr, "bpm", 48, 15)}</div>` +
+      `<div class="fix spread" style="padding: 18px 22px">${stat("Stroke rate", live(v.spm, 3.5), "spm", 48, 15)}${stat("Power", live(v.watts, 3), "W", 48, 15)}${stat("Heart" + zone, live(v.hr, 3), "bpm", 48, 15)}</div>` +
       `<div class="band fix" style="position: relative; height: 270px"><div class="row" style="position: absolute; left: 20px; top: 10px; gap: 6px">${btn("view:force", "Force curve", 15, 44, 14, pressed(v.view === "force" && !v.rower))}${v.always ? btn("view:hr", "Rower", 15, 44, 14, pressed(v.view === "hr")) : btn("view:hr", "Heart rate", 15, 44, 14, pressed(v.view === "hr" && !v.rower))}</div>` +
       (v.rower ? rowerPhone(v) : v.view === "hr" ? `<div style="padding: 62px 20px 0">${graph(wide - 40, 206)}</div>` : forceCurve(v.run, wide, 270, true, v.waiting)) + `</div>` +
-      `<div class="fill spread" style="padding: 0 22px; align-items: center">${stat("Distance", dots(Math.floor(v.run.d)), "m", small, 14, "", 8)}${stat("Average", v.average, "", small, 14, "", 8)}${stat("Last 500 m", v.split, "", small, 14, "", 8)}${v.ratio ? stat("Pull : recovery", v.ratio, "", small, 14, "", 8) : ""}</div>`;
+      `<div class="fill spread" style="padding: 0 22px; align-items: center">${stat("Distance", live(dots(Math.floor(v.run.d)) + `<i style="font-size: 12px; margin-left: 5px">m</i>`, 5.2), "", small, 14, "", 8)}${stat("Average", live(v.average, 3.5), "", small, 14, "", 8)}${stat("Last 500 m", live(v.split, 3.5), "", small, 14, "", 8)}${stat("Pull : recovery", live(v.ratio || "–", 4.2), "", small, 14, "", 8)}</div>`;
     var foot = function (label, value, unit) { return `<div class="row nw" style="align-items: baseline; gap: 12px"><span class="lab" style="font-size: 18px">${label}</span><span class="num" style="font-size: 38px">${value}</span>${unit ? `<span class="lab" style="font-size: 17px; margin-left: -6px">${unit}</span>` : ""}</div>`; };
     return `<div class="row fix" style="height: 60px; padding: 0 48px; gap: 12px">${top}</div>` +
       `<div class="col fix" style="height: 296px; padding: 0 48px; justify-content: center; gap: 11px; ${colors}">${head}${marks(v, 14, 24)}${below}</div>` +
-      `<div class="fix" style="height: 170px; padding: 12px 48px 0; display: grid; grid-template-columns: 240px 235px 180px 219px; justify-content: space-between">${stat("Pace per 500 m", v.pace, "", 100, 20, diff, 8)}${stat("Stroke rate", v.spm, "spm", 100, 20, "", 8)}${stat("Power", v.watts, "W", 100, 20, "", 8)}${stat("Heart rate" + zone, v.hr, "bpm", 100, 20, zoneLine, 8)}</div>` +
+      `<div class="fix" style="height: 170px; padding: 12px 48px 0; display: grid; grid-template-columns: 240px 235px 180px 219px; justify-content: space-between">${stat("Pace per 500 m", v.pace, "", 100, 20, diff, 8)}${stat("Stroke rate", live(v.spm, 3.5), "spm", 100, 20, "", 8)}${stat("Power", live(v.watts, 3), "W", 100, 20, v.hintW ? `<div class="nw" style="font-size: 20px; color: var(--muted)">${v.hintW}</div>` : "", 8)}${stat("Heart rate" + zone, live(v.hr, 3), "bpm", 100, 20, zoneLine, 8)}</div>` +
       `<div class="band fix row" style="height: 222px; align-items: flex-start" data-rower-box>${forceCurve(v.run, 690, 222, false, v.waiting, !!v.rower)}` + (v.rower ? `<div style="margin: 4px 0 0 ${Math.round((wide - 738 - 368) / 2)}px">${F.html(v.rower, 368)}</div>` : v.always ? `<div style="padding: 60px 48px 0 0">${para("The rower comes with your first strokes.", 18)}</div>` : `<div class="col" style="padding-top: 8px; gap: 4px"><div class="soft" style="font-size: 17px; line-height: 20px">Heart rate</div>${v.run.hrs.length ? graph(wide - 738, 188) : para(v.hr === "–" ? "No heart rate. Wear an ANT+ strap to see it here." : "The graph starts with your first stroke.", 18)}</div>`) + `</div>` +
-      `<div class="fill spread" style="padding: 0 48px; align-items: center">${foot("Distance", dots(Math.floor(v.run.d)), "m")}${foot("Average pace", v.average, "")}${foot("Last 500 m", v.split, "")}${v.ratio ? foot("Pull : recovery", v.ratio, "") : ""}</div>`;
+      `<div class="fill spread" style="padding: 0 48px; align-items: center">${foot("Distance", live(dots(Math.floor(v.run.d)) + `<i style="font-size: 17px; margin-left: 6px">m</i>`, 5.2), "")}${foot("Average pace", live(v.average, 3.5), "")}${foot("Last 500 m", live(v.split, 3.5), "")}${foot("Pull : recovery", live(v.ratio || "–", 4.2), "")}</div>`;
   }
 
   // --- summary -----------------------------------------------------------------------------
@@ -333,20 +358,21 @@
   }
 
   // Pull and recovery of every 500 m, one bar each (pullPieces in shared.js)
-  function pullBars(rows, p) {
+  function pullBars(rows, p, room) {
     var pieces = root.pullPieces(rows), some = pieces.rows, fs = p ? 14 : 16;
-    var most = Math.max.apply(null, some.map(function (r) { return r[1] + r[2]; })), high = p || some.length < 8 ? 28 : 19;
+    var most = Math.max.apply(null, some.map(function (r) { return r[1] + r[2]; })), high = p ? Math.max(15, Math.min(28, Math.floor((room - 34) / some.length) - 5)) : some.length < 8 ? 28 : 19;
     var piece = function (s, back, ink) { return `<b class="nw" style="width: ${n1(s / most * 100)}%; overflow: hidden; padding: 0 ${p ? 5 : 9}px; border-radius: 4px; background: ${back}; color: ${ink}; font-size: ${fs - 1}px; line-height: ${high}px">${s.toFixed(1)} s</b>`; };
-    return title("For every " + metres(pieces.metres), p ? 18 : 22) + `<div class="col" style="gap: ${high > 19 ? 7 : 4}px">` + each(some, function (r) {
+    return title("For every " + metres(pieces.metres), p ? 18 : 22) + `<div class="col" style="gap: ${high > 19 ? p ? 5 : 7 : p ? 5 : 4}px">` + each(some, function (r) {
       return `<div class="nw" style="display: grid; grid-template-columns: ${p ? "58px minmax(0, 1fr) 48px 58px" : "84px minmax(0, 1fr) 64px 72px"}; column-gap: ${p ? 7 : 12}px; align-items: center; font-size: ${fs}px; line-height: 1"><span class="soft">${metres(r[0])}</span><span style="display: flex; gap: 2px">${piece(r[1], "var(--accent)", "var(--on-accent)")}${piece(r[2], "var(--part-next)", "var(--text)")}</span><span class="num" style="font-size: ${p ? 18 : high > 19 ? 22 : 19}px; text-align: right">${ratio(r[1], r[2])}</span><span class="soft" style="text-align: right">${r[3] ? r[3].toFixed(1) + " spm" : ""}</span></div>`;
     }) + `</div>`;
   }
   function ratio(pull, rec) { return "1 : " + (rec / pull).toFixed(1); }
-  function pullPage(x, p) {
+  function pullPage(x, p, room) {
     var key = function (name, s, c) { return `<div class="soft spread" style="align-items: baseline; font-size: ${p ? 15 : 18}px; line-height: 1.25"><span class="row" style="gap: 8px">${c ? `<span aria-hidden="true" style="width: 14px; height: 10px; border-radius: 2px; background: ${c}"></span>` : ""}${name}</span><span class="num" style="font-size: ${p ? 24 : 30}px; color: var(--text)">${s.toFixed(1)} s</span></div>`; };
     var all = `<div class="col" style="gap: ${p ? 10 : 14}px">${title("Pull to recovery", p ? 18 : 22)}<div class="num" style="font-size: ${p ? 60 : 76}px">${ratio(x.pull, x.rec)}</div>${key("Average pull", x.pull, "var(--accent)")}${key("Average recovery", x.rec, "var(--part-next)")}${key("Average time per stroke", x.pull + x.rec, "")}</div>`;
-    var bars = x.rows.length ? `<div class="col" style="gap: 12px; min-width: 0">${pullBars(x.rows, p)}</div>` : "";
-    return p ? `<div class="col" style="gap: 26px">${all}${bars}</div>` : `<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); column-gap: 76px">${all}${bars}</div>`;
+    if (p) all = `<div class="spread" style="gap: 20px; align-items: flex-end"><div class="col nw" style="gap: 8px">${title("Pull to recovery", 18)}<div class="num" style="font-size: 60px">${ratio(x.pull, x.rec)}</div></div><div class="col" style="flex: 0 1 215px; gap: 3px">${key("Average pull", x.pull, "var(--accent)")}${key("Average recovery", x.rec, "var(--part-next)")}${key("Per stroke", x.pull + x.rec, "")}</div></div>`;
+    var bars = x.rows.length ? `<div class="col" style="gap: ${p ? 10 : 12}px; min-width: 0">${pullBars(x.rows, p, room - 104)}</div>` : "";
+    return p ? `<div class="col" style="gap: 16px">${all}${bars}</div>` : `<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); column-gap: 76px">${all}${bars}</div>`;
   }
 
   // The length that a short stroke lacks: a band from its end to where it should end
@@ -357,7 +383,7 @@
   // The trainer's curve: some strokes over the easy stroke, with the same peak
   function trainerGraph(t, p, w, id, rower) {
     var l = p ? 48 : 56, f = p ? 14 : 16, c = t.stroke, e = t.easy, long = Math.max(c.len, e ? e.len : 0, t.short ? t.want : 0) * 1.12, high = Math.ceil(c.peak / 200) * 200 || 200;
-    var t0 = 26, h = p ? 220 : 214, b = h - f - 14;
+    var t0 = 26, h = p ? 172 : 214, b = h - f - 14;
     var X = function (m) { return l + m / long * (w - l - 12); }, Y = function (n) { return b - n / high * (b - t0); }, d = strokePath(c, X, Y), k = e ? c.peak / e.peak : 1;
     var easy = e && strokePath({ f: e.f.map(function (x) { return x * k; }), len: e.len }, X, Y);
     var ticks = [0, 0.5, 1, 1.5].filter(function (m) { return m < long * 0.95; }), last = ticks[ticks.length - 1], px = X(c.f.indexOf(Math.max.apply(null, c.f)) * 0.0625);
@@ -445,62 +471,71 @@
       (t.note ? `<span style="font-size: ${p ? 14 : 15}px; line-height: 1.25; color: var(--band-muted)">${t.note}</span>` : "") + (!t.inside ? "" : `<div class="col" style="gap: 6px; margin-top: 2px"><b style="font-weight: 600; font-size: 18px">${t.insideName}</b><div style="display: grid; grid-template-columns: repeat(${p ? 5 : 10}, minmax(0, 1fr)); gap: 4px">` + each(t.inside, function (q) { var grey = q.word === "Curve OK", bad = !grey && q.word && q.word !== "Good"; return `<span class="nw" style="text-align: center; padding: 6px 0; font-size: 15px; line-height: 1; border-radius: 4px; background: ${bad ? LOST : grey ? "var(--part-next)" : "var(--band-row)"}; color: ${bad ? "#0D1117" : "var(--text)"}">${q.name}</span>`; }) + `</div></div>`) + `</div>`;
     var box = function (i, name, word, more) {
       var on = i === t.pick, grey = word === "Curve OK", bad = !grey && word && word !== "Good";
-      return `<button type="button" data-do="box:${i}" ${pressed(on)} style="${more || ""}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: ${p ? 52 : 58}px; min-width: 0; padding: 0; box-sizing: border-box; border-radius: 8px; border: 3px solid ${on ? "var(--text)" : "transparent"}; background: ${bad ? LOST : grey ? "var(--part-next)" : i < 0 ? "var(--bg)" : "var(--band-row)"}; color: ${bad ? "#0D1117" : "var(--text)"}; line-height: 1"><span class="nw" style="font-size: ${p ? 14 : 16}px; font-weight: 400">${name}</span>${word === null ? "" : `<b class="nw" style="font-size: ${p ? 16 : 18}px; font-weight: 600">${p && grey ? "OK" : word || "–"}</b>`}</button>`;
+      return `<button type="button" data-do="box:${i}" ${pressed(on)} style="${more || ""}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; height: ${p ? 46 : 58}px; min-width: 0; padding: 0; box-sizing: border-box; border-radius: 8px; border: 3px solid ${on ? "var(--text)" : "transparent"}; background: ${bad ? LOST : grey ? "var(--part-next)" : i < 0 ? "var(--bg)" : "var(--band-row)"}; color: ${bad ? "#0D1117" : "var(--text)"}; line-height: 1"><span class="nw" style="font-size: ${p ? 14 : 16}px; font-weight: 400">${name}</span>${word === null ? "" : `<b class="nw" style="font-size: ${p ? 16 : 18}px; font-weight: 600">${p && grey ? "OK" : word || "–"}</b>`}</button>`;
     };
-    var boxes = `<div style="display: grid; grid-template-columns: ${p ? "repeat(5, minmax(0, 1fr))" : "120px repeat(" + t.boxes.length + ", minmax(0, 1fr))"}; gap: 6px">${box(-1, "Whole row", null, p ? "grid-column: 1 / -1; height: 40px" : "")}` +
+    var boxes = `<div style="display: grid; grid-template-columns: ${p ? "repeat(5, minmax(0, 1fr))" : "120px repeat(" + t.boxes.length + ", minmax(0, 1fr))"}; gap: 6px">${box(-1, "Whole row", null, p ? "grid-column: 1 / -1; height: 36px" : "")}` +
       each(t.boxes, function (q, i) { return box(i, (t.blocks && !p ? "Block " : "") + q.name + (t.blocks || p ? "" : " m"), q.word); }) + `</div>`;
     var graph = t.stroke ? trainerGraph(t, p, w, "part" + (o.id || ""), rower) : "<span></span>";
-    if (p) return `<div class="col" style="gap: 16px" data-coach><div class="col" style="gap: 4px">${title("Trainer *, tap a part to see its curve", 18)}${early}</div>${boxes}${rower ? `<div class="col" style="gap: 6px; align-items: center" data-rower-box><div class="col" style="gap: 10px; margin-bottom: 8px">${key}${graph}</div>${man}${rhythmLine(t.stroke, p)}</div>` : `<div class="col" style="gap: 10px">${key}${graph}</div>`}${found}${keys}</div>`;
+    if (p) return `<div class="col" style="gap: 11px" data-coach>${title("Trainer *, tap a part to see its curve", 18)}${boxes}${rower ? `<div class="col" style="gap: 6px; align-items: center" data-rower-box><div class="col" style="gap: 10px; margin-bottom: 8px">${key}${graph}</div>${man}${rhythmLine(t.stroke, p)}</div>` : `<div class="col" style="gap: 10px">${key}${graph}</div>`}${found}${keys}${early}</div>`;
     if (rower) return `<div class="col" style="gap: 10px">${boxes}<div style="display: grid; grid-template-columns: ${w}px 250px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 28px" data-rower-box>${graph}<div class="col" style="grid-row: 1 / 3; grid-column: 2; justify-content: space-between; ${o.high ? "gap: 8px" : "height: 232px"}">${key}<div>${man}${rhythmLine(t.stroke, p)}</div></div><div class="scroll" style="grid-row: 1 / 3; grid-column: 3; max-height: ${o.high || 232}px">${found}</div><div style="grid-row: 2; grid-column: 1; margin-top: -5px">${early}</div></div></div>`;
     return `<div class="col" style="gap: 10px">${boxes}<div style="display: grid; grid-template-columns: ${w}px 172px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 24px">${graph}<div>${key}</div><div style="grid-row: 1 / 3; grid-column: 3; min-width: 0">${found}</div><div style="grid-row: 2; grid-column: 1 / 3; margin-top: -5px">${early}</div></div></div>`;
   }
 
   function summary(v, p) {
-    var r = v.r, h = p ? 18 : 22, fs = p ? 16 : 18, wide = v.W, graphW = v.W - 440 - 2 * v.side, gap = `gap: ${p ? 12 : 14}px`;
-    var buttons = `<div class="row" style="gap: ${p ? 8 : 12}px">${btn("done", "Done", p ? 17 : 20, p ? 44 : 50, p ? 20 : 34, 'class="go"')}</div>`;
+    var r = v.r, h = p ? 18 : 22, fs = p ? 16 : 18, wide = v.W, graphW = v.W - 440 - 2 * v.side, gap = `gap: ${p ? 9 : 14}px`;
+    // a phone: all of it fits on the screen, the graphs get the height that is left
+    var room = p ? v.H - 446 : 0, left = function (rest, least) { return Math.max(least, Math.min(270, room - rest)); };
+    var buttons = `<div class="row" style="gap: ${p ? 8 : 12}px">${btn("done", "Done", p ? 17 : 20, p ? 42 : 50, p ? 20 : 34, p ? "" : 'class="go"')}</div>`;
     var colors = `background: ${v.record ? "var(--fill)" : "var(--track)"}; color: ${v.record ? "var(--on-fill)" : "var(--text)"}`;
-    var tabs = `<div class="row fix" style="gap: 8px; flex-wrap: wrap">` + each([["fit", "Fitness"], ["hr", "Heart rate"], ["pw", "Power"], ["st", "Stroke"]].concat(v.pull ? [["pull", "Pull and recovery"]] : [], v.trainer ? [["coach", "Trainer *"]] : []), function (t) { return btn("tab:" + t[0], t[1], p ? 16 : 19, p ? 46 : 48, p ? 11 : 24, pressed(v.tab === t[0])); }) + (v.trainer && v.tab === "coach" && !p ? `<span class="fill"></span>${trainerKeys(v.trainer, v.coach, p)}` : "") + `</div>`;
+    var tabs = `<div class="row fix" style="gap: ${p ? 5 : 8}px; ${p ? "" : "flex-wrap: wrap"}">` + each([["fit", "Fitness"], ["hr", p ? "Heart" : "Heart rate"], ["pw", "Power"], ["st", "Stroke"]].concat(v.pull ? [["pull", p ? "Pull" : "Pull and recovery"]] : [], v.trainer ? [["coach", "Trainer *"]] : []), function (t) { return btn("tab:" + t[0], t[1], p ? 16 : 19, p ? 46 : 48, p ? 0 : 24, pressed(v.tab === t[0]) + (p ? ' class="nw"' : "")); }) + (v.trainer && v.tab === "coach" && !p ? `<span class="fill"></span>${trainerKeys(v.trainer, v.coach, p)}` : "") + `</div>`;
     var section = function (name, body, small) { return `<div class="col" style="${gap}; min-width: 0">${title(name, h)}${body}</div>`; };
     var none = function (text) { return para(text, fs); };
     var body;
     if (v.tab === "fit") {
-      var vo = section(v.vo.isNew ? "VO2max" : "VO2max, last value", v.vo.value ? `<div class="row" style="align-items: baseline; gap: 10px"><span class="num" style="font-size: ${p ? 72 : 76}px">${v.vo.value}</span><span class="nw" style="font-size: ${fs}px; color: var(--band-muted)">ml/kg/min</span></div>${v.vo.line.length > 1 ? spark(v.vo.line, true, "VO2max over the last rows", function (x) { return x.toFixed(1); }) : ""}` +
+      var two = p && r.paces.length > 1;      // number and line side by side, so the bars have room too
+      var vo = section(v.vo.isNew ? "VO2max" : "VO2max, last value", v.vo.value ? `${two ? `<div style="display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center">` : ""}<div class="row" style="align-items: baseline; gap: 10px"><span class="num" style="font-size: ${p ? 72 : 76}px">${v.vo.value}</span><span class="nw" style="font-size: ${fs}px; color: var(--band-muted)">ml/kg/min</span></div>${v.vo.line.length > 1 ? spark(v.vo.line, true, "VO2max over the last rows", function (x) { return x.toFixed(1); }) : ""}${two ? `</div>` : ""}` +
         none(v.vo.isNew ? "Estimated from your best row of the last 90 days." : "Needs 4 minutes or more, rowed flat out.") : none(v.vo.why));
-      var pc = r.paces.length < 2 ? "" : section(v.pacesName, root.paceBars(r.paces, v.paceNames, v.paceUnit, p ? 346 : wide - 2 * v.side - 456, p ? 210 : 242, p ? 14 : 16));
-      body = p ? `<div class="col" style="gap: 34px">${vo}${pc}</div>` : `<div style="display: grid; grid-template-columns: 380px minmax(0, 1fr); column-gap: 76px">${vo}${pc}</div>`;
+      var pc = r.paces.length < 2 ? "" : section(v.pacesName, root.paceBars(r.paces, v.paceNames, v.paceUnit, p ? wide - 44 : wide - 2 * v.side - 456, p ? left(212, 110) : 242, p ? 14 : 16));
+      body = p ? `<div class="col" style="gap: 16px">${vo}${pc}</div>` : `<div style="display: grid; grid-template-columns: 380px minmax(0, 1fr); column-gap: 76px">${vo}${pc}</div>`;
     } else if (v.tab === "hr") {
       if (!r.hr_line.length) body = none("No heart rate in this session. Wear an ANT+ strap to see it here.");
       else {
         var z = r.hr_zones, starts = z ? v.zoneStarts(z) : null;
-        var graph = heartGraph({ w: p ? wide - 44 : graphW, h: p ? 230 : 262, l: p ? 32 : 40, r: p ? 54 : 70, f: p ? 14 : 16, points: r.hr_line, seconds: r.time_s, starts: starts, max: z && z.max_hr, zone: -1, peak: true, top: r.max_hr });
+        var graph = heartGraph({ w: p ? wide - 44 : graphW, h: p ? left(z ? 206 : 40, 120) : 262, l: p ? 32 : 40, r: p ? 54 : 70, f: p ? 14 : 16, points: r.hr_line, seconds: r.time_s, starts: starts, max: z && z.max_hr, zone: -1, peak: true, top: r.max_hr });
         var rows = z ? title("Time in heart rate zones", h) + zoneRows(z.time_s, z.highs, HR_COLORS, p ? 15 : 18, p ? 9 : 13) + para(`Average is ${Math.round(r.hr / z.max_hr * 100)} % of your maximum, ${z.max_hr} bpm`, p ? 15 : 18) : none("Add your max heart rate to your athlete settings to see the zones.");
         body = p ? `<div class="col" style="${gap}">${rows}${graph}</div>` : `<div style="display: grid; grid-template-columns: ${graphW}px minmax(0, 1fr); column-gap: 48px">${graph}<div class="col" style="gap: 16px">${rows}</div></div>`;
       }
     } else if (v.tab === "pw") {
       if (!r.max_watts) body = none("No power in this session.");
       else {
-        var q = r.power_zones, zones = section("Time in power zones (FTP)", q ? zoneRows(q.time_s, q.highs, POWER_COLORS, p ? 15 : 17, p ? 6 : 5) + para(`Average is ${Math.round(r.watts / q.ftp * 100)} % of your FTP, ${q.ftp} W`, p ? 15 : 17) : none("Add your FTP to your athlete settings to see the zones."));
-        var curve = section("Power curve, best average (W)", p ? powerCurve(r, 15, 360, 165) : powerCurve(r, 17, 660, 225));
-        body = p ? `<div class="col" style="gap: 26px">${zones}${curve}</div>` : `<div style="display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 56px">${curve}${zones}</div>`;
+        var q = r.power_zones, zones = section("Time in power zones (FTP)", q ? zoneRows(q.time_s, q.highs, POWER_COLORS, p ? 15 : 17, p ? 2 : 5) + para(`Average is ${Math.round(r.watts / q.ftp * 100)} % of your FTP, ${q.ftp} W`, p ? 15 : 17) : none("Add your FTP to your athlete settings to see the zones."));
+        var curve = section("Power curve, best average (W)", p ? powerCurve(r, 15, wide - 44, left(250, 88)) : powerCurve(r, 17, 660, 225));
+        body = p ? `<div class="col" style="gap: 13px">${zones}${curve}</div>` : `<div style="display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 56px">${curve}${zones}</div>`;
       }
     } else if (v.tab === "pull" && v.pull) {
-      body = pullPage(v.pull, p);
+      body = pullPage(v.pull, p, room);
     } else if (v.tab === "coach" && v.trainer) {
       body = trainerPage(v.trainer, p, p ? wide : wide - 2 * v.side, v.coach);
     } else {
-      var note = r.force && para(dots(r.strokes) + (r.type === "pyramid" || r.type === "hiit" ? " strokes, average of the hard blocks" : " strokes in this session"), p ? 15 : 18);
-      body = !r.force ? none("The force curve needs a SmartRow pulley.") : p ? `<div class="col" style="gap: 12px">${title("Force curve", h)}${twoCurves(r.force, wide - 44, 230, 50, 14)}${strokeTable(r.force, 15, 24, 10)}${note}</div>` :
+      var note = r.force && para(dots(r.strokes) + (r.type === "pyramid" || r.type === "hiit" || r.type === "steps" ? " strokes, average of the hard blocks" : " strokes in this session"), p ? 15 : 18);
+      body = !r.force ? none("The force curve needs a SmartRow pulley.") : p ? `<div class="col" style="gap: 9px">${title("Force curve", h)}${twoCurves(r.force, wide - 44, left(206, 136), 50, 14)}${strokeTable(r.force, 15, 24, 6)}${note}</div>` :
         `<div style="display: grid; grid-template-columns: ${graphW}px minmax(0, 1fr); column-gap: 48px">${twoCurves(r.force, graphW, 262, 58, 16)}<div class="col" style="gap: 14px">${title("Force curve", h)}${strokeTable(r.force, 18, 30, 14)}${note}</div></div>`;
     }
     var sub = function (text, s) { return `<div class="soft nw" style="font-size: ${s}px; line-height: 1.2">${text}</div>`; };
     var dash = "–", rate = r.spm ? r.spm.toFixed(1) : dash, big = v.kg || v.beat ? 50 : 56;
-    if (p) return `<div class="spread fix" style="height: 60px; padding: 0 16px 0 22px; align-items: center"><h1 style="font-size: 20px">${v.heading}</h1>${buttons}</div>` +
-      `<div class="col fix" style="height: 148px; padding: 0 22px; justify-content: center; gap: 10px; ${colors}"><div style="font-size: 18px; font-weight: 600; line-height: 1.1">${v.short}</div><div class="spread" style="align-items: center; gap: 12px"><div class="num" style="font-size: ${v.big.length > 7 ? 58 : 76}px; margin-left: -2px">${v.big}</div><div class="col" style="gap: 5px">` +
-      each(v.last3, function (w) { return `<div class="spread nw" style="align-items: baseline; gap: 10px; line-height: 1"><span style="font-size: 14px">${w.day}</span><span class="num" style="font-size: 22px">${w.value}</span></div>`; }) + `</div></div><div style="font-size: 17px; line-height: 1.15; font-weight: 600">${v.push}</div></div>` +
-      `<div class="fix spread" style="height: ${v.kg || v.beat ? 122 : 100}px; padding: 12px 22px 0; align-items: flex-start">${stat("Pace", clock(r.pace_s), "/500 m", 32, 14, "", 8)}${stat("Rate", rate, "spm", 32, 14, "", 8)}${stat("Avg power", r.watts || dash, "W", 32, 14, (r.max_watts ? sub("Peak " + r.max_watts, 14) : "") + (v.kg && sub(v.kg + " W/kg", 14)), 8)}${stat("Avg heart", r.hr || dash, "bpm", 32, 14, (r.max_hr ? sub("Peak " + r.max_hr, 14) : "") + (v.beat && sub(v.beat + " W/bpm", 14)), 8)}</div>` +
-      `<div class="band fix" style="padding: 14px 22px 0">${tabs}</div><div class="band fill scroll" tabindex="0" aria-label="More results" style="padding: 18px 22px 24px">${body}</div>`;
-    return `<div class="spread fix" style="height: 62px; padding: 0 ${v.side}px; align-items: center"><h1 style="font-size: 26px">${v.heading}</h1>${buttons}</div>` +
-      `<div class="fix spread" style="height: 184px; padding: 0 ${v.side}px; align-items: center; gap: 40px; ${colors}"><div class="col nw" style="gap: 16px"><div style="font-size: 26px; font-weight: 600; line-height: 1.1">${v.long}</div><div class="num" style="font-size: 132px; margin-left: -5px">${v.big}</div></div><div class="fix" style="width: 500px; line-height: 1.15">` +
+    // a phone: one band with the result, the date and Done, then all nine numbers in the same size
+    if (p) return `<div class="col fix" style="height: 162px; padding: 10px 22px 12px; box-sizing: border-box; justify-content: space-between; ${colors}"><div class="spread" style="align-items: center"><div class="nw" style="font-size: 19px; font-weight: 600; display: flex; align-items: center; gap: 10px">${v.record ? MEDAL : ""}${v.plan ? `<span style="line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis">${v.short}<small style="display: block; font-size: 15px; font-weight: 400">${v.plan}</small></span>` : v.short}</div>${buttons}</div>` +
+      `<div class="spread" style="align-items: center; gap: 12px"><div class="num" style="font-size: ${v.big.length > 7 ? 52 : 64}px; margin-left: -2px">${v.big}</div><div class="nw" style="display: grid; grid-template-columns: repeat(3, auto); align-items: baseline; gap: 4px 9px; line-height: 1">` +
+      each(v.last3, function (w) { return `<span style="font-size: 14px">${w.day}</span><span class="num" style="font-size: 22px; text-align: right">${w.value}</span><span style="font-size: 14px; text-align: right">${w.shift}</span>`; }) + `</div></div>` +
+      `<div class="spread nw" style="font-size: 16px; line-height: 1.1; gap: 12px"><b style="font-weight: 600">${v.push}</b><h1 style="font-size: 16px; font-weight: 400">${v.heading}</h1></div></div>` +
+      `<div class="fix nw" style="padding: 14px 22px 16px; display: grid; grid-template-columns: auto auto auto; justify-content: space-between; gap: 13px 10px">` +
+      each([["Average pace", clock(r.pace_s), "/500 m"], ["Stroke rate", rate, "spm"], ["Calories", dots(r.kcal), "kcal"],
+        ["Average power", r.watts || dash, "W"], ["Peak power", r.max_watts || dash, "W"], ["Power per kg", v.kg || dash, "W/kg"],
+        ["Average heart", r.hr || dash, "bpm"], ["Peak heart", r.max_hr || dash, "bpm"], ["Watts per beat", v.beat || dash, "W/bpm"]], function (k) {
+        return `<div class="col" style="gap: 5px"><div class="lab" style="font-size: 15px; line-height: 1">${k[0]}</div><div class="num" style="font-size: 32px">${k[1]}<i style="font-size: 16px; margin-left: 5px">${k[2]}</i></div></div>`; }) + `</div>` +
+      `<div class="band fix" style="padding: 14px 22px 0" data-tabs>${tabs}</div><div class="band fill scroll" tabindex="0" aria-label="More results" style="padding: 14px 22px 12px">${body}</div>`;
+    return `<div class="spread fix" style="height: 62px; padding: 0 ${v.side}px; align-items: center"><h1 style="font-size: 26px">${v.heading}${v.plan ? `<span class="soft" style="font-weight: 400; margin-left: 20px">${v.plan}</span>` : ""}</h1>${buttons}</div>` +
+      `<div class="fix spread" style="height: 184px; padding: 0 ${v.side}px; align-items: center; gap: 40px; ${colors}"><div class="col nw" style="gap: 16px"><div style="font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; align-items: center; gap: 14px">${v.record ? MEDAL : ""}${v.long}</div><div class="num" style="font-size: 132px; margin-left: -5px">${v.big}</div></div><div class="fix" style="width: 500px; line-height: 1.15">` +
       (v.last3.length ? `<div class="col" style="gap: 10px">${title(v.lastName, 22)}` + each(v.last3, function (w) { return `<div class="nw" style="display: grid; grid-template-columns: 150px 160px minmax(0, 1fr); align-items: baseline; font-size: 22px"><span>${w.day}</span><span class="num" style="font-size: 38px">${w.value}</span><span>${w.diff}</span></div>`; }) + `</div>` :
         `<div class="col" style="gap: 12px"><div style="font-size: 40px; font-weight: 600">${v.push}</div><div style="font-size: 25px">${v.pushLine}</div></div>`) + `</div></div>` +
       `<div class="fix" style="height: 142px; padding: 16px ${v.side}px 0; display: flex; justify-content: space-between; gap: 20px; align-items: flex-start">${stat("Average pace", clock(r.pace_s), "/500 m", big, 19, "", 8)}${stat("Stroke rate", rate, "spm", big, 19, "", 8)}${stat("Average power", r.watts || dash, "W", big, 19, r.max_watts ? sub("Peak " + r.max_watts + " W", 19) : "", 8)}${v.kg && stat("Power per kg", v.kg, "W/kg", big, 19, "", 8)}${stat("Average heart rate", r.hr || dash, "bpm", big, 19, r.max_hr ? sub("Peak " + r.max_hr + " bpm", 19) : "", 8)}${v.beat && stat("Watts per beat", v.beat, "W/bpm", big, 19, "", 8)}${stat("Calories", dots(r.kcal), "kcal", big, 19, "", 8)}</div>` +
@@ -549,8 +584,17 @@
       `<div class="fill" style="padding: 18px ${v.side}px 22px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px">${kpis}</div>`;
   }
 
+  // The end of a row: two ribbons in the chosen colour, between them what to do now, on the page's own
+  // day or night ground
   function message(v, p) {
-    return `<div class="col fill" style="align-items: center; justify-content: center; gap: 28px; padding: 40px; text-align: center"><div style="font-size: ${p ? 24 : 40}px; font-weight: 600; max-width: 900px; line-height: 1.25">${esc(v.text)}</div>${v.watch ? `<div role="alert" style="font-size: ${p ? 40 : 76}px; font-weight: 600; line-height: 1.1; color: var(--red)">Stop your watch now<div class="soft" style="margin-top: ${p ? 10 : 16}px; font-size: ${p ? 17 : 26}px; font-weight: 400; line-height: 1.35">${v.metres >= 100 ? (v.time ? "Your time is " + clock(v.time) + ". " : "") + "Set the distance to " + metres(v.metres) + " in Garmin Connect" : "Garmin watches ignore the ANT+ stop signal"}</div></div>` : ""}${v.button ? btn("done", "Back to the training setup", p ? 18 : 24, p ? 56 : 72, 32, 'class="go"') : ""}</div>`;
+    var done = v.watch && v.metres >= 100, line = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+    var tick = `<span class="tick"><svg viewBox="0 0 24 24" stroke-width="2.6" ${line}><path d="M5 12.5l4.6 4.6L19 7.5"/></svg></span>`;
+    var watch = `<div class="watch"><i></i><svg viewBox="0 0 48 64" stroke-width="3" ${line}><path d="M15 15l2-12h14l2 12M15 49l2 12h14l2-12"/><circle cx="24" cy="32" r="19"/><rect x="18" y="26" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg></div>`;
+    var top = done ? tick + `<b>Well done! ${metres(v.metres)}${v.time ? " in " + clock(v.time) : ""}</b>` : v.watch ? `<b>${esc(v.text)}</b>` : "";
+    var low = done ? `<b>Set the distance to ${metres(v.metres)} in Garmin Connect</b><span>${esc(v.text)}</span>` : v.watch ? "<b>Garmin watches ignore the ANT+ stop signal</b>" : "";
+    return `<div class="endpage${p ? " small" : ""}"><div class="ribbon top">${top}</div><div class="mid">` +
+      (v.watch ? watch + '<div role="alert" class="say">Stop your watch now</div>' : `<div class="plain">${esc(v.text)}</div>`) +
+      (v.button ? btn("done", "Back to the training setup", p ? 18 : 24, p ? 56 : 72, 32, 'class="go"') : "") + `</div><div class="ribbon low">${low}</div></div>`;
   }
 
   root.RowingViews = { esc: esc, setup: setup, rowing: rowing, summary: summary, trainerPage: trainerPage, trainerKeys: trainerKeys, progress: progress, message: message };

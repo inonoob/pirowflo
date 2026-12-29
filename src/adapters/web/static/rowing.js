@@ -2,11 +2,11 @@
 // rowing-engine.js runs the training, rowing-views.js draws the screens as HTML text.
 (function () {
   "use strict";
-  var E = window.RowingEngine, V = window.RowingViews, T = window.RowingTrainer;
+  var E = window.RowingEngine, V = window.RowingViews, T = window.RowingTrainer, Feel = window.PiRowFloFeel;
   var dots = E.dots, metres = E.metres, clock = E.clock, span = E.span;
   var stage = document.getElementById("stage");
 
-  var TYPES = [["free", "Just row"], ["distance", "Distance"], ["time", "Time"], ["pyramid", "Pyramid"], ["hiit", "HIIT"]];
+  var TYPES = [["free", "Just row"], ["distance", "Distance"], ["time", "Time"], ["pyramid", "Pyramid"], ["hiit", "HIIT"], ["steps", "Own steps"]];
   var PRESETS = {
     free: [],
     distance: [["2.000 m", { m: 2000 }], ["5.000 m", { m: 5000 }], ["6.000 m", { m: 6000 }], ["10.000 m", { m: 10000 }],
@@ -15,8 +15,13 @@
     pyramid: [["1 to 4 min", { unit: "time", lo: 60, hi: 240 }], ["1 to 5 min", { unit: "time", lo: 60, hi: 300 }],
               ["250 to 1.000 m", { unit: "dist", lo: 250, hi: 1000 }], ["500 to 2.000 m", { unit: "dist", lo: 500, hi: 2000 }]],
     hiit: [["30 / 30", { hard: 30, easy: 30, rounds: 10 }], ["40 / 20", { hard: 40, easy: 20, rounds: 10 }],
-           ["Tabata 20 / 10", { hard: 20, easy: 10, rounds: 8 }], ["4 x 4 min", { hard: 240, easy: 180, rounds: 4 }]]
+           ["Tabata 20 / 10", { hard: 20, easy: 10, rounds: 8 }], ["4 x 4 min", { hard: 240, easy: 180, rounds: 4 }]],
+    steps: [["2 x 20 min", { by: "power", list: E.DEFAULTS.steps.list }],
+            ["Over / under", { by: "power", list: [{ s: 600, pct: 60 }].concat(times(4, [{ s: 120, pct: 105 }, { s: 180, pct: 85 }]), [{ s: 600, pct: 50 }]) }],
+            ["Up to 110 %", { by: "power", list: [50, 60, 70, 80, 90, 100, 110, 50].map(function (p) { return { s: 240, pct: p }; }) }],
+            ["20 % and 80 %", { by: "power", list: [{ s: 300, pct: 20 }, { s: 600, pct: 80 }, { s: 300, pct: 20 }, { m: 2000, pct: 80 }, { s: 300, pct: 20 }] }]]
   };
+  function times(n, list) { return n ? list.concat(times(n - 1, list)) : []; }
   var RUN_MAX_AGE_MS = 30 * 60 * 1000;   // a running training is picked up again after a reload
 
   function recall(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
@@ -26,10 +31,11 @@
 
   var saved = recall("pirowflo-rowing") || {};
   var st = { screen: "setup", type: E.DEFAULTS[saved.type] ? saved.type : "distance", cfg: {}, sel: -1, view: saved.view || "force", alone: !!saved.alone,
-             tab: "fit", box: -1, slow: true, fault: -1, right: false, seen: 0, range: 1, kpi: "vo", cat: "all", pick: -1, busy: false, sure: 0, error: "", text: "", button: false };
+             tab: "fit", box: -1, slow: true, fault: -1, right: false, seen: 0, range: 1, kpi: "vo", cat: "all", pick: -1, busy: false, error: "", text: "", button: false };
   TYPES.forEach(function (t) { st.cfg[t[0]] = Object.assign({}, E.DEFAULTS[t[0]], (saved.cfg || {})[t[0]]); });
+  var mineOf = saved.mine || {};      // which of your own trainings is set, by its id, for each kind
   var lastProgress = recall("pirowflo-progress");      // what the progress page showed last
-  if (lastProgress && /^(all|free|pyramid|hiit|(distance|time)(:\d+)?)$/.test(lastProgress.cat)) { st.cat = lastProgress.cat; st.kpi = String(lastProgress.kpi); st.range = Number(lastProgress.range) || 0; }
+  if (lastProgress && /^(all|free|pyramid|hiit|steps|(distance|time)(:\d+)?)$/.test(lastProgress.cat)) { st.cat = lastProgress.cat; st.kpi = String(lastProgress.kpi); st.range = Number(lastProgress.range) || 0; }
   var visit = 0;            // counts up when another page comes on the screen: what still runs for this one then stops
   var data = null;          // last /api/rowing answer
   var status = null;        // last /api/status answer
@@ -73,10 +79,88 @@
   function paceOf(type, target, best) { return !best ? 0 : type === "distance" ? best / target * 500 : target / best * 500; }
   function bestPace() { var target = amountOf(st.type, cfg()); return paceOf(st.type, target, record(st.type, target)); }
   function racesBest() { return !st.alone && cfg().against === "best" && bestPace() > 0; }
-  function parts() { return E.build(st.type, racesBest() ? Object.assign({}, cfg(), { pace: bestPace() }) : cfg()); }
+  function parts() { return build(st.type, racesBest() ? Object.assign({}, cfg(), { pace: bestPace(), by: "pace" }) : cfg()); }
+  // --- targets in % of FTP, and trainings made of your own steps ---------------------------------
+  // The rower's own formula between pace and power: W = 2.8 v³
+  function ftp() { var a = data && data.athlete; return a && a.ftp || 0; }
+  function wattsOf(pct) { return Math.round(ftp() * pct / 100); }
+  function paceAt(pct) { return ftp() ? 500 / Math.cbrt(ftp() * pct / 100 / 2.8) : 0; }
+  function pctOf(pace) { return ftp() ? between(Math.round(2.8 * Math.pow(500 / pace, 3) / ftp() * 20) * 5, 20, 150) : 80; }
+  function byPower(c) { return (c || cfg()).by === "power"; }
+  function pctText(pct) { return pct + " %" + (ftp() ? '<i style="font-size: 0.43em; margin-left: 0.2em">' + wattsOf(pct) + " W</i>" : ""); }
+  // as E.build, with the power of each part
+  function build(type, c) {
+    var on = c.by === "power", out;
+    if (type === "steps") {
+      var most = c.list.reduce(function (a, x) { return Math.max(a, x.pct); }, 100);
+      return c.list.map(function (x, i) {
+        var pace = on ? paceAt(x.pct) : x.pace, pct = on ? x.pct : pctOf(x.pace);
+        return { k: "work", low: pct < 75, name: "Step " + (i + 1) + " of " + c.list.length, s: x.s || 0, m: x.m || 0, h: Math.min(100, 12 + 88 * pct / most), est: x.s || x.m / (500 / (pace || 150)),
+          pace: pace, pct: on ? x.pct : 0, w: on ? wattsOf(x.pct) : 0, key: "s" + i, own: false, tag: on ? x.pct + " %" : clock(x.pace) };
+      });
+    }
+    if (!on) return E.build(type, c);
+    var own = {};
+    Object.keys(c.own || {}).forEach(function (k) { own[k] = Object.assign({}, c.own[k], { pace: c.own[k].pct ? paceAt(c.own[k].pct) : 0 }); });
+    out = E.build(type, Object.assign({}, c, { pace: paceAt(c.pct), own: own }));
+    out.forEach(function (p) { if (p.k === "work") { p.pct = (c.own && c.own[p.key] || {}).pct || c.pct; p.w = wattsOf(p.pct); } });
+    return out;
+  }
+  function stepNow() { return cfg().list[st.sel]; }
+  function setStep(i, x) { setCfg({ list: cfg().list.map(function (y, n) { return n === i ? Object.assign({}, y, x) : y; }) }); }
+  function ownSteps() {      // the steppers of the chosen step
+    var x = stepNow(), c = cfg();
+    return [["Length", "len", x.m ? 100 : x.s < 300 ? 30 : 60, x.m ? 100 : 30, x.m ? 10000 : 3600, x.m ? metres : span],
+            byPower(c) ? ["Target power", "pct", 5, 20, 150, pctText] : ["Target pace", "pace", 1, 90, 210, clock]];
+  }
+  function doOwn(i, way) {
+    var s = ownSteps()[i], x = stepNow(), o = {}, by = s[2];
+    if (s[1] === "len") { if (way < 0 && x.s === 300) by = 30; o[x.m ? "m" : "s"] = between((x.m || x.s) + way * by, s[3], s[4]); }
+    else o[s[1]] = between(x[s[1]] + way * by, s[3], s[4]);
+    setStep(st.sel, o);
+  }
+  // Your record in every kind made of parts: the row with the best average pace of its blocks, among those with
+  // the same blocks and pauses (rowing.py gives them with each row). The targets and the warm-up can differ.
+  function blocksOf(type, c) {
+    var list = build(type, Object.assign({}, c, { own: c.own || {} })), sizes = function (k) { return list.filter(function (p) { return p.k === k; }).map(function (p) { return p.s ? p.s + "s" : p.m + "m"; }).join(); };
+    // the pauses in a pyramid of metres follow from the target pace: about the same is good enough
+    return { type: type, blocks: sizes("work"), rests: sizes("rest"), loose: type === "pyramid" && c.unit === "dist" && c.rule !== "fixed" };
+  }
+  function sameRests(a, b, loose) {
+    if (a === b || !loose) return a === b;
+    a = a.split(","); b = b.split(",");
+    return a.length === b.length && a.every(function (x, i) { return Math.abs(parseInt(x, 10) - parseInt(b[i], 10)) <= Math.max(5, 0.15 * parseInt(x, 10)); });
+  }
+  function bestBlocks(b, before) {
+    return rows().reduce(function (best, r) {
+      return r.average && r.type === b.type && r.blocks === b.blocks && sameRests(b.rests, r.rests, b.loose) && !(before && r.start >= before) && (!best || r.average < best.average) ? r : best;
+    }, null);
+  }
+  function bestOf(type, c) { return bestBlocks(blocksOf(type, c)); }
+  function ownBest() { return KEEP[st.type] ? bestOf(st.type, cfg()) : null; }
+  function racesSelf() { return !st.alone && cfg().against === "best" && !!ownBest(); }
+  function bestNote() { var b = ownBest(); return b ? "record " + clock(b.average) + ", " + day(b.start) : "no record yet, row it once"; }
+  var POWER_ACTIONS = {
+    by: function () {          // pace or power: the same effort in the other unit
+      var c = cfg(), to = byPower(c) ? "pace" : "power", ch = { by: to };
+      if (st.type === "steps") ch.list = c.list.map(function (x) { return Object.assign({}, x, to === "pace" ? { pace: Math.round(paceAt(x.pct) || 130) } : { pct: pctOf(x.pace) }); });
+      else {
+        if (to === "power") ch.pct = pctOf(c.pace); else if (ftp()) ch.pace = between(Math.round(paceAt(c.pct)), 90, 210);
+        ch.own = {};
+        Object.keys(c.own || {}).forEach(function (k) { var o = Object.assign({}, c.own[k]); if (to === "power" && o.pace) { o.pct = pctOf(o.pace); delete o.pace; } else if (to === "pace" && o.pct) { o.pace = Math.round(paceAt(o.pct) || c.pace); delete o.pct; } ch.own[k] = o; });
+      }
+      setCfg(ch);
+    },
+    unit: function () { var x = stepNow(), v = 500 / (parts()[st.sel].pace || 130); setStep(st.sel, x.m ? { m: 0, s: between(Math.round(x.m / v / 30) * 30, 30, 3600) } : { s: 0, m: between(Math.round(x.s * v / 100) * 100, 100, 10000) }); },
+    "own-add": function () { var l = cfg().list.slice(), x = Object.assign({}, stepNow()); if (l.length >= 30) return; l.splice(st.sel + 1, 0, x); st.sel++; setCfg({ list: l }); },
+    "own-del": function () { var l = cfg().list.slice(); if (l.length < 2) return; l.splice(st.sel, 1); st.sel = Math.min(st.sel, l.length - 1); setCfg({ list: l }); },
+    "own-move": function (way) { var l = cfg().list.slice(), i = st.sel, j = i + Number(way); if (j < 0 || j >= l.length) return; l.splice(j, 0, l.splice(i, 1)[0]); st.sel = j; setCfg({ list: l }); }
+  };
+
+
   function setCfg(change) {
     Object.assign(cfg(), change);
-    keep("pirowflo-rowing", { type: st.type, cfg: st.cfg, view: st.view, alone: st.alone });
+    keep("pirowflo-rowing", { type: st.type, cfg: st.cfg, mine: mineOf, view: st.view, alone: st.alone });
   }
   function setOwn(keys, change) {
     var own = Object.assign({}, cfg().own);
@@ -91,9 +175,9 @@
     var c = cfg(), D = c.unit === "dist", size = D ? metres : span;
     // on a phone the fixed pause goes beside the target pace, so everything fits above the plan
     var beside = screenSize.phone && c.rule === "fixed", every = [["Every pause", "rest", 15, 0, 600, pause]];
-    var pace = ["Target pace", "pace", 1, 90, 210, clock], easy = [["Warm-up", "warm", 1, 0, 15, minutes], ["Cool-down", "cool", 1, 0, 15, minutes]];
+    var pace = byPower() ? ["Target power", "pct", 5, 20, 150, pctText] : ["Target pace", "pace", 1, 90, 210, clock], easy = [["Warm-up", "warm", 1, 0, 15, minutes], ["Cool-down", "cool", 1, 0, 15, minutes]];
     return {
-      free: [[], []],
+      free: [[], []], steps: [[], []],
       distance: [[["Distance", "m", 500, 100, 42195, metres], pace], []],
       time: [[["Time", "min", 5, 5, 120, minutes], pace], []],
       pyramid: [[["First step", "lo", D ? 250 : 30, D ? 250 : 30, D ? 500 : 120, size], ["Top step", "hi", c.lo, c.lo, c.lo * 6, size], pace].concat(beside ? every : []),
@@ -105,19 +189,20 @@
     if (!p) return [];
     var by = p.m ? 50 : p.k === "warm" || p.k === "cool" ? 60 : st.type === "hiit" ? 5 : 15;
     var list = [["Length", "len", by, p.m ? 50 : 5, p.m ? 5000 : 1800, p.m ? metres : span]];
-    if (p.k === "work") list.push(["Target pace", "pace", 1, 90, 210, clock]);
+    if (p.k === "work") list.push(byPower() ? ["Target power", "pct", 5, 20, 150, pctText] : ["Target pace", "pace", 1, 90, 210, clock]);
     return list;
   }
   function between(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
   function doStep(set, i, way) {
+    if (set === "own") { doOwn(i, way); return; }
     if (set === "part") {
-      var p = parts()[st.sel], x = partSteps(p)[i], now = x[1] === "len" ? p.m || p.s : p.pace, o = {};
+      var p = parts()[st.sel], x = partSteps(p)[i], now = x[1] === "len" ? p.m || p.s : p[x[1]], o = {};
       o[x[1]] = between(now + way * x[2], x[3], x[4]);
       setOwn([p.key], o);
       return;
     }
     var s = stepList()[set === "main" ? 0 : 1][i], c = cfg(), ch = {}, by = s[2];
-    if (s[1] === "pace" && racesBest()) return;
+    if ((s[1] === "pace" || s[1] === "pct") && racesBest()) return;
     if (s[1] === "m" && (way < 0 ? c.m <= 500 : c.m < 500)) by = 100;      // short distances in steps of 100 m
     // back to round numbers from 21.097 m or 42.195 m
     var from = s[1] === "m" ? (way > 0 ? Math.floor : Math.ceil)(c.m / by) * by : c[s[1]];
@@ -130,7 +215,7 @@
 
   function presetIndex() {
     var c = cfg(), found = -1;
-    PRESETS[st.type].forEach(function (p, i) { if (Object.keys(p[1]).every(function (k) { return c[k] === p[1][k]; })) found = i; });
+    PRESETS[st.type].forEach(function (p, i) { if (Object.keys(p[1]).every(function (k) { return JSON.stringify(c[k]) === JSON.stringify(p[1][k]); })) found = i; });
     return found;
   }
 
@@ -163,26 +248,28 @@
   }
 
   function setupView() {
+    if (st.type === "steps") st.sel = between(st.sel, 0, cfg().list.length - 1);
     var c = cfg(), list = parts(), T = st.type, est = E.planSeconds(list), estM = E.planMetres(list), aim = "";
-    var show = function (x, value) { return { label: x[0], text: x[5](value), less: x[1] === "pace" ? "faster" : "less", more: x[1] === "pace" ? "slower" : "more" }; };
+    var show = function (x, value) { return { swap: x[1] === "pace" || x[1] === "pct" ? "by" : "", label: x[0], text: x[5](value), less: x[1] === "pace" ? "faster" : "less", more: x[1] === "pace" ? "slower" : "more" }; };
     var rower = rowerState(), steps = stepList(), P = list[st.sel];
     if (T === "distance" || T === "time") {
       var isD = T === "distance", rec = record(T, amountOf(T, c)), dif = Math.round(isD ? rec - est : estM - rec), by = isD ? E.gap(dif) : metres(Math.abs(dif));
       if (racesBest()) aim = "Your record: " + (isD ? clock(rec) : metres(rec)) + ", at " + clock(bestPace()) + " per 500 m";
-      else aim = "At " + clock(c.pace) + (isD ? " you finish in " + clock(est) : " you row " + metres(estM)) +
+      else aim = (byPower() && ftp() ? "At " + wattsOf(c.pct) + " W, about " + clock(paceAt(c.pct)) + " per 500 m," : "At " + clock(list[0].pace || 130)) + (isD ? " you finish in " + clock(est) : " you row " + metres(estM)) +
         (!rec ? ". No record yet, so this one sets it." : !dif ? ", the same as your record." : ", " + by + (isD ? (dif > 0 ? " faster" : " slower") : (dif > 0 ? " more" : " less")) + " than your record.");
     }
     return {
-      side: screenSize.side, types: TYPES, type: T, preset: presetIndex(), rule: c.rule, parts: list, sel: P ? st.sel : -1, parted: T === "pyramid" || T === "hiit",
+      side: screenSize.side, types: TYPES, type: T, preset: myOwn() ? -1 : presetIndex(), mine: mineView(), open: [ownList, saveBox].map(function (d) { return d.classList.contains("open"); }), rule: c.rule, parts: list, sel: P ? st.sel : -1, presetless: ownBest() ? clock(ownBest().average) : "", parted: T === "pyramid" || T === "hiit" || T === "steps", byPower: byPower(), noFtp: byPower() && !ftp(), ownSteps: T === "steps" ? ownSteps().map(function (x) { var o = stepNow(); return Object.assign(show(x, x[1] === "len" ? o.m || o.s : o[x[1]]), x[1] === "len" ? { swap: "unit", label: o.m ? "Distance" : "Time" } : {}); }) : null,
       presets: PRESETS[T].map(function (p) {
         var r = T === "distance" || T === "time" ? record(T, amountOf(T, p[1])) : 0;
-        return { name: p[0], record: r ? (T === "distance" ? clock(r) : metres(r)) : "" };
+        var b = KEEP[T] ? bestOf(T, Object.assign({}, c, { own: {} }, p[1])) : null;
+        return { name: p[0], record: b ? clock(b.average) : r ? (T === "distance" ? clock(r) : metres(r)) : "" };
       }),
       steps: steps[0].map(function (x) {
-        return x[1] === "pace" && racesBest() ? Object.assign(show(x, bestPace()), { label: "Pace of your record", fixed: true }) : show(x, c[x[1]]);
+        return (x[1] === "pace" || x[1] === "pct") && racesBest() ? Object.assign(show(x, bestPace()), { label: "Pace of your record", fixed: true, swap: "" }) : show(x, c[x[1]]);
       }),
-      against: T === "free" ? null : { off: st.alone, best: racesBest(), has: bestPace() > 0, name: T === "distance" || T === "time" ? "My current record" : "" }, steps2: steps[1].map(function (x) { return show(x, c[x[1]]); }),
-      partSteps: partSteps(P).map(function (x) { return show(x, x[1] === "len" ? P.m || P.s : P.pace); }),
+      against: KEEP[T] ? { off: st.alone, best: racesSelf(), has: !!ownBest(), name: "My current record", note: bestNote() } : T === "free" ? null : { off: st.alone, best: racesBest(), has: bestPace() > 0, name: T === "distance" || T === "time" ? "My current record" : "" }, steps2: steps[1].map(function (x) { return show(x, c[x[1]]); }),
+      partSteps: partSteps(P).map(function (x) { return show(x, x[1] === "len" ? P.m || P.s : P[x[1]]); }),
       partTitle: function (i) { return list[i].k === "rest" ? "Pause after " + list[i - 1].name.toLowerCase() : list[i].name; },
       isPause: !!P && P.k === "rest", isOwn: !!P && P.own, aim: aim, error: st.error, busy: st.busy, rower: rower[0], status: rower[1],
       total: T === "time" ? minutes(c.min) : clock(est) + (est < 3600 ? " min" : " h"),
@@ -191,20 +278,23 @@
   }
 
   function planName(type, target) {
-    return type === "distance" ? metres(target) : type === "time" ? Math.round(target / 60) + " min" : { free: "Just row", pyramid: "Pyramid", hiit: "HIIT" }[type];
+    return type === "distance" ? metres(target) : type === "time" ? Math.round(target / 60) + " min" : { free: "Just row", pyramid: "Pyramid", hiit: "HIIT", steps: "Own steps" }[type];
   }
 
   function start() {
     var c = cfg(), list = parts(), target = amountOf(st.type, c), mode = trainerMode();
     if (rowerState()[0] !== "ok") return;
     fromTrainings = false;
+    var self = racesSelf(), selfPaces = self ? ownBest().paces.slice() : [];
+    list.forEach(function (p, i) { if (self && p.k === "work") p.pace = selfPaces.shift(); p.norace = p.low && !self; });
+    var hard = list.some(function (p) { return p.k === "work" && !p.low; });      // without one all steps count the same
     st.busy = true; st.error = "";
     rowAt = Date.now();
     awake();         // in the tap itself: browsers may want one before a video plays
-    api("POST", "/api/rowing/start", { type: st.type,
-      parts: list.map(function (p) { return p.s ? { k: p.k, s: p.s } : { k: p.k, m: p.m }; }) }).then(function (r) {
+    api("POST", "/api/rowing/start", { type: st.type, name: myName(),
+      parts: list.map(function (p) { var k = p.low && hard ? "easy" : p.k; return p.s ? { k: k, s: p.s } : { k: k, m: p.m }; }) }).then(function (r) {
       run = E.newRun(st.type, list, record(st.type, target), r.plan.time);
-      run.name = planName(st.type, target); run.target = target; run.best = racesBest(); run.alone = st.alone;
+      run.name = V.esc(myName()) || planName(st.type, target); run.target = target; run.best = racesBest(); run.self = self; run.alone = st.alone;
       if (mode === "live") {
         run.coach = T.coach([]);
         var mine = run;            // its easy strokes come from the saved rows, a slow Pi needs a moment for them
@@ -269,11 +359,13 @@
     var v = live || {}, pace = v.pace_s > 0 ? v.pace_s : 0, b = E.band(run, pace ? 500 / pace : 0), p = run.parts[run.i];
     var highs = data && data.hr_highs, zone = -1, hr = v.heart_rate > 0 ? v.heart_rate : 0, waiting = !run.started;
     if (highs && hr) for (zone = 0; zone < 4 && hr > highs[zone + 1]; zone++);
-    var target = p && p.pace, off = target && pace ? Math.round(pace) - Math.round(target) : 0, name = run.best ? "your record " : "target ", hint = "&nbsp;";
+    var target = p && p.pace, off = target && pace ? Math.round(pace) - Math.round(target) : 0, name = run.best || run.self ? "your record " : "target ", hint = "&nbsp;";
     if (run.parts.length && !waiting && !run.fin) {
       hint = !target ? "easy, no target" : !pace ? name + clock(target) : !off ? (run.best ? "same as " : "on ") + name + clock(target) :
         Math.abs(off) + " s " + (off < 0 ? "faster" : "slower") + " than " + name + clock(target);
     } else if (waiting && target) hint = name + clock(target);
+    var hintW = "", dW = p && p.w ? (v.watts || 0) - p.w : 0;
+    if (p && p.w && !run.best && !run.fin) hintW = waiting || !v.watts ? "target " + p.w + " W" : Math.abs(dW) <= p.w * 0.04 ? "on target " + p.w + " W" : Math.abs(dW) + " W " + (dW > 0 ? "above " : "below ") + p.w + " W";
     var line = b.line, input = status && status.live && status.live.connections && status.live.connections.input;
     var up = !input || input.state === "connected";
     var tap = waiting && up && rower.ready === "tap" && Date.now() - rowAt > 2500;      // not for the moment until the tap arrives
@@ -286,8 +378,8 @@
       man = { stroke: cur, word: tip ? tip.word : "", want: now.want, short: !!tip && tip.word === "Length", back: v.ratio, n: run.n };
     if (!run.parts.length && !waiting && line === b.line) line = v.kcal ? dots(v.kcal - run.base.kcal) + " kcal" : "";
     return {
-      W: screenSize.w, run: run, sure: Date.now() < st.sure, waiting: waiting || !live || live.strokes - run.base.strokes < 3, band: b, line: line, tap: tap, title: waiting && live ? run.name + ", start rowing" : run.name, titleShort: run.name,
-      pace: pace ? clock(pace) : "–", hint: hint, spm: v.spm ? v.spm.toFixed(1) : "–", ratio: v.ratio ? "1 : " + v.ratio.toFixed(1) : run.ratio ? "–" : "", race: E.race(run), watts: v.watts ? dots(v.watts) : "–", hr: hr || "–",
+      W: screenSize.w, run: run, waiting: waiting || !live || live.strokes - run.base.strokes < 3, band: b, line: line, tap: tap, ready: waiting && !!live && up && !tap && !holds(), title: waiting && live ? run.name + ", start rowing" : run.name, titleShort: run.name,
+      pace: pace ? clock(pace) : "–", hint: hintW && !run.self ? "&nbsp;" : hint, hintW: hintW, spm: v.spm ? v.spm.toFixed(1) : "–", ratio: v.ratio ? "1 : " + v.ratio.toFixed(1) : run.ratio ? "–" : "", race: E.race(run), watts: v.watts ? dots(v.watts) : "–", hr: hr || "–",
       zone: zone, zoneStarts: highs ? starts(highs.slice(1), highs[0]) : null, maxHr: data && data.athlete.max_hr, view: st.view,
       rower: man, always: always, tip: tip,
       average: run.d >= 5 ? clock(run.t / run.d * 500) : "–", split: run.split ? clock(run.split) : "–"
@@ -389,28 +481,39 @@
     return !shown.trainer ? { none: "One moment, looking at your strokes…" } : shown.trainer.none ? shown.trainer : T.page(shown.trainer, st.box);
   }
 
+  // Pyramid, HIIT and own steps: the average pace of the blocks and the record they had to beat
+  function blocksLine(row) {
+    var old = bestBlocks(row, row.start), now = clock(row.average) + " per 500 m";
+    return !old ? "Your first one, at " + now : row.average < old.average ? "Your best, at " + now + ", before " + clock(old.average) : "At " + now + ", your record is " + clock(old.average);
+  }
   function summaryView() {
-    var r = shown.rowing, isD = r.type === "distance", isT = r.type === "time", all = isD || isT, name = r.type === "free" && r.planned === false ? "Rower only" : planName(r.type, r.target);
+    var r = shown.rowing, isD = r.type === "distance", isT = r.type === "time", all = isD || isT, name = r.type === "free" && r.planned === false ? "Rower only" : shown.name ? V.esc(shown.name) : planName(r.type, r.target);
     var row = rows().filter(function (x) { return x.id === shown.id; })[0] || {};
     var old = all ? record(r.type, r.target, shown.start) : 0, better = !old ? 0 : isD ? old - r.time_s : r.distance_m - old;
-    var isRecord = all && r.done && (!old || better > 0), by = isD ? E.gap(better) : metres(Math.abs(better));
+    // a record stays one until a later row beats it
+    var beaten = all && r.done && (!old || better > 0) ? rows().filter(function (x) {
+      return x.start > shown.start && x.done && x.type === r.type && x.target === r.target && (isD ? x.t < r.time_s : x.m > r.distance_m);
+    }).sort(function (a, b) { return a.start - b.start; })[0] : null;
+    var isRecord = all && r.done && (!old || better > 0) && !beaten, by = isD ? E.gap(better) : metres(Math.abs(better));
     var free = r.type === "free", ok = all && r.done;
     var earlier = rows().filter(function (x) {
-      return x.start < shown.start && !free && r.done && x.done && x.type === r.type && (all ? x.target === r.target : x.same === r.same);
+      return x.start < shown.start && !free && r.done && x.done && x.type === r.type && (all ? x.target === r.target : r.type === "steps" ? x.blocks === row.blocks : x.same === r.same);
     }).slice(-3).reverse();
     var x = shown.extras || {};
     var v = {
       trainer: trainerData(), coach: { rower: figureMode() !== "off", slow: st.slow, fault: st.fault, right: st.right },
       pull: x.drive_s && x.recovery_s ? { pull: x.drive_s, rec: x.recovery_s, rows: r.rhythm || [] } : null,
-      r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
+      r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, H: screenSize.h, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
       short: name + (isRecord ? ", new record" : free ? "" : r.done ? ", done" : ", stopped early"),
       big: isT && r.done ? metres(r.distance_m) : clock(r.time_s),
-      push: !ok ? metres(r.distance_m) + " rowed" : !old ? "Your first one at this " + r.type : better > 0 ? by + " better than before" : by + " short of your record",
-      pushLine: ok ? (!old ? "This is the one to beat now" : "Record before: " + (isD ? clock(old) : metres(old))) : dots(r.strokes) + " strokes",
-      lastName: "Your last " + (["", "", "two ", "three "][earlier.length] || "") + (all ? name : r.type === "hiit" ? "HIIT" : "pyramids").replace("pyramids", earlier.length === 1 ? "pyramid" : "pyramids"),
+      push: !ok ? metres(r.distance_m) + " rowed" : beaten ? "Your record until " + day(beaten.start) : !old ? "Your first one at this " + r.type : better > 0 ? by + " better than before" : !better ? "The same as your record" : by + " short of your record",
+      pushLine: beaten ? "Your record now: " + (isD ? clock(record(r.type, r.target)) : metres(record(r.type, r.target))) : ok ? (!old ? "This is the one to beat now" : "Record before: " + (isD ? clock(old) : metres(old))) : row.average ? blocksLine(row) : dots(r.strokes) + " strokes",
+      plan: shown.about ? V.esc((shown.name ? planName(r.type) + ", " : "") + shown.about) : "",
+      lastName: row.average && bestBlocks(row, row.start) ? blocksLine(row) : (shown.name || r.type === "steps") && earlier.length ? "The last " + (["", "", "two ", "three "][earlier.length]) + "time" + (earlier.length > 1 ? "s" : "") : "Your last " + (["", "", "two ", "three "][earlier.length] || "") + (all ? name : r.type === "hiit" ? "HIIT" : "pyramids").replace("pyramids", earlier.length === 1 ? "pyramid" : "pyramids"),
       last3: earlier.map(function (x) {
         var q = Math.round(isD ? x.t - r.time_s : r.distance_m - x.m), a = Math.abs(q);
-        return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? E.gap(a) + " " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more") };
+        return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? E.gap(a) + " " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more"),
+          shift: !q ? "same" : (q > 0 === isD ? "+" : "−") + (isD ? E.gap(a) : metres(a)) };      // the same for a phone
       }),
       pacesName: isT ? "Pace per 500 m, every 5 minutes" : free || isD ? "Time for every 500 m" : "Pace per 500 m of the hard blocks",
       paceNames: r.paces.map(function (_, i) {       // where each bar ends; the last one can be shorter
@@ -422,7 +525,7 @@
       paceUnit: isT ? "Minutes" : free || isD ? "Metres" : "Hard block",
       zoneStarts: function (z) { return starts(z.highs, data && data.hr_highs && data.athlete.max_hr === z.max_hr ? data.hr_highs[0] : 0); }
     };
-    v.long = v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
+    v.long = beaten && earlier.length ? name + ", your record until " + day(beaten.start) : v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
     var line = rows().filter(function (x) { return x.start <= shown.start && x.vo2max && x.vo2max_new; }).slice(-8).map(function (x) { return x.vo2max; });
     v.vo = { value: row.vo2max ? tenth(row.vo2max) : 0, isNew: !!row.vo2max_new, line: line,
              why: whyNot(row) };
@@ -469,7 +572,7 @@
     if (type === "distance" && target) list[1] = { key: "five", name: metres(target) + " time", unit: "", text: clock, up: "slower", low: "faster", span: 60,
       of: function (r) { return r.done && r.t; } };
     else if (type === "time" && target) list[1] = { key: "five", name: "Distance in " + planName(type, target), unit: "m", text: dots, up: "more", low: "less", span: 200, of: function (r) { return r.done && r.m; } };
-    if (type === "free" || type === "pyramid" || type === "hiit") list[0] = { key: "vo", name: "Trainings", unit: "", text: dots, sum: true, count: true, of: function () { return 1; } };
+    if (type === "free" || KEEP[type]) list[0] = { key: "vo", name: "Trainings", unit: "", text: dots, sum: true, count: true, of: function () { return 1; } };
     return list;
   }
 
@@ -541,7 +644,7 @@
 
   // The page is drawn at a fixed size and scaled to the screen; what is left over is given to the drawing.
   var screenSize = { w: 1280, h: 800, side: 48, phone: false };
-  var HEIGHTS = { setup: [742, 784], sum: [788, 844], wait: [788, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
+  var HEIGHTS = { setup: [742, 784], sum: [788, 794], wait: [788, 844], prog: [762, 800], row: [800, 844], msg: [742, 784] };      // drawn for tablet, phone
   var top = document.getElementById("top"), tabs = document.getElementById("tabs"), menu = document.getElementById("menu"), fitted = "";
   function openMenu(open) { tabs.classList.toggle("open", open); menu.setAttribute("aria-expanded", String(open)); }      // on a phone
   function fit() {
@@ -581,7 +684,7 @@
       }
       a = nextA; b = nextB;
     }
-    while (a) { nextA = a.nextSibling; from.removeChild(a); a = nextA; }
+    while (a) { nextA = a.nextSibling; if (a.className !== "sheen") from.removeChild(a); a = nextA; }      // the shine over a record ends by itself
   }
 
   // The menu: which page this is, and the pages that are switched off on System
@@ -608,20 +711,165 @@
     var key = st.screen + (p ? "p" : "t"), box = document.createElement("template");
     box.innerHTML = html;
     if (before !== key) { stage.textContent = ""; window.scrollTo(0, 0); }
+    var was = before;
     before = key;
     if (st.screen === "prog") keep("pirowflo-progress", { cat: st.cat, kpi: st.kpi, range: st.range });
     patch(stage, box.content);
+    if (was !== key) Feel.screen(was, key);
+    if (st.screen === "prog") Feel.progress(st.cat + (data && data.athlete.id), st.range, st.kpi, st.pick);
+    else Feel.progressOff();
     awake();
     stage.querySelectorAll("select").forEach(function (l) {      // a list that was used no longer follows its "selected"
       if (l.value !== l.dataset.value) l.value = l.dataset.value;
     });
   }
 
+  // --- your own HIIT and pyramid trainings -----------------------------------------------------
+  // The list is on the Pi (trainings/own.py), for every tablet and phone
+  var KEEP = { hiit: ["hard", "easy", "rounds", "warm", "cool", "pace", "own", "by", "pct"], steps: ["list", "by"],
+               pyramid: ["unit", "lo", "hi", "rule", "rest", "warm", "cool", "pace", "own", "by", "pct"] };
+  function own() { return data && data.own || []; }
+  function ofType() { return own().filter(function (o) { return o.type === st.type; }); }
+  function change1(action, body) {      // on the Pi, then here
+    return api("POST", "/api/rowing/own/" + action, body).then(function (d) { if (data) data.own = d.own; return d; });
+  }
+  function canOwn() { return !!KEEP[st.type]; }
+  function myOwn() { return ofType().filter(function (o) { return o.id === mineOf[st.type]; })[0]; }
+  function myName() { return canOwn() && myOwn() && !mineView().changed ? myOwn().name : ""; }      // changed ones are something else
+  function plain(type, c) { return JSON.stringify(KEEP[type].map(function (k) { return k === "own" ? Object.keys(c.own || {}).sort().map(function (x) { var o = c.own[x]; return [x, o.len || 0, (c.by === "power" ? o.pct : o.pace) || 0]; }) : k === "rest" && c.rule !== "fixed" ? 0 : k === "by" ? c.by || "pace" : k === "pace" && c.by === "power" || k === "pct" && c.by !== "power" ? 0 : k === "list" ? c.list.map(function (x) { return [x.s || 0, x.m || 0, c.by === "power" ? x.pct : x.pace]; }) : c[k]; })); }
+  function sameAs(c) { return plain(st.type, cfg()) === plain(st.type, c); }
+  function asShipped() { var i = presetIndex(); return i >= 0 && sameAs(Object.assign({}, E.DEFAULTS[st.type], { own: {} }, PRESETS[st.type][i][1])); }
+  function mineView() {
+    if (!canOwn()) return null;
+    var m = myOwn(), changed = !!m && !sameAs(m.cfg);
+    return { name: m && m.name, changed: changed, save: m ? changed : !asShipped() };
+  }
+  function shape(type, c) {      // the training as small bars
+    return '<span class="mini" aria-hidden="true">' + build(type, c).map(function (p) { return '<i class="' + (p.low ? "warm" : p.k) + '" style="flex:' + p.est.toFixed(1) + ';height:' + Math.max(16, p.h).toFixed(0) + '%"></i>'; }).join("") + "</span>";
+  }
+  function short(type, c) {
+    var size = c.unit === "dist" ? metres : span, list = build(type, c), at = c.by === "power" ? " at " + c.pct + " %" : "", all = E.planSeconds(list);
+    if (type === "steps") return list.length + (list.length === 1 ? " step · " : " steps · ") + clock(all) + (all < 3600 ? " min" : " h");
+    return (type === "hiit" ? c.rounds + " x " + span(c.hard) + (at || (c.easy ? ", pause " + span(c.easy) : ", no pause")) : size(c.lo) + " to " + size(c.hi) + at) + " · " + clock(all) + (all < 3600 ? " min" : " h");
+  }
+  function suggested() { var c = cfg(); if (st.type === "steps") return c.list.length + " steps, " + Math.round(E.planSeconds(parts()) / 60) + " min"; var size = c.unit === "dist" ? metres : span; return st.type === "hiit" ? c.hard + " / " + c.easy + " x " + c.rounds : c.unit === "dist" ? dots(c.lo) + " to " + metres(c.hi) : size(c.lo) + " to " + size(c.hi); }
+  function word() { return { hiit: "HIIT", pyramid: "pyramid", steps: "training" }[st.type]; }
+
+  function sheet(name, label, role) {
+    var d = document.createElement("div");
+    d.className = "dropm " + name; d.setAttribute("role", role); d.setAttribute("aria-label", label);
+    document.body.appendChild(d); return d;
+  }
+  var ownList = sheet("ownlist", "My trainings", "group"), saveBox = sheet("savebox", "Save this training", "dialog"), editing = false;
+  function key(d) { return stage.querySelector(d === ownList ? "[data-mine]" : "[data-saveas]"); }
+  function openSheet(d) {
+    var k = key(d), r = k.getBoundingClientRect(), w = document.documentElement.clientWidth, wide = Math.min(w - 20, d === ownList ? 420 : 400);
+    var left = Math.max(10, Math.min(w - wide - 10, d === ownList ? r.left : r.right - wide)), below = window.innerHeight - r.bottom - 16;
+    d.style.cssText = "top:" + (r.bottom + 8) + "px;left:" + left + "px;width:" + wide + "px;max-height:" + below + "px;transform-origin:" + (r.left + r.width / 2 - left) + "px 0";
+    d.offsetWidth; d.classList.add("open"); k.setAttribute("aria-expanded", "true");
+  }
+  function shut(d, back) {
+    if (!d.classList.contains("open")) return;
+    d.classList.remove("open"); editing = false;
+    var k = key(d);
+    if (k) { k.setAttribute("aria-expanded", "false"); if (back) k.focus({ preventScroll: true, focusVisible: false }); }
+  }
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function fall(list) {      // lists come in from top to bottom, as everywhere
+    if (!still.matches) [].forEach.call(list, function (b, i) { b.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 200, delay: Math.min(i, 7) * 35, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" }); });
+  }
+  var TICKED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  function byId(id) { return own().filter(function (o) { return o.id === id; })[0]; }
+  function tellList(e) {      // the Pi couldn't do it
+    var p = ownList.querySelector(".none") || ownList.insertBefore(document.createElement("p"), ownList.firstChild);
+    p.className = "none"; p.setAttribute("role", "alert"); p.textContent = "Not changed: " + e.message;
+  }
+  function drawList() {
+    var list = ofType();
+    ownList.innerHTML = !list.length ? '<p class="none">Nothing saved yet. Set up your ' + word() + ' and tap <b>Save as…</b></p>' : (editing ?
+      list.map(function (o) {
+        return '<div class="edit1"><input type="text" maxlength="40" autocomplete="off" aria-label="Name" data-name="' + o.id + '" value="' + V.esc(o.name) + '"><button type="button" class="del" data-hold data-del="' + o.id + '" aria-label="Delete ' + V.esc(o.name) + ', keep it pressed"><span class="holdfill" aria-hidden="true">Delete</span>Delete</button></div>';
+      }).join("") : list.map(function (o) {
+        var on = o.id === mineOf[st.type];
+        return '<button type="button" class="one" data-own="' + o.id + '"' + (on ? ' aria-checked="true" aria-current="true"' : "") + ">" + shape(o.type, o.cfg) + "<b>" + V.esc(o.name) + "<small>" + short(o.type, o.cfg) + "</small></b>" + (on ? TICKED : "") + "</button>";
+      }).join("")) + '<hr><button type="button" class="edit" data-edit>' + (editing ? "Done" : "Rename or delete") + "</button>";
+  }
+  function named(text) { return ofType().filter(function (o) { return o.name.toLowerCase() === text.trim().toLowerCase(); })[0]; }
+  function labelSave() {
+    var f = saveBox.querySelector("input"), same = named(f.value), b = saveBox.querySelector("[data-ok]");
+    b.textContent = same ? "Replace" : "Save"; b.disabled = !f.value.trim();
+    saveBox.querySelector(".hint").textContent = same ? "“" + same.name + "” gets these new settings. Type another name to keep both." : "On this Pi, for every tablet and phone.";
+  }
+  function drawSave() {
+    var m = myOwn();
+    saveBox.innerHTML = '<form><h2>Save this ' + word() + "</h2>" + '<div class="what">' + shape(st.type, cfg()) + "<span>" + short(st.type, cfg()) + '</span></div><label>Name<input type="text" id="own-name" maxlength="40" autocomplete="off" enterkeyhint="done" value="' + V.esc(m ? m.name : suggested()) + '"></label><p class="hint" aria-live="polite"></p><div class="keys"><button type="button" data-no>Cancel</button><button type="submit" class="go" data-ok></button></div></form>';
+    labelSave();
+  }
+  saveBox.addEventListener("input", labelSave);
+  saveBox.addEventListener("click", function (e) { if (e.target.closest("[data-no]")) shut(saveBox, true); });
+  saveBox.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = saveBox.querySelector("input").value.trim(), c = {};
+    if (!name) return;
+    KEEP[st.type].forEach(function (k) { c[k] = cfg()[k]; });
+    c = JSON.parse(JSON.stringify(c));
+    var b = saveBox.querySelector("[data-ok]"), type = st.type;
+    if (b.disabled) return;
+    b.disabled = true;
+    change1("save", { type: type, name: name, cfg: c }).then(function (d) {
+      mineOf[type] = d.id; setCfg({});
+      shut(saveBox); render();
+      var k = key(ownList);
+      if (!k) return;
+      k.focus({ preventScroll: true, focusVisible: false });      // the name slides into its button: that is where it is now
+      if (!still.matches) k.querySelector("span").animate([{ opacity: 0, transform: "translateX(24px)" }, { opacity: 1, transform: "none" }], { duration: 280, delay: 60, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" });
+    }).catch(function (e) { b.disabled = false; saveBox.querySelector(".hint").textContent = "Not saved: " + e.message; });
+  });
+  ownList.addEventListener("click", function (e) {
+    var b = e.target.closest("button"), o;
+    if (!b) return;
+    if (b.dataset.own) {
+      o = byId(b.dataset.own);
+      if (!o) return;
+      mineOf[st.type] = o.id; st.sel = -1; setCfg(JSON.parse(JSON.stringify(o.cfg)));
+      shut(ownList, true); render(); Feel.setup("preset");
+    } else if (b.dataset.del) {
+      var row = b.parentNode, id = b.dataset.del;
+      b.disabled = true;
+      change1("delete", { id: id }).then(function () {
+        var end = function () { if (!ofType().length) editing = false; if (ownList.classList.contains("open")) drawList(); render(); };
+        if (still.matches) end(); else row.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-24px)" }], { duration: 160, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "forwards" }).onfinish = end;
+      }).catch(function (e) { b.disabled = false; tellList(e); });
+    } else if ("edit" in b.dataset) { editing = !editing; drawList(); if (!editing) fall(ownList.children); }
+  });
+  ownList.addEventListener("change", function (e) {
+    var o = byId(e.target.dataset.name), text = e.target.value.trim(), other = o && named(text);
+    if (!o) return;
+    if (!text || other && other !== o) { e.target.value = o.name; return; }      // empty or taken: the old name stays
+    change1("rename", { id: o.id, name: text }).then(render).catch(function (x) { e.target.value = o.name; tellList(x); });
+  });
+  document.addEventListener("pointerdown", function (e) {
+    [ownList, saveBox].forEach(function (d) { if (!d.contains(e.target) && !(key(d) && key(d).contains(e.target))) shut(d); });
+  });
+  document.addEventListener("keydown", function (e) {
+    var d = ownList.classList.contains("open") ? ownList : saveBox.classList.contains("open") ? saveBox : null;
+    if (!d) return;
+    if (e.key === "Escape") { shut(d, true); return; }
+    if (d === ownList && !editing && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      var all = [].slice.call(d.querySelectorAll("button")), i = all.indexOf(document.activeElement);
+      e.preventDefault(); if (all.length) all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
+    }
+    if (d === ownList && editing && e.key === "Enter" && e.target.dataset.name) e.target.blur();
+  });
+  window.addEventListener("resize", function () { [ownList, saveBox].forEach(function (d) { if (!d.contains(document.activeElement) || document.activeElement.tagName !== "INPUT") shut(d); }); });      // not when the keyboard comes up
+
   // --- what the buttons do ---------------------------------------------------------------------
 
   var ACTIONS = {
     type: function (t) { st.type = t; st.sel = -1; st.error = ""; setCfg({}); },
-    preset: function (i) { st.sel = -1; setCfg(Object.assign(st.type === "pyramid" || st.type === "hiit" ? { own: {} } : {}, PRESETS[st.type][i][1])); },
+    mine: function () { if (ownList.classList.contains("open")) { shut(ownList); return; } editing = false; drawList(); openSheet(ownList); fall(ownList.children); },
+    saveas: function () { if (saveBox.classList.contains("open")) { shut(saveBox); return; } drawSave(); openSheet(saveBox); var f = saveBox.querySelector("input"); f.focus({ preventScroll: true }); f.select(); },
+    preset: function (i) { st.sel = -1; delete mineOf[st.type]; setCfg(Object.assign(st.type === "pyramid" || st.type === "hiit" ? { own: {} } : {}, PRESETS[st.type][i][1])); },
     step: function (set, i, way) { doStep(set, Number(i), Number(way)); },
     against: function (who) { st.alone = who === "off"; setCfg(st.alone ? {} : { against: who }); },      // off counts for every kind of training
     rule: function (r) {
@@ -629,7 +877,7 @@
       Object.keys(c.own || {}).forEach(function (k) { if (k[0] !== "p") own[k] = c.own[k]; });
       setCfg({ rule: r, own: own });
     },
-    part: function (i) { st.sel = st.sel === Number(i) ? -1 : Number(i); },
+    part: function (i) { if (st.type === "steps") { st.sel = Number(i); return; } st.sel = st.sel === Number(i) ? -1 : Number(i); },
     "part-by": function (way) { var n = parts().length; st.sel = (st.sel + Number(way) + n) % n; },
     "part-open": function () { st.sel = Math.min(1, parts().length - 1); },
     "part-close": function () { st.sel = -1; },
@@ -642,10 +890,7 @@
     connect: connect,
     skip: function () { E.skip(run); partEnded(); },
     save: function () { finish(true); },
-    drop: function () {        // a second tap within 4 seconds, so a stray one costs nothing
-      if (Date.now() < st.sure) { st.sure = 0; finish(true, true); return; }
-      st.sure = Date.now() + 4000;
-    },
+    drop: function () { finish(true, true); },
     ready: function () { rowAt = Date.now(); api("POST", "/api/ready", {}).catch(function () { /* the button stays */ }); },
     cancel: function () {
       api("POST", "/api/rowing/cancel", {}).catch(function () { /* forgotten after an hour anyway */ });
@@ -683,6 +928,7 @@
     kpi: function (k) { st.kpi = k; st.pick = -1; },
     pick: function (i) { st.pick = Number(i); }
   };
+  Object.assign(ACTIONS, POWER_ACTIONS);
   stage.addEventListener("click", function (e) {
     var b = e.target.closest("[data-do]");
     if (!b || b.disabled) return;
@@ -692,6 +938,7 @@
   });
 
   // Another athlete, picked at the top of the page, by a strap or in another browser: their records and zones.
+  window.addEventListener("pirowflo-athletes", function (e) { if (status) status.athletes = e.detail; followAthlete(); });
   function followAthlete() {
     var a = status && status.athletes;
     if (!a || !data || data.athlete.id === a.current || a.current !== "guest" && !a.athletes.some(function (x) { return x.id === a.current; })) return;
@@ -708,7 +955,9 @@
     }).catch(function () { /* keep the last, tried again with the next status */ });
   }
   stage.addEventListener("change", function (e) {
-    if (e.target.getAttribute("data-pick") === "cat") { setCat(e.target.value); render(); }
+    var what = e.target.getAttribute("data-pick");
+    if (what === "rule" || what === "against") { ACTIONS[what](e.target.value); render(); }
+    if (what === "cat") { setCat(e.target.value); render(); }
   });
 
   document.addEventListener("visibilitychange", function () {

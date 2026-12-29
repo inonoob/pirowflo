@@ -21,7 +21,7 @@ PROTOCOL_VERSION = 1
 STROKE_BOUNDARY = 1               # RecordingStrategy
 HANDLE_DISTANCE_UNIFORM = 2       # InstrokeAbscissaType: mm of handle travel between two points
 CURVE_POINTS = 24
-INTENSITY = {"work": 0, "rest": 1, "warm": 2, "cool": 3}
+INTENSITY = {"work": 0, "rest": 1, "warm": 2, "cool": 3, "easy": 0}
 LAP_TRIGGER_MANUAL = 0
 
 FIELD_DESCRIPTION, DEVELOPER_DATA_ID = 206, 207
@@ -137,7 +137,7 @@ def strokes(records, start=0):
 
 def activity(summary, records, parts=None, manufacturer=fitfile.MANUFACTURER_WATERROWER):
     """FIT bytes, or None without strokes. records: all seconds of the session, t in unix s;
-    parts: [[kind, end in s, end in m], ...] of a pyramid or HIIT training (one lap each)."""
+    parts: [[kind, end in s, end in m], ...] of a training made of parts (one lap each)."""
     rows = strokes(records, summary["start"])
     if not rows:
         return None

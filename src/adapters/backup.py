@@ -6,7 +6,7 @@ The System tab downloads the file and restores it. In the ZIP:
     backup.json                    {"format": 1, "created": epoch, "version": "master 1a2b3c4 ..."}
     trainings/<id>.json .fit .data.gz    every training, as in trainings/ (see trainings/store.py)
     trainings/totals.json, settings.json
-    athletes.json, devices.json, maintenance.json
+    athletes.json, devices.json, maintenance.json, own-trainings.json
     screen.ini                     the OLED screen's settings.ini
 
 A restore never deletes a training and never adds one twice. The athletes are matched, since a
@@ -31,7 +31,7 @@ import time
 import zipfile
 
 from adapters import athletes, devices, maintenance
-from adapters.trainings import rowing, store
+from adapters.trainings import own, rowing, store
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,8 @@ NUMBERS = ("start", "duration_s", "distance_m", "pace_s", "avg_watts", "avg_spm"
 def _settings_files():
     """(name in the ZIP, module that keeps it, its file, a key it must have)"""
     return (("devices.json", devices, devices.DEVICES_FILE, "saved"),
-            ("maintenance.json", maintenance, maintenance.MAINTENANCE_FILE, "rowers"))
+            ("maintenance.json", maintenance, maintenance.MAINTENANCE_FILE, "rowers"),
+            ("own-trainings.json", own, own.OWN_FILE, "trainings"))
 
 
 # --- making a backup -------------------------------------------------------------------------

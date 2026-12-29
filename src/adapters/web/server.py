@@ -39,9 +39,11 @@ sys.path.insert(0, os.path.join(REPO_DIR, "src"))
 from adapters import devices  # noqa: E402  (saved devices, shared with the rower process)
 from adapters import athletes  # noqa: E402  (athlete settings, read by the rower process)
 from adapters.trainings import store as trainings  # noqa: E402  (past trainings, written by the rower process)
+from adapters.updater import progress as update_progress  # noqa: E402
 from adapters.trainings import recorder  # noqa: E402  (saves what a power cut left unsaved)
 from adapters.trainings import trainer  # noqa: E402  (compares strokes with the rower's easy stroke)
 from adapters.trainings import graphs  # noqa: E402  (a training's values over the session)
+from adapters.trainings import own  # noqa: E402  (the trainings saved under a name)
 from adapters.trainings import rowing  # noqa: E402  (plans and summaries of the rowing page)
 from adapters.web import zipstream  # noqa: E402  (many files as one download)
 from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
@@ -613,17 +615,17 @@ def status():
         "trainer": trainings.trainer(),
         "figure": trainings.figure(),
         "maintenance": maintenance_summary(),
+        "update": update_progress.view(),
     }
 
 
 def maintenance_summary():
-    """For every page: is the Maintenance tab on, and the Connections page's note."""
+    """For every page: is the Maintenance tab on, the Connections page's note, and the rowers."""
     try:
-        data = maintenance.load()
-        return {"enabled": data["enabled"], "note": data["note"], "due": maintenance.due_note()}
+        return maintenance.summary()
     except Exception as e:  # the page works without it
         logger.debug("maintenance: %s", e)
-        return {"enabled": False, "note": True, "due": []}
+        return {"enabled": False, "note": True, "due": [], "current": None, "rowers": []}
 
 
 # --- scans (Devices tab), only while PiRowFlo is stopped -----------------------------------
@@ -631,6 +633,7 @@ def maintenance_summary():
 ACTIVE_STATES = ("RUNNING", "STARTING", "STOPPING", "BACKOFF")
 _scan_lock = threading.Lock()
 _scan = {"bt": {"state": "idle"}, "ant": {"state": "idle"}}
+_scan_stop = {}      # what is scanned: (threading.Event that cancels it, its thread)
 
 
 def scan_running():
@@ -664,9 +667,16 @@ def start_scan(what, scanners=None):
         active = None  # no supervisor: nothing of ours can be running
     if active and active["statename"] in ACTIVE_STATES:
         raise ValueError("Stop PiRowFlo first: it uses the Bluetooth radio and the ANT+ stick.")
+    stop = threading.Event()
+
+    def heard(found):                 # shown while the scan still runs
+        with _scan_lock:
+            _scan[what] = dict(_scan[what], found=found)
+
     if scanners is None:
         from adapters import scan
-        scanners = {"bt": scan.scan_bluetooth, "ant": scan.scan_ant}
+        scanners = {"bt": lambda: scan.scan_bluetooth(stop=stop, heard=heard),
+                    "ant": lambda: scan.scan_ant(stop=stop, heard=heard)}
     with _scan_lock:
         if scan_running():
             raise ValueError("A scan is already running.")
@@ -679,6 +689,8 @@ def start_scan(what, scanners=None):
         try:
             found = scanners[what]()
             result = {"state": "done", "found": found}
+            if stop.is_set():         # what it found stays, but it can't say what is not there
+                result = dict(result, cancelled=True) if found else {"state": "idle"}
         except Exception as e:  # shown on the page
             logging.getLogger("adapters.scan").warning("Scan %s failed: %s", what, e)
             result = {"state": "error", "error": str(e) or e.__class__.__name__}
@@ -689,7 +701,22 @@ def start_scan(what, scanners=None):
         with _scan_lock:
             _scan[what] = result
 
-    threading.Thread(target=run, name="scan-" + what, daemon=True).start()
+    thread = threading.Thread(target=run, name="scan-" + what, daemon=True)
+    _scan_stop[what] = (stop, thread)
+    thread.start()
+
+
+def cancel_scan(what):
+    """Stop a running scan, and wait a moment until its radio is free again."""
+    if what not in _scan:
+        raise ValueError("unknown scan: %r" % (what,))
+    with _scan_lock:
+        if _scan[what]["state"] != "running":
+            return                    # it has just finished by itself
+        _scan[what] = dict(_scan[what], stopping=True)
+        stop, thread = _scan_stop[what]
+    stop.set()
+    thread.join(4)
 
 
 def check_restore():
@@ -851,7 +878,7 @@ def rowing_data(training=None):
     athlete = athletes.get(store, who) or dict(athletes.GUEST)
     newest = max(rows, key=lambda r: r["start"], default=None)
     return {"athlete": athlete, "trainer": trainings.trainer(), "figure": trainings.figure(), "hr_highs": athletes.hr_zone_highs(athlete),
-            "rows": rowing.history(rows, athlete),
+            "rows": rowing.history(rows, athlete), "own": own.load()["trainings"],
             "newest": newest and {"id": newest["id"], "start": newest["start"]}}
 
 
@@ -884,14 +911,29 @@ def rowing_start(body):
     return plan
 
 
+OWN_ACTIONS = ("save", "rename", "delete")
+
+
+def own_action(action, body):
+    """Change the own trainings (POST /api/rowing/own/<action>); returns the new list, and with
+    save the id of that one."""
+    if action == "save":
+        data, tid = own.keep(body)
+        return {"own": data["trainings"], "id": tid}
+    data = own.rename(body.get("id"), body.get("name")) if action == "rename" else own.delete(body.get("id"))
+    return {"own": data["trainings"]}
+
+
 def training_data(tid):
     """One saved training as its page shows it, or None."""
     data = athletes.with_weight(trainings.load(tid))
     if not data:
         return data
     who = athletes.get(athletes.load(), (data.get("athlete") or {}).get("id") or "guest")
-    value, why = rowing.vo2max_of(rowing.row(data), who)
-    return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why)
+    row = rowing.row(data)
+    value, why = rowing.vo2max_of(row, who)
+    return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why,
+                name=row.get("name"), about=row.get("about"))
 
 
 MANY = 20        # trainings in one answer, at most
@@ -1123,6 +1165,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/rowing/cancel":
                 rowing.forget_plan()
                 self.send_json({"ok": True})
+            elif self.path.startswith("/api/rowing/own/"):
+                action = self.path[len("/api/rowing/own/"):]
+                if action not in OWN_ACTIONS:
+                    self.send_json({"error": "not found"}, 404)
+                    return
+                try:
+                    done = own_action(action, body)
+                except OSError as e:
+                    self.send_json({"error": "could not save the training: %s" % e}, 500)
+                    return
+                self.send_json(dict(done, ok=True))
             elif self.path == "/api/backup/restore":
                 check_restore()
                 backup.start_restore(body.get("key"), body.get("settings"))
@@ -1150,6 +1203,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
             elif self.path == "/api/scan":
                 start_scan(body.get("what"))
+                self.send_json({"ok": True, "scan": scan_status()})
+            elif self.path == "/api/scan/cancel":
+                cancel_scan(body.get("what"))
                 self.send_json({"ok": True, "scan": scan_status()})
             elif self.path == "/api/trainings/delete":
                 try:

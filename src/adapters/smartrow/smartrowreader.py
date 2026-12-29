@@ -25,6 +25,7 @@ class SmartRow(gatt.Device):
         self.lock = threading.Lock()
         self.is_connected = False  # note: hides gatt.Device.is_connected(); see link_up()
         self.lost = False
+        self.no_data = False       # switching on the SmartRow's messages failed: connect again
 
     def ready(self):
       with self.lock: #"Lock Acquired"
@@ -94,6 +95,11 @@ class SmartRow(gatt.Device):
         with self.lock: #"Lock Acquired"
             self.is_connected = True
         
+    def characteristic_enable_notifications_failed(self, characteristic, error):
+        super().characteristic_enable_notifications_failed(characteristic, error)
+        logger.warning("The SmartRow's messages could not be switched on [%s]: %s", self.mac_address, error)
+        self.no_data = True
+
     def characteristic_value_updated(self, characteristic, value):
         super().characteristic_value_updated(characteristic, value)
         self.buffer = value.decode()
