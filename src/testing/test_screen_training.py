@@ -216,6 +216,31 @@ def test_screensaver_moves_and_only_wakes(app):
     assert app.page == "home" and app.contrast() == ui.CONTRAST
 
 
+def test_render_spec_changes_only_when_visible_data_changes(app):
+    run(app, ready="ready", session="active", spm=24, distance_m=900)
+    spec = app.render_spec()
+    assert app.render_spec() == spec
+    assert app.render(spec).tobytes() == app.render().tobytes()
+
+    app.status.live["values"]["ignored"] = "not displayed"
+    assert app.render_spec() == spec
+
+    app.status.live["values"]["distance_m"] = 901
+    assert app.render_spec() != spec
+
+
+def test_render_spec_tracks_time_derived_changes(app):
+    run(app, ready="ready", session="active", spm=24, distance_m=900)
+    spec = app.render_spec()
+    app.now[0] += 6
+    assert app.render_spec() != spec
+
+    app.say("A message", app.now[0])
+    spec = app.render_spec()
+    app.now[0] += ui.MESSAGE_S
+    assert app.render_spec() != spec
+
+
 def test_press_on_home_starts_the_screensaver(app):
     press(app, "press")
     assert app.saver_on(app.now[0])

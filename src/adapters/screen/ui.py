@@ -19,6 +19,7 @@ While rowing, Home shows the live data. The first press after the screensaver on
 
 import math
 import time
+from collections import namedtuple
 
 from PIL import Image, ImageDraw
 
@@ -35,12 +36,43 @@ PART_NAMES = {"warm": "Warm-up", "work": "Hard", "rest": "Pause", "cool": "Cool-
 SEND_AGAIN_S = 10          # a training that could not be set is tried again after this long
 SAVER_FPS = 8
 SAVER_TEXT_S = 8           # the state, the IP address and the time take turns
-FRAME_S = 0.2
+FRAME_S = 0.5
 CONTRAST = 255
 CONTRAST_SAVER = 1
 
 RUNNING_STATES = ("RUNNING", "STARTING")
 SUPERVISOR_GRACE_S = 180   # at boot supervisor answers later than the screen starts
+
+_SettingsState = namedtuple("_SettingsState", "interface BluetoothOn AntplusOn")
+LIVE_FIELDS = (
+    "elapsed_s", "pace_s", "work_j", "stroke_length_cm", "force_n", "ratio", "drive_s",
+    "spm", "distance_m", "watts", "heart_rate",
+)
+
+
+def _freeze(value):
+    """Turn a screen data dictionary into an immutable, comparable value."""
+    if isinstance(value, dict):
+        return ("dict", tuple((key, _freeze(item)) for key, item in sorted(value.items())))
+    if isinstance(value, list):
+        return ("list", tuple(_freeze(item) for item in value))
+    if isinstance(value, tuple):
+        return ("tuple", tuple(_freeze(item) for item in value))
+    return value
+
+
+def _thaw(value):
+    """Restore a frozen dictionary for a drawing function."""
+    if not isinstance(value, tuple) or not value:
+        return value
+    tag, contents = value[0], value[1:]
+    if tag == "dict":
+        return {key: _thaw(item) for key, item in contents[0]}
+    if tag == "list":
+        return [_thaw(item) for item in contents[0]]
+    if tag == "tuple":
+        return tuple(_thaw(item) for item in contents[0])
+    return value
 
 
 def clock_text(now, clock):
@@ -560,61 +592,83 @@ class App:
             return self.settings.route_label(live.get("interface"), live.get("outputs"))
         return self.settings.route_label()
 
-    def render(self):
+    def _message_text(self, now):
+        if now < self.restart_armed_until:
+            return "KEY3: restart Pi\nKEY2: shut down"
+        if self.end_armed and now < self.end_armed_until:
+            return "KEY1 again: ends\nyour session" if self.end_armed == "key1" else \
+                "Press again: ends\nyour session"
+        if self.msg and now < self.msg_until:
+            return self.msg
+        return None
+
+    def _live_spec(self, values):
+        values = values or {}
+        return _freeze({key: values.get(key) for key in LIVE_FIELDS})
+
+    def _connections_spec(self):
+        conns = self.connections()
+        if not conns:
+            return None
+        def fields(name, keys):
+            data = conns.get(name) or {}
+            return {key: data.get(key) for key in keys}
+        return _freeze({
+            "input": fields("input", ("state", "data_age_s", "port", "name", "kind")),
+            "ble": fields("ble", ("enabled", "clients")),
+            "ant": fields("ant", ("enabled", "state", "watch_heard", "hr_strap")),
+        })
+
+    def _summary_spec(self):
+        summary = self.workout.summary
+        return _freeze({key: summary.get(key) for key in
+                        ("record", "elapsed_s", "distance_m", "avg_pace_s", "avg_watts")})
+
+    def render_spec(self):
+        """The immutable data that can change the current screen's pixels."""
         now = self.clock()
-        img = Image.new("1", (draw.W, draw.H), 0)
-        d = ImageDraw.Draw(img)
-        d.fontmode = "1"
-        f = self.fonts
         ip = self.status.ip
         title = self.goal_label() or "PiRowFlo"
         shown, self.saver_shown = self.saver_shown, self.saver_on(now)
         if self.saver_shown:
             if not shown:
                 self.info.refresh()         # how the time is written may have changed on the web page
-            draw.saver(img, d, f, self.saver_text(now), int(now * SAVER_FPS), int(now // 60))
-            return img
+            return ("saver", self.saver_text(now), int(now * SAVER_FPS), int(now // 60))
+        message = self._message_text(now)
         if self.page == "settings":
-            draw.settings_screen(d, f, self.settings, self.cursor, self.running)
+            settings = _SettingsState(self.settings.interface, self.settings.BluetoothOn,
+                                      self.settings.AntplusOn)
+            return ("settings", settings, self.cursor, self.running, message)
         elif self.page == "training":
-            self.render_training(d)
+            rows = self.menu_rows()
+            title = "Athlete" if self.menu == "athlete" else training.NAMES.get(self.menu, "Training")
+            return ("training", title, tuple(r[:3] for r in rows),
+                    min(self.menu_cursor, max(0, len(rows) - 1)), message)
         elif self.page == "connections":
-            draw.connections(d, f, self.connections(), self.running)
+            return ("connections", self._connections_spec(), self.running, message)
         elif self.actions.busy:
-            draw.home(d, f, self.actions.busy.upper(), self.route(), ip, title=title)
+            return ("home", self.actions.busy.upper(), self.route(), ip, None, title, message)
         elif self.workout.summary:
-            draw.summary(d, f, self.workout.summary)
+            return ("summary", self._summary_spec(), message)
         elif self.running:
             if self.workout.active:
-                self.render_live(d, now)
+                return self._render_live_spec(now, message)
             else:
-                draw.waiting(d, f, self.route(), ip, self.waiting_text(), self.goal_label(), self.record_text())
+                return ("waiting", self.route(), ip, self.waiting_text(), self.goal_label(),
+                        self.record_text(), message)
         else:
             state = self.status.state
             if state in ("BACKOFF", "FATAL"):
-                draw.home(d, f, "ERROR", self.route(), ip, sub="see pirowflo.log")
+                return ("home", "ERROR", self.route(), ip, "see pirowflo.log", title, message)
             elif state == "NO SUPERVISOR" and not self.supervisor_seen \
                     and now - self.started < SUPERVISOR_GRACE_S:
-                draw.home(d, f, "STARTING UP", self.route(), ip, sub="please wait")
+                return ("home", "STARTING UP", self.route(), ip, "please wait", title, message)
             elif state == "NO SUPERVISOR":
-                draw.home(d, f, "NO SERVICE", self.route(), ip, sub="supervisor down")
+                return ("home", "NO SERVICE", self.route(), ip, "supervisor down", title, message)
             else:
-                draw.home(d, f, "READY", self.route(), ip, title=title)
-        if now < self.restart_armed_until:
-            draw.message(d, f, "KEY3: restart Pi\nKEY2: shut down")
-        elif self.end_armed and now < self.end_armed_until:
-            draw.message(d, f, "KEY1 again: ends\nyour session" if self.end_armed == "key1" else
-                         "Press again: ends\nyour session")
-        elif self.msg and now < self.msg_until:
-            draw.message(d, f, self.msg)
-        return img
+                return ("home", "READY", self.route(), ip, None, title, message)
 
-    def render_training(self, d):
-        rows = self.menu_rows()
-        title = "Athlete" if self.menu == "athlete" else training.NAMES.get(self.menu, "Training")
-        draw.menu(d, self.fonts, title, [r[:3] for r in rows], min(self.menu_cursor, max(0, len(rows) - 1)))
-
-    def render_live(self, d, now):
+    def _render_live_spec(self, now, message):
         values = self.live_values() or self.workout.last
         note = "rower lost" if self.input_state() in ("lost", "searching", "connecting") else None
         part = (self.goal() or {}).get("part")
@@ -623,11 +677,46 @@ class App:
             steps = self.goal()["type"] == "steps"
             name = ("Step" if steps else PART_NAMES[part["k"]]) + (" %d of %d" % (part["n"], part["of"]) if steps or part["k"] == "work" else "")
             unit = "s" if following and "s" in following else "m"
-            draw.interval(d, self.fonts, name, draw.mmss(left) if part["unit"] == "s" else training.dots(left) + " m",
-                          "%s %s" % (PART_NAMES[following["k"]], training.size_text(unit, following[unit]))
-                          if following else "last part", values, part["k"] == "work", note)
-            return
+            following_text = "%s %s" % (PART_NAMES[following["k"]],
+                                        training.size_text(unit, following[unit])) if following else "last part"
+            return ("interval", name,
+                    draw.mmss(left) if part["unit"] == "s" else training.dots(left) + " m",
+                    following_text, self._live_spec(values), part["k"] == "work", note, message)
         # the record and the details of the stroke take turns
         if not note and not self.workout.paused(now) and int(now // LINE_S) % 2:
             note = self.lead_text()
-        draw.live(d, self.fonts, self.to_go(now) or self.route(), values, self.workout.paused(now), note)
+        return ("live", self.to_go(now) or self.route(), self._live_spec(values),
+                self.workout.paused(now), note, message)
+
+    def render(self, spec=None):
+        """Render a specification, or collect and render the current screen."""
+        spec = self.render_spec() if spec is None else spec
+        img = Image.new("1", (draw.W, draw.H), 0)
+        d = ImageDraw.Draw(img)
+        d.fontmode = "1"
+        f = self.fonts
+        kind = spec[0]
+        if kind == "saver":
+            draw.saver(img, d, f, spec[1], spec[2], spec[3])
+        elif kind == "settings":
+            draw.settings_screen(d, f, spec[1], spec[2], spec[3])
+        elif kind == "training":
+            draw.menu(d, f, spec[1], spec[2], spec[3])
+        elif kind == "connections":
+            draw.connections(d, f, _thaw(spec[1]), spec[2])
+        elif kind == "home":
+            draw.home(d, f, spec[1], spec[2], spec[3], sub=spec[4], title=spec[5])
+        elif kind == "summary":
+            draw.summary(d, f, _thaw(spec[1]))
+        elif kind == "waiting":
+            draw.waiting(d, f, spec[1], spec[2], spec[3], spec[4], spec[5])
+        elif kind == "live":
+            draw.live(d, f, spec[1], _thaw(spec[2]), spec[3], spec[4])
+        elif kind == "interval":
+            draw.interval(d, f, spec[1], spec[2], spec[3], _thaw(spec[4]), spec[5], spec[6])
+        else:
+            raise ValueError("Unknown screen specification: %s" % kind)
+        message = spec[-1]
+        if kind != "saver" and message:
+            draw.message(d, f, message)
+        return img

@@ -7,10 +7,12 @@ was up, and then never again).
 
 import json
 import logging
+import os
 import socket
 import subprocess
 import threading
 import time
+import xmlrpc.client
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +20,8 @@ LIVE_FILE = "/tmp/pirowflo-live.json"
 LIVE_MAX_AGE_S = 3
 IP_INTERVAL_S = 5
 SUPERVISOR_INTERVAL_S = 2
-# supervisorctl can time out while a set-up switches (a Pi Zero is busy loading the new one):
+SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
+# Supervisor XML-RPC can time out while a set-up switches (a Pi Zero is busy loading the new one):
 # keep showing the last state that long instead of flashing "NO SERVICE".
 SUPERVISOR_GRACE_S = 15
 
@@ -66,6 +69,42 @@ def parse_supervisor_status(text):
     return None, "STOPPED"
 
 
+def parse_supervisor_processes(processes):
+    """The active PiRowFlo process and state returned by Supervisor's XML-RPC API."""
+    found = None
+    seen_any = False
+    for process in processes:
+        name, state = process.get("name"), process.get("statename")
+        if not name or not name.startswith("pirowflo_"):
+            continue
+        seen_any = True
+        if state in ("RUNNING", "STARTING", "STOPPING"):
+            return name, state
+        if state in ("BACKOFF", "FATAL") and found is None:
+            found = (name, state)
+    if found:
+        return found
+    if not seen_any:
+        return None, "NO SUPERVISOR"
+    return None, "STOPPED"
+
+
+class TimeoutTransport(xmlrpc.client.Transport):
+    def __init__(self, timeout):
+        super().__init__()
+        self.timeout = timeout
+
+    def make_connection(self, host):
+        connection = super().make_connection(host)
+        connection.timeout = self.timeout
+        return connection
+
+
+def supervisor(timeout=10):
+    """A new XML-RPC proxy per call: ServerProxy objects are not safe to share between threads."""
+    return xmlrpc.client.ServerProxy(SUPERVISOR_URL, transport=TimeoutTransport(timeout))
+
+
 def read_live(path=LIVE_FILE, now=None):
     """The live data the rower program writes, or None if it is missing or older than 3 s."""
     try:
@@ -92,19 +131,18 @@ class SystemStatus(threading.Thread):
 
     def refresh_supervisor(self):
         try:
-            out = subprocess.run(["supervisorctl", "status"], capture_output=True, text=True,
-                                 timeout=10).stdout
-            program, state = parse_supervisor_status(out)
+            processes = supervisor(timeout=10).supervisor.getAllProcessInfo()
+            program, state = parse_supervisor_processes(processes)
             if state == "NO SUPERVISOR" and time.time() - self.last_ok < SUPERVISOR_GRACE_S:
                 return  # no answer this time: keep the last state for a moment
             self.program, self.state = program, state
             if state != "NO SUPERVISOR":
                 self.last_ok = time.time()
-        except (OSError, subprocess.SubprocessError) as e:
+        except (OSError, xmlrpc.client.Error) as e:
             if time.time() - self.last_ok < SUPERVISOR_GRACE_S:
                 return
             if self.state != "NO SUPERVISOR":
-                logger.warning("supervisorctl status failed: %s", e)
+                logger.warning("Supervisor status failed: %s", e)
             self.program, self.state = None, "NO SUPERVISOR"
 
     def run(self):
