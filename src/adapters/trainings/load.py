@@ -74,7 +74,7 @@ def analyze(session, athlete):
                      "session": zone_times(hr_only(recs), highs),
                      "laps": [zone_times(hr_only(rs), highs) for rs in per_lap]}
     highs = athletes.power_zone_highs(athlete)
-    if highs:
+    if highs and any(r["watts"] for r in recs):      # some rowers send no power: unknown, not 0 W
         ftp = athlete["ftp"]
         sess = _power([r["watts"] for r in recs], ftp, session["summary"]["duration_s"])
         sess["time_s"] = zone_times([r["watts"] for r in recs], highs)

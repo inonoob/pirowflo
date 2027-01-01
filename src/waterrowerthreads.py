@@ -37,6 +37,7 @@ from adapters.pm5 import blerower, usbrower
 from adapters.livestatus import LatestDeque, LiveStatus
 from adapters.trainings.recorder import Recorder
 from adapters import workout
+from adapters import hrstrap
 from adapters import ready
 import pathlib
 import signal
@@ -187,6 +188,12 @@ def main(args=None):
     recorder = Recorder([ble_q, ant_q], args.interface, outputs)
     recorder.start()
 
+    strap = None
+    try:
+        strap = hrstrap.start(q, args.interface, ant=args.antfe or args.interface == "fec")
+    except Exception as e:  # never stop the rower for the strap
+        logger.warning("Bluetooth heart rate strap not started: %s", e)
+
     try:
         return wait_for_threads(threads, grace)
     finally:
@@ -195,6 +202,8 @@ def main(args=None):
         if recorder.stop() and outputs:
             time.sleep(END_LINGER_S)
             recorder.add_ant()      # when the last metres left the ANT+ stick
+        if strap:
+            strap.stop()
         live.stop()
         if args.interface in ("sr", "ftms", "pmble"):
             release_rower()

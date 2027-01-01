@@ -518,12 +518,15 @@ def test_export():
             s.update(distance_m=4321, splits=[])
         with open(os.path.join(d, tid + ".json"), "w") as f:
             json.dump(s, f)
-    assert [t["what"] for t in store.listing(d)["trainings"]] == ["time-1800", "rower", "distance-1000"]
-    assert names(rowed="distance-1000") == fits(0) and names(rowed="rower") == fits(1)
-    assert store.what({"type": "free", "target": None, "planned": True}) == "free"
+    assert [t["what"] for t in store.listing(d)["trainings"]] == ["time-1800", "free", "distance-1000"]
+    assert names(rowed="distance-1000") == fits(0) and names(rowed="free") == fits(1)
+    assert store.what({"type": "free", "target": None, "planned": True, "app": True}) == "free"        # Just row, with an app beside it
+    assert store.what({"type": "free", "target": None, "planned": False, "app": True}) == "app"
+    assert store.what({"type": "free", "target": None, "planned": False}) == "free"                    # an older one too
+    assert store.what({"type": "distance", "target": 1000, "planned": False, "app": True}) == "distance-1000"
     assert [t["record"] for t in store.listing(d)["trainings"]] == [False, False, True]      # the 30 min were stopped early
     assert names(rowed="records") == fits(0) and names(athlete="guest", rowed="records") == []
-    assert names(athlete="a1", rowed="rower") == [] and names(rowed="distance-100") == []
+    assert names(athlete="a1", rowed="free") == [] and names(rowed="distance-100") == []
     os.remove(os.path.join(d, made[0] + ".data.gz"))                     # an older one: no strokes
     assert names(strokes=True) == [store.fit_name(t, True) for t in made[1:]]
     assert [t["rowing_fit"] for t in store.listing(d)["trainings"]] == [True, True, False]

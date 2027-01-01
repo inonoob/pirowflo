@@ -4,9 +4,11 @@ Kept free of hardware so it can be tested on any computer: feed it button events
 system status, and render() returns the image for the display.
 
 Navigation
-  joystick left/right   switch between Home, Training, Input / Output and Connections
+  joystick left/right   switch between Home, Training, Input / Output, Connections
+                        and Access point (so left of Home is Access point)
   joystick up/down      move the highlight in Training and Input / Output
   joystick press        select what is highlighted
+  joystick press        on Access point: turn the Pi's own Wi-Fi on or off
   joystick press        on Home: the screensaver, at once (not while rowing)
   joystick left         in a list on Training: back
   KEY1                  start PiRowFlo; once the rower is connected: ready to row; while rowing, twice:
@@ -24,6 +26,7 @@ from collections import namedtuple
 from PIL import Image, ImageDraw
 
 import draw
+import system
 import training
 
 SUMMARY_AFTER_PAUSE_S = 60  # no strokes for this long ends the workout: show the summary
@@ -31,6 +34,7 @@ PAUSED_AFTER_S = 5         # no strokes for this long: show "paused"
 MESSAGE_S = 2.5
 RESTART_CONFIRM_S = 4
 END_CONFIRM_S = 4
+WIFI_CONFIRM_S = 4
 LINE_S = 5                 # while rowing, the line below the pace changes this often
 PART_NAMES = {"warm": "Warm-up", "work": "Hard", "rest": "Pause", "cool": "Cool-down", "easy": "Easy"}
 SEND_AGAIN_S = 10          # a training that could not be set is tried again after this long
@@ -141,7 +145,7 @@ class Workout:
 
 class App:
 
-    PAGES = ("home", "training", "settings", "connections")
+    PAGES = ("home", "training", "settings", "connections", "access point")
 
     def __init__(self, settings, fonts, status, actions, info, clock=time.time):
         self.settings = settings
@@ -168,6 +172,7 @@ class App:
         self.send_after = 0
         self.end_armed = None       # the training to press again for: it ends a running session
         self.end_armed_until = 0
+        self.wifi_armed_until = 0   # a second press: the access point takes the place of the Wi-Fi
         self.heard_end = self.heard_result = None    # the end of the session that was followed, and saved
         self.workout = Workout()
         self.was_running = False
@@ -315,6 +320,9 @@ class App:
         now = self.clock()
         if self.status.state != "NO SUPERVISOR":
             self.supervisor_seen = True
+        if self.failed:
+            self.say(self.failed, now)
+            self.failed = None
         if self.page != "settings" and not self.actions.busy:
             self.settings.reload_if_changed()  # chosen on the web page
         if self.running and not self.actions.busy and self.settings.adopt(self.status.program):
@@ -349,9 +357,6 @@ class App:
     def follow_choice(self, now):
         """A rower without a tap on Ready (FTMS) gets the training as soon as it is connected. Ready
         tapped elsewhere (web page): that is for the training set there, not for the one here."""
-        if self.failed:
-            self.say(self.failed, now)
-            self.failed = None
         if not self.chosen or self.sending or now < self.send_after:
             return
         if self.ready_state() in ("resetting", "ready"):
@@ -390,6 +395,8 @@ class App:
             return
         if event != ("key1" if self.end_armed == "key1" else "press"):
             self.end_armed = None
+        if event != "press":
+            self.wifi_armed_until = 0
         if event == "key1":
             self.start()
         elif event == "key2" and now < self.restart_armed_until:
@@ -420,6 +427,33 @@ class App:
             self.training_input(event, now)
         elif self.page == "settings":
             self.settings_input(event, now)
+        elif self.page == "access point" and event == "press":
+            self.switch_access_point(now)
+
+    def switch_access_point(self, now):
+        """The Pi's own Wi-Fi on or off. On: the Pi may leave the Wi-Fi it is on, so that needs a
+        second press."""
+        on = not self.status.access_point
+        if self.actions.busy:
+            self.say("One moment...", now)
+            return
+        if on and self.status.ip and now >= self.wifi_armed_until:
+            self.wifi_armed_until = now + WIFI_CONFIRM_S
+            return
+        self.wifi_armed_until = 0
+
+        def job():
+            try:
+                why = system.switch_access_point(on)
+                if why:
+                    self.failed = "No Wi-Fi adapter\nfound" if why == "adapter" else "Access point\ndid not start"
+            except Exception:
+                self.failed = "Access point:\nno answer"
+                raise
+            finally:
+                self.status.refresh_network()
+
+        self.actions.submit("Turning on" if on else "Turning off", job)
 
     def menu_rows(self):
         """The Training page: [(text, picked, opens a list, what a press does), ...]."""
@@ -595,6 +629,8 @@ class App:
     def _message_text(self, now):
         if now < self.restart_armed_until:
             return "KEY3: restart Pi\nKEY2: shut down"
+        if now < self.wifi_armed_until:
+            return "Leaves this Wi-Fi.\nPress joystick again"
         if self.end_armed and now < self.end_armed_until:
             return "KEY1 again: ends\nyour session" if self.end_armed == "key1" else \
                 "Press again: ends\nyour session"
@@ -645,6 +681,10 @@ class App:
                     min(self.menu_cursor, max(0, len(rows) - 1)), message)
         elif self.page == "connections":
             return ("connections", self._connections_spec(), self.running, message)
+        elif self.page == "access point":
+            ap = self.status.access_point
+            return ("access point", _freeze({key: ap[key] for key in ("name", "password", "ip")}) if ap else None,
+                    self.actions.busy, ip, message)
         elif self.actions.busy:
             return ("home", self.actions.busy.upper(), self.route(), ip, None, title, message)
         elif self.workout.summary:
@@ -665,7 +705,9 @@ class App:
             elif state == "NO SUPERVISOR":
                 return ("home", "NO SERVICE", self.route(), ip, "supervisor down", title, message)
             else:
-                return ("home", "READY", self.route(), ip, None, title, message)
+                # the date of a training would be wrong; opening the page on a phone sets it. In turn with the route
+                unset = getattr(self.status, "clock", None) == "unset" and int(now // LINE_S) % 2
+                return ("home", "READY", self.route(), ip, "Time not set" if unset else None, title, message)
 
     def _render_live_spec(self, now, message):
         values = self.live_values() or self.workout.last
@@ -705,6 +747,8 @@ class App:
             draw.menu(d, f, spec[1], spec[2], spec[3])
         elif kind == "connections":
             draw.connections(d, f, _thaw(spec[1]), spec[2])
+        elif kind == "access point":
+            draw.access_point(d, f, _thaw(spec[1]), spec[2], spec[3])
         elif kind == "home":
             draw.home(d, f, spec[1], spec[2], spec[3], sub=spec[4], title=spec[5])
         elif kind == "summary":

@@ -27,7 +27,7 @@
     $("tab-maint").hidden = !m.maint && location.hash !== "#maintenance";
     if ($("me-name").textContent !== m.name) $("me-name").textContent = m.name;
   }
-  var kept = "", athletes = null;
+  var kept = "", athletes = null, told = 0;
   window.PiRowFloPages = {
     rowing: function () { return rowing; },
     ahead: function () { return null; },      // what a summary needs, if app.js has it: {training, rowing}
@@ -37,6 +37,11 @@
       version = s.system && s.system.version || version;
       loaded = loaded || version;
       window.PiRowFloDates.use(s.dates);
+      // a Pi without internet doesn't know the time, this device does (adapters/clock.py)
+      if (s.clock === "unset" && !(Date.now() - told < 20000)) {
+        told = Date.now();
+        fetch("/api/clock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ time: told }) }).catch(function () { /* again with a later status */ });
+      }
       this.menu(s);
     },
     // what the menu shows of it, also after a tap that changed it

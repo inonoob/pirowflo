@@ -18,11 +18,11 @@ ANT+ messages heard); LiveStatus adds snapshot() to /tmp/pirowflo-live.json as
         watch_heard: a device sent something on the rower channel in the last 30 s (only some
         watches do, so false does not mean no watch listens). hr_strap: an ANT+ heart rate
         strap sent data in the last 30 s.
-        Also "hr_mode" (auto / fav / manual / pinned), "hr_number" (ANT+ device number of the
+        Also "hr_mode" (auto / manual / pinned), "hr_number" (ANT+ device number of the
         paired strap, null until known), "hr_maker" (from the strap's manufacturer page) and
-        "hr_wanted" (the saved strap PiRowFlo looks for, null in Auto).
+        "hr_wanted" (the saved strap PiRowFlo looks for, null with none chosen).
         With an ANT+ rower as input the stick only listens: "enabled": false, "state": "listening".
-    "hr": {"source": "ant", "choice": "auto"}
+    "hr": {"source": "ant", "choice": "auto", "strap": {"state": "connected", "id": ..., "name": ...}, "beat": true}
         where the heart rate shown comes from: "rower" (the rower's own), "ant" (ANT+ strap) or
         null (none now); choice: Auto / Rower / ANT+ strap from the Devices tab.
     "rower_mode": {"mode": "fav", "wanted": ["My tablet"]}
@@ -51,6 +51,7 @@ _ant = {"state": "starting", "hr_time": None, "watch_time": None, "hr_mode": "au
         "hr_number": None, "hr_maker": None, "hr_wanted": None}
 _ant_last = None      # when the last distance left the ANT+ stick, once the rower stands still
 _rower_mode = {"mode": "auto", "wanted": []}
+_ble_hr = {"state": "off", "id": None, "name": None, "address": None, "changing": False, "wanted": None, "time": None}   # a Bluetooth strap (hrstrap.py)
 _hr = {"source": None, "choice": "auto"}   # where the heart rate comes from now: "rower", "ant" or None
 _seen = {}            # address (or kind+name) -> {"kind", "name", "address", "rssi", "changing", "time"}
 SEEN_MAX = 20
@@ -136,10 +137,47 @@ def ant_hr(**info):
         _ant.update(info)
 
 
-def ant_hr_number():
-    """ANT+ device number of the paired heart rate strap, or None."""
+def ant_strap():
+    """The heart rate strap: hr_mode, hr_number (None until paired) and hr_maker."""
     with _lock:
-        return _ant["hr_number"]
+        return {k: _ant[k] for k in ("hr_mode", "hr_number", "hr_maker")}
+
+
+def ble_strap(**info):
+    """Report the Bluetooth heart rate strap: state ("off", "searching", "connecting", "connected", "lost"), id (as
+    in devices.json), name, address, changing (the address does) and wanted (the chosen one)."""
+    with _lock:
+        _ble_hr.update(info)
+
+
+def ble_strap_address():
+    with _lock:
+        return _ble_hr["address"]
+
+
+def ble_beat():
+    """Call on every heart rate from the Bluetooth strap."""
+    with _lock:
+        _ble_hr["time"] = time.time()
+
+
+def ble_strap_used():
+    """The Bluetooth strap whose heart rate is used now, or None; the ANT+ one waits as long."""
+    with _lock:
+        return dict(_ble_hr) if _ble_hr["state"] == "connected" and _recent(_ble_hr["time"], time.time()) else None
+
+
+def has_heart_rate():
+    """An ANT+ strap is heard, or the rower sends the heart rate."""
+    with _lock:
+        return _recent(_ant["hr_time"], time.time()) or _hr["source"] == "rower"
+
+
+def strap_key():
+    """The strap that is used, as an athlete has it: its ANT+ number, or the id of a Bluetooth one. None without."""
+    ble = ble_strap_used()
+    with _lock:
+        return ble["id"] if ble else _ant["hr_number"]
 
 
 def hr_source(source, choice=None):
@@ -179,6 +217,9 @@ def _recent(t, now):
     return bool(t) and now - t < HEARD_S
 
 
+_apps = []        # what BleClients read last
+
+
 class BleClients:
     """Names of the devices connected to the BLE server, read from BlueZ every few seconds."""
 
@@ -190,6 +231,7 @@ class BleClients:
         self.errors = 0
 
     def get(self, exclude=()):
+        global _apps
         now = time.time()
         if now >= self.next_poll:
             self.next_poll = now + self.poll_s
@@ -200,7 +242,13 @@ class BleClients:
                 if self.errors <= 3:
                     logger.warning("Could not read the BLE clients: %s", e)
                 self.names = []
+            _apps = list(self.names)
         return self.names
+
+
+def apps():
+    """Names of the apps and watches connected over Bluetooth now, for the training (recorder.py)."""
+    return list(_apps)
 
 
 def connected_devices(adapter, exclude=()):
@@ -222,19 +270,20 @@ def connected_devices(adapter, exclude=()):
     return sorted(names)
 
 
-def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None):
+def snapshot(kind, ble_enabled, ant_enabled, ble_clients=None, ours=()):
+    """ours: addresses PiRowFlo connected to itself, besides the rower; they are no apps."""
     now = time.time()
     with _lock:
         inp = dict(_input)
         ant = dict(_ant)
         mode = dict(_rower_mode)
-        hr = dict(_hr)
+        hr = dict(_hr, strap={k: v for k, v in _ble_hr.items() if k != "time"}, beat=_recent(_ble_hr["time"], now))
         found = [dict(d) for d in _seen.values()]
     inp["kind"] = kind
     inp["data_age_s"] = round(now - _last_data, 1) if _last_data else None
     clients = []
     if ble_enabled and ble_clients is not None:
-        clients = ble_clients.get(exclude=[inp.get("address")])
+        clients = ble_clients.get(exclude=[inp.get("address"), *ours])
     return {
         "input": inp,
         "ble": {"enabled": ble_enabled, "clients": clients},

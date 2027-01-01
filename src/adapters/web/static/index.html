@@ -59,7 +59,7 @@
           <button type="button" class="rwtag" data-input="fec" aria-pressed="false"><b>ANT+ rower</b><small>Concept2 PM5</small></button>
           <button type="button" class="rwtag" data-input="pmusb" aria-pressed="false"><b>PM5 USB</b><small>With force curve</small></button>
           <button type="button" class="rwtag" data-input="pmble" aria-pressed="false"><b>PM5 Bluetooth</b><small>With force curve</small></button>
-          <a class="rwadd" href="#devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a sensor</a>
+          <a class="rwadd" id="rw-sensor" href="#devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a sensor</a>
         </div>
       </div>
     </section>
@@ -103,16 +103,17 @@
         <label>Weight <small>kg, for VO2max</small><input name="weight_kg" type="number" inputmode="numeric" min="20" max="300"></label>
         <label>Height <small>cm, for the trainer</small><input name="height_cm" type="number" inputmode="numeric" min="100" max="230"></label>
         <label>Sex <small>for VO2max</small><select name="sex"><option value="">Not set</option><option value="m">Male</option><option value="f">Female</option></select></label>
-        <label>Heart rate strap <small>picks this athlete</small><select name="hr_strap"></select></label>
+        <label>ANT+ strap <small>picks this athlete</small><select name="hr_strap"></select></label>
+        <label>Bluetooth strap <small>picks this athlete</small><select name="hr_strap_bt"></select></label>
       </div>
       <fieldset class="zones">
-        <legend>Heart rate zones start at <small>(optional, empty = Garmin default 50 / 60 / 75 / 85 / 95 % of max)</small></legend>
+        <legend>Heart rate zones start at <small>(optional, empty = default 50 / 60 / 75 / 85 / 95 % of max)</small></legend>
         <div class="zrow">
           <label><span class="zl"><i class="hz1"></i>Z1</span><input name="z1" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz2"></i>Z2</span><input name="z2" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz3"></i>Z3</span><input name="z3" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz4"></i>Z4</span><input name="z4" type="number" inputmode="numeric"></label><label><span class="zl"><i class="hz5"></i>Z5</span><input name="z5" type="number" inputmode="numeric"></label>
         </div>
       </fieldset>
       <fieldset class="zones">
-        <legend>Power zones <small>(worked out from FTP with Garmin's default: 49 / 68 / 82 / 94 / 108 / 135 %)</small></legend>
+        <legend>Power zones <small>(worked out from FTP: 49 / 68 / 82 / 94 / 108 / 135 %)</small></legend>
         <div class="pzlist" id="ath-pz"></div>
       </fieldset>
       <p class="hint">Max heart rate gives you heart rate zones, FTP (the power you can hold for about an hour) gives you power zones. Taller people pull further, so the trainer needs your height to know how long your strokes should be: at least 65 % of it. Without it, it takes an average height. Changes to the zones apply to trainings saved from now on.</p>
@@ -179,7 +180,7 @@
   <aside class="band" id="t-detail" aria-label="Training">
     <div class="detail" id="t-pick" hidden></div>
     <div class="detail" id="td-one">
-      <div class="bar"><h2 id="td-title">–</h2><span id="td-when"></span></div>
+      <div class="bar"><h2 id="td-title">–</h2><span id="td-when"></span><p class="out" id="td-out" hidden></p></div>
       <div class="keys acts" id="td-acts"></div>
       <div class="huge num" id="td-huge"><span><i class="sk" style="--w:1.9em"></i>&#8203;</span><span><i class="sk" style="--w:1.6em"></i>&#8203;</span></div>
       <dl class="stats" id="td-stats"><div><dd class="num"><i class="sk" style="--w:2em"></i>&#8203;</dd></div><div><dd class="num"><i class="sk" style="--w:1.3em"></i>&#8203;</dd></div><div><dd class="num"><i class="sk" style="--w:1.5em"></i>&#8203;</dd></div><div><dd class="num"><i class="sk" style="--w:1.6em"></i>&#8203;</dd></div></dl>
@@ -193,6 +194,7 @@
         <span class="medal" id="tf-medal" title="Your record" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.5 5.3 5.8.7-4.3 4 1.2 5.8L12 16.4l-5.2 2.9L8 13.5l-4.3-4 5.8-.7z"/></svg></span><h2 id="tf-title"></h2><span id="tf-when"></span>
         <div class="keys acts" id="tf-acts"></div>
       </div>
+      <p class="out" id="tf-out" hidden></p>
       <dl class="stats" id="tf-stats"></dl>
     </div>
     <div class="graphs" id="tf-graphs"></div>
@@ -224,33 +226,31 @@
 
 <main id="view-devices" hidden>
   <section class="band devs" id="devs" role="group" aria-label="Your devices">
-    <button type="button" class="pick dev" data-dev="rower" id="dev-rower" aria-pressed="false"><small>Rower</small><b class="num" data-n>–</b><span class="state"><i class="dot"></i><span data-s>–</span></span></button><button type="button" class="pick dev" data-dev="hr" id="dev-hr" aria-pressed="false"><small>Heart rate strap</small><b class="num" data-n>–</b><span class="state"><i class="dot"></i><span data-s>–</span></span></button>
+    <button type="button" class="pick dev" data-dev="rower" id="dev-rower" aria-pressed="false"><small>Currently selected rower</small><b class="num" data-n>–</b><span class="state"><i class="dot"></i><span data-s>–</span></span></button><button type="button" class="pick dev" data-dev="hr" id="dev-hr" aria-pressed="false"><small>Currently selected heart rate strap</small><b class="num" data-n>–</b><span class="state"><i class="dot"></i><span data-s>–</span></span></button>
   </section>
   <div class="cols devcols">
     <section>
-      <h2 id="dev-q">Which rower to use</h2>
-      <div class="modes" role="group" aria-labelledby="dev-q" id="dev-modes">
-        <button type="button" class="pick" data-m="auto"><span><b>Auto</b><small>Takes the first one it finds</small></span></button>
-        <button type="button" class="pick" data-m="fav"><span><b>Favourites</b><small>Your saved ones first, others after 30 s</small></span></button>
-        <button type="button" class="pick" data-m="manual"><span><b>Only the default</b><small>Waits for the one with the star</small></span></button>
-      </div>
-      <div class="hrsrc" id="hr-src-row" hidden>
-        <h3>Heart rate from</h3>
-        <div class="keys" role="group" aria-label="Heart rate from" id="hr-source"><button type="button" class="key" data-v="auto">Auto</button><button type="button" class="key" data-v="rower">Rower</button><button type="button" class="key" data-v="ant">Strap</button></div>
-        <p class="hint">Auto takes the rower's own heart rate if it sends one, else the strap's.</p>
-      </div>
+      <h2 id="dev-q">Known rowers</h2>
+      <div id="rw-pick"><div class="modes" role="group" aria-labelledby="dev-q" id="rw-list"></div><div class="keys"><button type="button" class="key" id="rw-new">Add a rower</button></div><p class="hint" id="rw-locked" hidden>Stop the connection to choose or add another one.</p></div>
     </section>
-    <section>
-      <div class="bar"><div><h2>Saved and nearby</h2><p class="hint" id="dev-tip"></p><i id="scanbar" aria-hidden="true"></i></div><button type="button" class="key pri" id="scan">Scan</button></div>
+    <section id="rw-part"></section>
+    <section id="scan-part" hidden>
+      <div class="bar"><div><h2 id="scan-h">Saved and nearby</h2><p class="hint" id="dev-tip"></p><i id="scanbar" aria-hidden="true"></i></div><button type="button" class="key pri" id="scan">Scan</button></div>
       <p id="dev-error" class="error" role="alert" hidden></p>
+      <form class="fields" id="known-form" hidden><label>Known sensors<select id="known-kind"></select></label><button type="submit" class="key" id="known-add">Add</button><p class="hint" id="known-hint">PiRowFlo takes the first one it finds, and remembers it once you have rowed. To pick a certain one, use Scan.</p></form>
       <ul class="rows" id="dev-list"></ul>
-      <button type="button" class="link danger" id="forget-all">Forget all saved devices</button>
+      <form class="fields" id="strap-form" hidden><label>Name<input id="strap-name" maxlength="40" placeholder="My strap" autocomplete="off"></label><label>ANT+ number<input id="strap-number" type="number" inputmode="numeric" min="1" max="65535" required></label><button type="submit" class="key pri">Add this strap</button><button type="button" class="link" id="strap-cancel">Close</button>
+        <p class="hint">For an ANT+ strap; use Scan for a Bluetooth one. The number is often printed on the strap or shown in its app or on your watch. Only 1 to 65535 works; if yours is higher, use Scan too.</p></form>
+      <div class="keys" id="hand-row" hidden><button type="button" class="key" id="by-hand">Not in the list? Add it by hand</button></div>
+      <form class="fields" id="new-form" hidden><label>Name<input id="new-name" maxlength="40" placeholder="Hotel rower" autocomplete="off"></label><label>Model<select id="new-model" required></select></label><label class="wide">Location, optional<input id="new-place" maxlength="40" placeholder="At home" autocomplete="off"></label><div id="new-about"></div><fieldset id="new-sensors" hidden></fieldset><button type="submit" class="key pri">Add this rower</button><button type="button" class="link" id="new-cancel">Close</button>
+        <p class="hint">PiRowFlo takes the first sensor of that kind it finds, and remembers it once you have rowed.</p></form>
+      <button type="button" class="link" id="add-cancel" hidden></button>
     </section>
   </div>
 </main>
 
 <main id="view-maintenance" hidden>
-  <section class="band" id="m-off" hidden><p>Maintenance is off. Turn it on under Options on the <a href="#system">System</a> page.</p></section>
+  <section class="band" id="m-off" hidden><p>Maintenance is off. Turn it on for a rower on the <a href="#devices">Devices</a> page.</p></section>
   <section class="band heads" id="m-band" hidden>
     <div class="mrw" id="m-rwbox"><button type="button" class="rwname" id="m-rw" aria-haspopup="menu" aria-expanded="false" aria-controls="m-rw-menu"><span><b></b><small></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span class="others" hidden></span></button></div>
     <div class="next"><span id="m-next">–</span><b class="num" id="m-when">–</b></div>
@@ -307,13 +307,23 @@
         <div><b>Screensaver</b><small>Minutes without use until the small screen dims and shows the turning rower.</small></div>
         <div class="keys" role="group" aria-label="Screensaver after" id="o-saver"><button type="button" class="key" data-v="1">1 min</button><button type="button" class="key" data-v="5">5 min</button><button type="button" class="key" data-v="10">10 min</button><button type="button" class="key" data-v="30">30 min</button><button type="button" class="key" data-v="0">Never</button></div>
       </div>
+      <div class="opt" id="o-hot-row">
+        <div><b>Travel access point</b><small id="hot-text"></small></div>
+        <button type="button" class="switch" role="switch" aria-checked="false" id="sw-hot" aria-label="Travel access point"><i></i></button>
+      </div>
+      <form class="hotform" id="hot-form" autocomplete="off" hidden>
+        <label for="hot-pw">Password for this Wi-Fi</label>
+        <div class="keys"><input id="hot-pw" type="text" minlength="8" maxlength="20" pattern="[!-~]{8,20}" title="8 to 20 letters, digits or signs, without spaces" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="button" class="key" id="hot-make">Suggest one</button><button type="submit" class="key pri">Save</button></div>
+        <p class="hint" id="hot-note"></p>
+        <p class="error" id="hot-error" role="alert" hidden></p>
+      </form>
       <div class="opt">
         <div><b>Power cut protection</b><small>Saves the session you are rowing every 30 seconds.</small></div>
         <button type="button" class="switch" role="switch" aria-checked="true" id="sw-protect" aria-label="Power cut protection"><i></i></button>
       </div>
       <div class="opt">
-        <div><b>Maintenance</b><small>Reminders for bolts, strap, seat and water.</small></div>
-        <button type="button" class="switch" role="switch" aria-checked="false" id="sw-maint" aria-label="Maintenance"><i></i></button>
+        <div><b>Maintenance</b><small><span id="maint-on">Off.</span> Each rower has its own switch on the Devices page.</small></div>
+        <a class="key" href="#devices">Devices</a>
       </div>
       <div class="opt" id="sw-note-row" hidden>
         <div><b>Maintenance note</b><small>A short note on Connections when a check is due.</small></div>
@@ -341,10 +351,11 @@
       </div>
     </section>
     <section>
-      <div class="bar"><div class="keys" role="group" aria-label="Show" id="s-show"><button type="button" class="key" data-v="about">About this Pi</button><button type="button" class="key" data-v="log">Log</button></div><div class="keys" id="log-keys" hidden><button type="button" class="link" id="log-copy">Copy</button><button type="button" class="link" id="log-refresh">Refresh</button></div></div>
+      <div class="bar"><div class="keys" role="group" aria-label="Show" id="s-show"><button type="button" class="key" data-v="about">About this Pi</button><button type="button" class="key" data-v="log">Log</button></div><div class="keys" id="log-keys" hidden><a class="link" id="log-raw" href="/api/rower-raw" download hidden>Rower data</a><button type="button" class="link" id="log-copy">Copy</button><button type="button" class="link" id="log-refresh">Refresh</button></div></div>
       <div id="s-about">
         <dl class="facts">
           <div><dt>Address</dt><dd id="s-host">–</dd></div>
+          <div><dt>Time</dt><dd id="s-time">–</dd></div>
           <div><dt>Bluetooth</dt><dd id="c-bt">–</dd></div>
           <div><dt>ANT+ USB stick</dt><dd id="c-ant">–</dd></div>
           <div><dt>Board</dt><dd id="s-model">–</dd></div>

@@ -53,6 +53,14 @@ Either way every training is saved on your Pi. No account and no cloud.
   <img src="docs/webserver/web-tablet.png" width="620" alt="The new rowing page: metres to go, time, pace, power, heart rate and force curve">
 </p>
 
+- 🔎 **[Pick your rower](#devices):** tap **Add a rower**, and PiRowFlo shows the rowers around you: what each probably is, with a
+  picture, what it sends and which one is closest. It remembers them like a phone remembers Wi-Fi networks, and connects only to the
+  one you tap. Each rower has its own sensors, maintenance and a switch to keep it out of Progress.
+- ❤️ **[Heart rate straps over Bluetooth](#devices)**, next to ANT+, chosen in the same way. An athlete can have both.
+- 🏨 **[Travel access point](#system):** in a place without a Wi-Fi it knows, the Pi makes its own, so you can still open the page.
+  Without internet it takes the time from your phone.
+- 🥇 **[Level](#rowing):** after a set distance, a link to Rowing Level to see how good your time is.
+- 🙋 **[Request your rower](#request-your-rower)** if it does not work with PiRowFlo yet.
 - 🧪 **[Concept2 PM5](#concept2-pm5), experimental:** over a USB cable, its own Bluetooth or ANT+, with the force curve over USB and
   Bluetooth. Nobody has tried it on a real PM5 yet: if you have one, please
   [tell us how it went](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md).
@@ -103,6 +111,20 @@ What has been tested: [docs/Tested-devices.md](docs/Tested-devices.md). For deve
 
 Read the [LICENSE](LICENSE) first. By using this software you agree to it.
 
+### Request your rower
+
+Your rower is not in the list? Try it as an [FTMS rower](#ftms-rowers) first: FTMS is the Bluetooth standard for fitness
+machines, and any rower that speaks it should work.
+
+If it doesn't work, [request your rower](https://github.com/inonoob/pirowflo/issues/new?template=add_my_rower.yml) and we will
+check if it is possible:
+
+- **It has FTMS** but does not work with PiRowFlo: send the request with the log.
+- **It has no FTMS:** only rowers that send a **force curve** are looked at. For the normal numbers, such as pace,
+  distance and power, please ask the maker for FTMS.
+
+It helps most if you can test a trial version. A request is a wish, not a promise.
+
 ## Quick start
 
 1. **Prepare the Pi:** write *Raspberry Pi OS Lite* (trixie) to an SD card, plug in the USB sticks and start it.
@@ -124,7 +146,7 @@ The steps in detail are below.
 ## Contents
 
 - [What's new](#whats-new)
-- [Which rowers work](#which-rowers-work)
+- [Which rowers work](#which-rowers-work): [request your rower](#request-your-rower)
 - [Installation](#installation): [what you need](#what-you-need), [step by step](#step-by-step)
 - [Using the web page](#using-the-web-page): [Connections](#connections), [Rowing](#rowing), [Trainer](#trainer),
   [Trainings](#trainings), [Progress](#progress), [Athletes](#athletes), [Devices](#devices),
@@ -204,7 +226,7 @@ screen stays on while you row.
 | [Trainings](#trainings) | everything you rowed, with graphs and FIT files |
 | [Progress](#progress) | your fitness, times and distances over time |
 | [Connections](#connections) | choose the rower and the outputs, start and stop |
-| [Devices](#devices) | find and save your rower and heart rate strap |
+| [Devices](#devices) | pick the rower you row on and the heart rate strap you wear |
 | [Maintenance](#maintenance) | reminders to look after the rower (optional) |
 | [System](#system) | colours, backup, update, shut down, log |
 | [Your name](#athletes) | who rows now, and the athletes: heart rate, FTP, weight, height |
@@ -219,14 +241,19 @@ Start here. The Pi has to be connected to your rower before you can row.
 
 1. **Who is rowing:** tap the name at the top right and pick yourself, if you added [athletes](#athletes).
 2. **Your rower** is drawn with its sensors. Tap the one to use: S4 Monitor (USB), SmartRow or FTMS rower (both
-   Bluetooth), or ANT+ rower. With more than one rower under [Maintenance](#maintenance), tap its name to pick another one: the default
-   device then follows, if you saved one for that rower.
+   Bluetooth), or ANT+ rower. You see the sensors of the rower you picked
+   under [Devices](#devices). With more than one rower, tap its name to pick another one here too.
 3. **Send the data to:** switch on Bluetooth for apps, ANT+ for watches, or both.
 4. Press **Start connection**. Pull the handle once if the rower is asleep.
 5. When the rower is connected, put the handle back. Tap **Go to Rowing in PiRowFlo** to row with the
    [Rowing](#rowing) page, or **READY and go to your app** to row with an app.
 
-**Connections** on the right shows whether the rower, the heart rate, the app and the watch are connected.
+**Connections** on the right shows whether the rower, the heart rate, the app and the watch are connected. Below the
+rower and the heart rate stands what you chose under [Devices](#devices), so you see before the start what PiRowFlo connects to.
+
+<p align="center">
+  <img src="docs/webserver/web-connections.png" width="720" alt="Connections page before the start: the rower and the heart rate strap that PiRowFlo connects to">
+</p>
 
 - **Why Ready?** Nothing counts until you tap it, so the pull that wakes the rower doesn't start the timer. PiRowFlo
   then sets the SmartRow or the S4 back to 0. An S4 with a programmed workout is not reset. FTMS and ANT+ rowers need no
@@ -273,7 +300,7 @@ rival then rows every block at the pace of that day. **Off** rows without one.
 
 **Own steps** is a training you put together yourself: tap a step in the drawing and set its length and target. **Add step**
 copies the step, **Delete** takes it out, **‹ Move** and **Move ›** change its place. Four ready-made ones are there to start from.
-The colour of a step follows Garmin's power zones: light for zones 1 and 2, Recovery and Endurance (up to 68 % of your FTP), darker for
+The colour of a step follows your power zones: light for zones 1 and 2, Recovery and Endurance (up to 68 % of your FTP), darker for
 zone 3, Tempo (to 82 %), and full from zone 4, Threshold. A step in zone 1 or 2 has a target, but no race against it.
 
 <p align="center">
@@ -295,7 +322,7 @@ hard you pull from the start to the end of each stroke.
   <img src="docs/webserver/web-power-zone.png" width="620" alt="Rowing page during a step at 75 % of the FTP: power in zone 3, below it the seven zones, a bar that shows how much of the zone is used, and Tempo, 15 W to zone 4; the same for the heart rate">
 </p>
 
-- **Your zone:** below power and heart rate you see Garmin's zones (seven for power, five for heart rate) and in which one you row. The
+- **Your zone:** below power and heart rate you see your zones (seven for power, five for heart rate) and in which one you row. The
   bar below them is your zone alone: it fills up from the start of the zone to the next one. Below it stand the name and the room that
   is left, for example "Tempo, 15 W to zone 4". Power needs your FTP and takes the average of the last 10 seconds, heart rate needs your
   max heart rate.
@@ -314,7 +341,7 @@ hard you pull from the start to the end of each stroke.
 </p>
 
 **The summary** shows your result, whether it is a new record, your last three of the same kind, and these tabs:
-**Fitness** (an estimated VO2max), **Heart rate**, **Power**, **Stroke** and **Pull and recovery**. For the VO2max
+**Fitness** (an estimated VO2max), **Heart rate**, **Power**, **Stroke**, **Pull and recovery** and **Level**. For the VO2max
 PiRowFlo needs your weight and sex under [Athletes](#athletes), and a Distance or Time training of at least 4 minutes
 and 1.000 m rowed to its end. It takes the average power of your equal 2.000 m time, and there is one formula for men
 and one for women. The page names the one it used, marked with an asterisk (*):
@@ -325,6 +352,19 @@ and one for women. The page names the one it used, marked with an asterisk (*):
 | Women | 8.8 × W + 1631 | [Klusiewicz and Faff 2003](https://www.researchgate.net/publication/47619695_Indirect_methods_of_estimating_maximal_oxygen_uptake_on_the_rowing_ergometer), Indirect methods of estimating maximal oxygen uptake on the rowing ergometer |
 
 Divided by your weight, that is the ml/kg/min on the page.
+
+**Level** comes after a Distance training rowed to its end. It shows your distance and time, and a link to
+[Rowing Level](https://rowinglevel.com/), where you type them in to see how good your time is for your sex, age and weight.
+Its levels are for the Concept2 RowErg. A SmartRow compares well with it. The S4 counts more metres, about 10.6 % in
+[one test](https://www.reddit.com/r/Rowing/comments/dtm8v7/) with both on the same rower, so after a row with the S4 the page shows an
+estimate of your time with a SmartRow. Your rower can differ, and the training itself keeps the S4's own numbers.
+
+The link is there with the kind permission of Michael Clark, founder of Strength Level, the makers of Rowing Level (December 2026).
+Thank you! The permission is for the link: PiRowFlo holds none of their levels or tables.
+
+<p align="center">
+  <img src="docs/webserver/web-level.png" width="620" alt="Summary, Level: 5.000 m, time as a SmartRow about 23:02, the S4 said 20:49, and the button Compare on Rowing Level">
+</p>
 
 #### Trainer
 
@@ -421,9 +461,19 @@ without rowing. If the SmartRow drops out for a moment, or an app sends a reset,
   <img src="docs/webserver/web-trainings.png" width="720" alt="Trainings page: the list and one training beside it">
 </p>
 
+<p align="center">
+  <img src="docs/webserver/web-trainings-rower.png" width="720" alt="Trainings page with two rowers: the name of the rower stands below each training">
+</p>
+
 - **On top:** what you rowed in the last 7 days, in the last 30 days and in total.
 - **Find a training:** filter by kind and by week or month, and sort by newest, distance, pace or TSS.
 - **The name** is the one you saved the training under. Without one you see what it was, such as "HIIT, 8 x 1 min".
+- **Just row or External app:** a training without a set distance or time is called **External app** when an app or watch was
+  connected over Bluetooth and you started nothing on the Rowing page. All others are called **Just row**. The details
+  show the name of the app. A watch on ANT+ only listens, so PiRowFlo can't see it.
+- **The rower** stands below the name when you row on more than one, and always beside the date of an open training.
+- **Not counted** below the date: the rower has **Count in Progress** off ([Devices](#devices)), so the training is left out of
+  Progress, FTP, VO2max and your records. Switch it on, and the mark is gone.
 - **Your records** have a ★: the best training of each set distance or time. Choose **Records** instead of **All kinds** to
   see only them.
 - **Click a training** to see it beside the list. **Details** opens the full page with graphs of pace, power, force,
@@ -502,34 +552,106 @@ Tap the name at the top right to say who rows now. **Edit athletes** at the end 
 | FTP (the power you can hold for about an hour) | power zones, normalized power, IF and TSS, and [targets](#rowing) in % of it |
 | Weight and sex | the VO2max estimate |
 | Height | how long your strokes should be, for the [trainer](#trainer) |
-| Heart rate strap | PiRowFlo picks this athlete by itself when the strap is connected |
+| ANT+ strap, Bluetooth strap | PiRowFlo picks this athlete by itself when the strap is connected. A strap that sends both ways can be set in both |
 
 **Select** says who rows now. **Guest** is for visitors: basic FIT file, no zones.
 
 ### Devices
 
-Save your rower and your heart rate strap, so PiRowFlo always takes the right one.
+PiRowFlo remembers your rowers, like a phone remembers Wi-Fi networks. Pick the one you row on, and it connects to that
+one and no other.
 
 <p align="center">
-  <img src="docs/webserver/web-devices.png" width="720" alt="Devices page: saved rowers and which one to use">
+  <img src="docs/webserver/web-devices.png" width="720" alt="Devices page: the list of rowers, with the chosen one and its sensors beside it">
 </p>
 
-1. Tap **Rower** or **Heart rate strap** at the top.
-2. Wake the rower with a pull, or put on the strap, and press **Scan**. It takes 30 seconds and needs the connection
-   stopped (**Stop and scan** does both). What it finds is shown at once, and the same button cancels the scan.
-3. Save the device you want. **Edit** gives it a name, makes it the default or removes it.
-4. Choose which one to use: **Auto** takes the first one it finds, **Favourites** your saved ones first, **Only the
-   default** waits for the one with the star.
+**Known rowers** (tap **Currently selected rower** at the top):
 
-For the heart rate you can also choose where it comes from: the rower, the ANT+ strap, or Auto (the rower first, then the
-strap). A strap needs the ANT+ stick and the ANT+ output switched on. Changes apply at the next start.
+1. Wake the rower with a pull and tap **Add a rower**. PiRowFlo looks around for 30 seconds and shows what it finds at once:
+   what it probably is, with a picture if there is one, what it sends, and which one is closest to you. An S4 or a PM5 on the USB cable is listed too.
+2. Tap **Add** next to yours. PiRowFlo only asks when there is a choice: a Concept2 can use Bluetooth, the USB cable or ANT+,
+   and an S4 and a SmartRow may be on the same rower. The rower gets a name, which you can change, and is chosen at once.
+3. Next time, tap the rower you row on. Its sensors and settings open at once.
+
+How PiRowFlo talks to the rower, and where the data goes, you set on [Connections](#connections).
+
+<p align="center">
+  <img src="docs/webserver/web-another-rower.png" width="720" alt="Devices page: rowers found around you, each with what it probably is and what it sends">
+</p>
+
+- **Not in the list?** **Add it by hand**: give it a name, choose its model and tick the sensors it has. Only those that fit the model
+  are listed; for a rower that isn't in the list of models, choose "Another model". PiRowFlo takes the first sensor of that kind it finds, and remembers it once you have rowed.
+- **Location**: if you like, write down where the rower is, for example "At home" or the name of a hotel. It shows below its name
+  and you can change it at any time. It stays on your Pi.
+- **Only once, for example in a hotel?** Tap it and **Forget this rower** afterwards. Its trainings stay.
+
+<p align="center">
+  <img src="docs/webserver/web-new-rower.png" width="560" alt="A new rower by hand: its name, its model, where it is and its sensors">
+</p>
+
+**Connection** has a drawing of the rower you tapped, if there is one, and its sensors. An S4, a SmartRow and a tablet that sends the data on can all be on
+one rower. **Add a sensor** adds one, or moves it over from another rower. It only offers what fits:
+
+| Rower | What can be on it | Not supported yet |
+|---|---|---|
+| WaterRower | S4 Monitor, SmartRow, a tablet that passes the SmartRow on (FTMS) | SmartRow handle, WaterRower's Power Handle, an S4 on a serial cable |
+| Concept2 | Bluetooth, USB cable, ANT+ | |
+| Another known rower | its own Bluetooth | |
+
+<p align="center">
+  <img src="docs/webserver/web-add-sensor.png" width="720" alt="Devices page: add a sensor to a WaterRower, only what fits is offered">
+</p>
+
+**Known sensors** has them all in one drop-down, so you can add one that is switched off or not nearby: PiRowFlo takes the first one of that
+kind it finds, and remembers it once you have rowed. What is on the rower already or isn't supported yet is grey.
+
+With no sensor saved, PiRowFlo takes the first rower it finds.
+
+**Options for this rower**:
+
+- **Count in Progress**: the numbers of two rowers often don't compare. Switch it off, and the trainings of
+  that rower are still saved, but don't count for Progress, FTP and VO2max, and are never a record. This also goes for the
+  trainings it already has, and you can change it back at any time.
+- **Maintenance**: [reminders](#maintenance) for this rower only, off until you turn them on.
+
+<p align="center">
+  <img src="docs/webserver/web-second-rower.png" width="720" alt="Devices page: a rower that doesn't count in Progress, with Maintenance off">
+</p>
+
+**Known heart rate straps** (tap **Currently selected heart rate strap** at the top) work in the same way: tap the one you wear, and
+PiRowFlo connects to that one and no other. It reads two kinds:
+
+- **Bluetooth:** any strap, armband or watch that sends its heart rate in the standard way. It needs no extra hardware.
+- **ANT+:** needs the ANT+ stick and the ANT+ output switched on.
+
+<p align="center">
+  <img src="docs/webserver/web-straps.png" width="720" alt="Devices page: the list of heart rate straps, with the chosen one and its options beside it">
+</p>
+
+<p align="center">
+  <img src="docs/webserver/web-add-strap.png" width="720" alt="Devices page: heart rate straps found over Bluetooth and ANT+">
+</p>
+
+- **Add a strap**: put it on first. PiRowFlo looks around for 30 seconds; **Add** saves the strap and selects it. A strap
+  that sends both ways is listed twice, choose either. Many straps take only one or two Bluetooth connections, so close the app on your
+  phone if yours isn't found. An ANT+ strap can also be **added by hand** with its number.
+- **First strap found** takes any strap. Choose it when several people row here: each strap picks its [athlete](#athletes).
+- **No strap yet?** PiRowFlo takes the first one it finds and remembers it once you have rowed.
+- **Heart rate from**: the rower, the strap, or Auto (the rower first, then the strap).
+
+A scan and another rower or strap need the connection stopped. Changes apply at the next start.
 
 ### Maintenance
 
-Off until you turn it on under **System**. It reminds you to look after the rower, by distance or by time.
+Off until you turn it on for a rower, on the [Devices](#devices) page. It reminds you to look after that rower,
+by distance or by time. A rower without it still counts its metres.
 
 <p align="center">
   <img src="docs/webserver/web-maintenance.png" width="720" alt="Maintenance page: drawing of the rower with the state of its parts">
+</p>
+
+<p align="center">
+  <img src="docs/webserver/web-maintenance-water.png" width="720" alt="Maintenance page of a water rower of another brand, with its own drawing">
 </p>
 
 - **Tap a part** in the drawing to see when it is due, and **Done** when you did it. **Change intervals** sets how often,
@@ -545,12 +667,12 @@ Off until you turn it on under **System**. It reminds you to look after the rowe
 - **Water:** note the date of each water change (it goes by date, not by metres), the level and the chlorine tablets.
   Dyed water gets a reminder after 12 months.
 - **Lifetime:** everything rowed on this rower. You can add what was rowed before PiRowFlo.
-- **More than one rower:** add it under **Edit**, and say which connection belongs to which rower. Then the name at the top
-  left is a drop-down: tap it to see another rower. A line below the name tells you when a rower you are not looking at
-  needs care, except for the checks that are due every week.
+- **More than one rower:** when it is on for two or more, the name at the top left is a drop-down: tap it to see another
+  rower. A line below the name tells you when a rower you are not looking at needs care, except for the checks that are due
+  every week.
 
 <p align="center">
-  <img src="docs/webserver/web-rowers.png" width="720" alt="Maintenance page with three rowers: the list under the rower's name shows what is due on each one">
+  <img src="docs/webserver/web-rowers.png" width="720" alt="Maintenance page with two rowers: the list under the rower's name shows what is due on each one">
 </p>
 
 When something is due, the Connections page shows a short note.
@@ -566,6 +688,20 @@ When something is due, the Connections page shows a short note.
   31 Dec 2026 or Dec 31, 2026.
 - **Screensaver** sets when the [small screen](#oled-screen) dims and shows the turning rower: after 1, 5, 10 or 30
   minutes, or never.
+- **Travel access point** is for a place where the Pi knows no Wi-Fi, such as a hotel gym, and works without the small screen.
+  Switch it on and choose a password before you leave. After 2 minutes without a network the Pi makes its own Wi-Fi
+  `PiRowFlo`: connect to it and open `http://10.42.0.1`. It has no internet. While nobody is connected, the Pi looks every
+  10 minutes whether a Wi-Fi it knows is back, and then goes back to it. [Access point](#oled-screen) on the small screen
+  uses the same password.
+- **The time without internet:** the Pi has no clock with a battery. Where it has no internet, for example on its own
+  Wi-Fi, it takes the time from the phone, tablet or computer that opens the page, so your trainings get the right date.
+  This happens by itself, but never while you row. **Time** under About this Pi shows where the time comes from. If the
+  small screen shows "Time not set", open the page once before you row.
+
+<p align="center">
+  <img src="docs/webserver/web-time.png" width="516" alt="About this Pi on the System page: the time comes from the phone or computer">
+</p>
+
 - **Power cut protection** saves the running session every 30 seconds. After a power cut it is in your trainings when the
   Pi starts again.
 - **Backup:** **Download backup** saves everything in one ZIP file: trainings, your own trainings, athletes,
@@ -577,6 +713,10 @@ When something is due, the Connections page shows a short note.
 - **Shut down** switches the Pi off safely. Do this before you unplug it.
 - **About this Pi** shows the address, the Bluetooth and ANT+ sticks and the version. **Log** shows what PiRowFlo is
   doing, and **Copy** copies it for a bug report.
+
+<p align="center">
+  <img src="docs/webserver/web-travel-access-point.png" width="516" alt="Travel access point on the System page: the switch and the password">
+</p>
 
 ## FTMS rowers
 
@@ -591,6 +731,7 @@ whatever the brand, and sends its data on to your apps and your watch.
 | Other FTMS rowers | not tested yet |
 
 If you try one, please [tell us how it went](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md).
+Does yours not work? [Request your rower](#request-your-rower).
 
 1. **Wake the rower:** switch on its monitor or pull the handle, and turn on Bluetooth if it has a setting for it. Close
    other apps that are connected to the rower.
@@ -606,7 +747,7 @@ Good to know:
   example from Sole, Spirit, Xterra and Xebex. These take about 10 seconds longer to find.
 - PiRowFlo only reads from the rower. It doesn't change its settings or set it back to 0. Only a rower that stays
   silent after connecting gets a start command.
-- The heart rate comes from the rower if it sends one, otherwise from an ANT+ strap.
+- The heart rate comes from the rower if it sends one, otherwise from your heart rate strap (Bluetooth or ANT+).
 - If the connection is lost, PiRowFlo searches again while your apps stay connected.
 - FTMS has no force curve. That needs a SmartRow connected directly, or a [Concept2 PM5](#concept2-pm5).
 - A USB Bluetooth dongle is recommended: it talks to the rower while the built-in Bluetooth serves the apps.
@@ -682,7 +823,7 @@ With the OLED screen HAT (installed with `--screen`) you can do the same on the 
   [Connections](#connections)). While you row, pressing it twice ends and saves the session.
 - **KEY2** stops PiRowFlo and saves the session first.
 - **KEY3** and then KEY3 again restarts the Pi; KEY3 and then KEY2 shuts it down.
-- **Joystick left/right** switches between Home, Training, Input / Output and Connections. On Training and
+- **Joystick left/right** switches between Home, Training, Input / Output, Connections and Access point. On Training and
   Input / Output, move up/down to highlight and press to select.
 - **Training** sets the next session: the last one again, Just row, a distance, a time, HIIT or a pyramid. Own
   steps are set on the web page; the small screen shows them while you row and can start the last one again. It also
@@ -692,6 +833,11 @@ With the OLED screen HAT (installed with `--screen`) you can do the same on the 
 - **Home** shows the status and the IP address, and the live data while you row. After a pause of 60 s it
   shows a summary of the workout.
 - **Connections** shows the rower, Bluetooth and ANT+ status, like the web page.
+- **Access point** (joystick left from Home) lets the Pi make its own Wi-Fi, for a place without a network it knows.
+  Press the joystick straight in to turn it on, connect your phone, tablet or laptop to the Wi-Fi `PiRowFlo` with the password on the screen, and
+  open `http://10.42.0.1`. This Wi-Fi has no internet; if your phone asks, stay connected. The password stays the same
+  next time. Press the joystick again to turn it off. With one Wi-Fi adapter the Pi leaves the network it is on, so it asks for a
+  second press; it goes back when you turn the access point off or restart the Pi.
 - **The screensaver** starts after 5 minutes without use, or the time set on the [System](#system) page. Below the turning
   rower you see the status, the IP address and the time, one after the other. The first press only wakes the screen. A joystick
   press on Home starts it at once.
@@ -710,7 +856,7 @@ With the OLED screen HAT (installed with `--screen`) you can do the same on the 
   <tr>
     <td align="center"><img src="docs/Screen/screen-settings.png" width="200"><br><sub>Input / Output page</sub></td>
     <td align="center"><img src="docs/Screen/screen-connections.png" width="200"><br><sub>Connections: rower, BLE, ANT+</sub></td>
-    <td></td>
+    <td align="center"><img src="docs/Screen/screen-access-point.png" width="200"><br><sub>Access point: the Pi's own Wi-Fi</sub></td>
   </tr>
 </table>
 

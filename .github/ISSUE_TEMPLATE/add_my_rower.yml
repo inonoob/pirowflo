@@ -1,0 +1,72 @@
+name: Add my rower
+description: Your rower does not work with PiRowFlo yet and you would like it to
+title: "[ROWER] <brand and model>"
+labels: ["new rower"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PiRowFlo works with rowers that speak **FTMS**, the Bluetooth standard for fitness machines. Please try yours first: pick **FTMS rower** on the Connections page.
+
+        A rower without FTMS is only looked at if it sends a **force curve** (the force during each pull). For the normal numbers, such as pace, distance and power, please ask the maker for FTMS.
+
+        Look here first if your rower already has an [open request](https://github.com/inonoob/pirowflo/issues?q=is%3Aissue+label%3A%22new+rower%22). A request is a wish, not a promise.
+
+  - type: dropdown
+    id: ftms
+    attributes:
+      label: 1. Does your rower have standard FTMS Bluetooth?
+      description: In a Bluetooth scanner app such as nRF Connect it shows the service "Fitness Machine" (0x1826).
+      options:
+        - "Yes, but it does not work with PiRowFlo"
+        - "No"
+        - "I don't know"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: force_curve
+    attributes:
+      label: 2. Does the maker's own app show a force curve?
+      description: A line that shows how hard you pull during each stroke.
+      options:
+        - "Yes"
+        - "No"
+        - "I don't know"
+    validations:
+      required: true
+
+  - type: input
+    id: rower
+    attributes:
+      label: 3. Brand and model
+      placeholder: e.g. Example Rower R100
+    validations:
+      required: true
+
+  - type: input
+    id: bluetooth_name
+    attributes:
+      label: 4. Bluetooth name
+      description: The name the rower shows in the scanner app. Replace a serial number at the end with XXXX.
+      placeholder: e.g. ROWER-XXXX
+
+  - type: dropdown
+    id: test
+    attributes:
+      label: 5. Can you test?
+      description: You would install a trial version on your Raspberry Pi, row a few minutes and send the log.
+      options:
+        - "Yes"
+        - "Maybe, with some help"
+        - "No"
+    validations:
+      required: true
+
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: |
+        For example a picture of the force curve in the maker's app, or the log (press Copy on the Log card of the System page).
+        Everything here is public: please remove Bluetooth addresses, serial numbers and names of people first.

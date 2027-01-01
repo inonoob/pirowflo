@@ -152,7 +152,7 @@ def small_line(v):
 def cells(d, fonts, v):
     """The bottom row: strokes/min, metres, watts and, when it is known, the heart rate."""
     row = [("%d" % round(v.get("spm") or 0), "spm"), (distance_text(v.get("distance_m")), "m"),
-           ("%d" % (v.get("watts") or 0), "W")]
+           ("%d" % v["watts"] if v.get("watts") else "-", "W")]
     edges = [0, 43, 86, 129]
     if v.get("heart_rate"):
         row.append(("%d" % v["heart_rate"], "bpm"))
@@ -201,7 +201,7 @@ def summary(d, fonts, s):
     d.rectangle((0, 0, 127, 10), fill=1)
     ctext(d, 1, "New record!" if s.get("record") else "Workout done", fonts.px(), fill=0)
     rows = [("Time", mmss(s["elapsed_s"])), ("Distance", "%d m" % s["distance_m"]),
-            ("Avg pace", pace_text(s["avg_pace_s"])), ("Avg power", "%d W" % s["avg_watts"])]
+            ("Avg pace", pace_text(s["avg_pace_s"])), ("Avg power", "%d W" % s["avg_watts"] if s["avg_watts"] else "-")]
     for i, (k, value) in enumerate(rows):
         y = 14 + i * 12
         d.text((3, y), k, font=fonts.px(), fill=1)
@@ -349,6 +349,30 @@ def connections(d, fonts, conns, running):
             # "on air" alone; with hints just the hints, so "watch + HR" fits the line
             text, ok = " + ".join(extras) if extras else "on air", True
         status_row(d, fonts, y, "ANT+", ok, text)
+
+
+def access_point(d, fonts, ap, busy, ip):
+    """The Pi's own Wi-Fi: what to type on the phone while it is on, else how to turn it on."""
+    d.rectangle((0, 0, 127, 10), fill=1)
+    d.text((2, 1), "Access point", font=fonts.px(), fill=0)
+    if ap:
+        d.text((114, 1), ICON["wifi"], font=fonts.fa(9), fill=0)
+    if busy:
+        ctext(d, 30, busy + "...", fonts.px())
+    elif ap:
+        for y, label, value in ((14, "Wi-Fi", ap["name"]), (27, "Password", ap["password"]), (40, "Open", ap["ip"])):
+            value, f = fit_text(d, fonts, value, 124)       # an own password can need the whole line
+            room = 124 - d.textlength(value, font=f)
+            if d.textlength(label, font=fonts.px(8)) + 4 <= room:
+                d.text((2, y + 1), label, font=fonts.px(8), fill=1)
+            rtext(d, 126, y + (1 if f.size < 10 else 0), value, f)
+        d.line((0, 52, 127, 52), fill=1)
+        ctext(d, 55, "Press joystick: turn off", fonts.px(8))
+    else:
+        ctext(d, 17, "Press joystick", fonts.px())
+        ctext(d, 30, "to turn it on", fonts.px())
+        d.line((0, 46, 127, 46), fill=1)
+        ip_line(d, fonts, 51, ip, x1=W)
 
 
 ROWER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saver", "rower.png")

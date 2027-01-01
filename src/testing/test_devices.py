@@ -41,11 +41,12 @@ def test_save_rename_default_remove():
     assert data["saved"][0]["nick"] == "My tablet"
     data = devices.rename(first["id"], "", path=path)
     assert data["saved"][0]["nick"] == "Android Tablet"  # empty name -> device name
-    data = devices.set_default(second["id"], path=path)
+    data = devices._change(lambda data: [d.update(default=d["id"] == second["id"]) for d in data["saved"]], path)
     assert [d["default"] for d in data["saved"]] == [False, True]
     data = devices.remove(second["id"], path=path)
     assert len(data["saved"]) == 1 and data["saved"][0]["default"]  # default moves on
-    assert devices.forget_all(path=path)["saved"] == []
+    devices.add("hr", ant_number=12345, path=path)
+    assert [d["kind"] for d in devices.remove("hr-12345", path=path)["saved"]] == ["ftms"]
 
 
 def test_one_default_per_kind():
@@ -65,8 +66,8 @@ def test_bad_input():
             continue
         raise AssertionError(args)
     try:
-        devices.set_mode("rower", "sometimes", path=path)
-        raise AssertionError("bad mode accepted")
+        devices.choose("rower", None, path=path)
+        raise AssertionError("the rower is chosen in maintenance.json")
     except ValueError:
         pass
     try:
@@ -130,7 +131,7 @@ def test_chooser_manual_without_default_is_auto():
 
 
 def test_hr_plan():
-    assert devices.hr_plan(store("fav", ("hr", 12345))) == ("fav", 12345)
+    assert devices.hr_plan(store("fav", ("hr", 12345))) == ("manual", 12345)      # a file from before
     assert devices.hr_plan(store("manual", ("hr", 12345))) == ("manual", 12345)
     assert devices.hr_plan(store("auto", ("hr", 12345))) == ("auto", 0)
     assert devices.hr_plan(store("manual")) == ("manual", 0)
@@ -164,14 +165,45 @@ def hr_channel(data):
     return hr, dongle, clock
 
 
-def test_hr_favourites_falls_back_to_any_strap():
-    hr, dongle, clock = hr_channel(store("fav", ("hr", 12345)))
-    assert dongle.opened == [12345]
+def test_hr_waits_for_the_chosen_strap():
+    hr, dongle, clock = hr_channel(store("manual", ("hr", 12345)))
     hr.tick()
-    clock.t = devices.HR_FALLBACK_S + 1
+    clock.t = 1000
     hr.tick()
-    assert dongle.opened == [12345, 0]
-    assert ("unassign", 1) in dongle.written
+    assert dongle.opened == [12345] and not dongle.written
+
+
+def test_strap_is_chosen_like_a_rower():
+    path = tmpfile()
+    data = devices.add_chosen("hr", ant_number=12345, name="Strap one", path=path)
+    data = devices.add_chosen("hr", ant_number=12346, name="Strap two", path=path)
+    assert devices.hr_plan(data) == ("manual", 12346)
+    data = devices.choose("hr", "hr-12345", path)
+    assert devices.hr_plan(data) == ("manual", 12345) and [d["default"] for d in data["saved"]] == [True, False]
+    data = devices.choose("hr", None, path)                    # "First strap found"
+    assert devices.hr_plan(data) == ("auto", 0) and len(data["saved"]) == 2
+    for which, dev_id in (("rower", "hr-12345"), ("hr", "hr-1")):
+        try:
+            devices.choose(which, dev_id, path)
+        except ValueError:
+            continue
+        raise AssertionError(dev_id)
+    data = devices.remove("hr-12346", devices.choose("hr", "hr-12346", path) and path)
+    assert devices.hr_plan(data) == ("manual", 12345)          # the other one is left
+
+
+def test_the_first_strap_is_remembered(monkeypatch):
+    from adapters.trainings import recorder
+    path = tmpfile()
+    monkeypatch.setattr(devices, "DEVICES_FILE", path)
+    monkeypatch.setattr(connstatus, "_ant", dict(connstatus._ant, hr_mode="manual", hr_number=12345, hr_maker="Garmin"))
+    rec = recorder.Recorder([], "s4", [])
+    rec.remember_devices()
+    assert [(d["id"], d["name"], d["default"]) for d in devices.load()["saved"]] == [
+        ("hr-12345", "Garmin HR strap #12345", True)]
+    connstatus._ant["hr_number"] = 12346                       # there is one now: another isn't added
+    rec.remember_devices()
+    assert len(devices.load()["saved"]) == 1
 
 
 def test_hr_reads_paired_number_and_maker():
@@ -186,7 +218,7 @@ def test_hr_reads_paired_number_and_maker():
     assert snap["hr_number"] == 12345 and snap["hr_maker"] == "Polar"
     clock.t = 1000
     hr.tick()
-    assert dongle.opened == [0]  # Auto never reopens
+    assert dongle.opened == [0]
 
 
 def test_seen_list_newest_first():
@@ -224,7 +256,7 @@ def test_tablet_saved_by_name_and_found_under_a_new_address():
     data = devices.add("sr", PULLEY, name="SmartRow", address_type="random", path=path)
     assert data["saved"][1]["match"] == "address" and data["saved"][1]["id"] == "sr-cc1122334455"
     for mode in ("fav", "manual"):
-        devices.set_mode("rower", mode, path=path)
+        devices._change(lambda data: data["modes"].__setitem__("rower", mode), path)
         ch = devices.RowerChooser("ftms", devices.load(path))
         assert ch.offer("71:00:00:00:00:09", "Android Tablet")          # new address, same name
         assert not ch.offer("71:00:00:00:00:0A", "Other Tablet")

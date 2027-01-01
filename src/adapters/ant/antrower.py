@@ -233,7 +233,7 @@ class RowerChannel:
         if pin:
             self.mode, self.number, wanted = "pinned", int(pin), ["#" + pin]
         else:
-            data = devices.load() if data is None else data
+            data = devices.load_for("fec") if data is None else data
             self.mode, targets = devices.rower_targets("fec", data)
             self.number = int(targets[0]["address"]) if targets else 0
             wanted = [d["nick"] for d in targets[:1]]
@@ -351,7 +351,7 @@ def listen(dongle, decoder):
             rower.message(msg_id, channel, info)
             if hr.message(msg_id, channel, page, info):
                 connstatus.ant_heard(hr=True)
-                if page & 0x7F in (0, 1, 2, 3, 4, 5, 6, 7):
+                if page & 0x7F in (0, 1, 2, 3, 4, 5, 6, 7) and not connstatus.ble_strap_used():
                     decoder.external_heart_rate(dongle.msgUnpage_Hrm(info)[7])
         rower.tick()
         hr.tick()
@@ -372,7 +372,9 @@ def main(in_q, ble_out_q, ant_out_q):
     reader.start()
     while reader.is_alive():
         while not in_q.empty():
-            in_q.get()                     # "reset_ble": a PM5 can't be set back to 0 by listening
+            parts = in_q.get().split()     # "reset_ble": a PM5 can't be set back to 0 by listening
+            if parts and parts[0] == "hr":                                      # a Bluetooth strap
+                decoder.external_heart_rate(int(parts[1]))
         values = decoder.values()
         ble_out_q.append(deepcopy(values))
         ant_out_q.append(values)

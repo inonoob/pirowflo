@@ -14,10 +14,13 @@ Defaults:
 - Otherwise the BLE server is on the built-in radio (without one, the first adapter),
   and the rower connection on the USB dongle; with only one radio, that radio does both.
 
+- A Bluetooth heart rate strap (hrstrap.py) shares the radio of the rower connection.
+
 Override with environment variables, e.g. in supervisord.conf:
     PIROWFLO_BLE_ADAPTER=hci0
     PIROWFLO_SMARTROW_ADAPTER=hci1
     PIROWFLO_FTMS_ADAPTER=hci1
+    PIROWFLO_HR_ADAPTER=hci1
 """
 
 import glob
@@ -26,6 +29,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 
 logger = logging.getLogger(__name__)
@@ -86,6 +90,28 @@ def smartrow_adapter():
 def ftms_adapter():
     """Adapter name (e.g. 'hci1') for the connection to an FTMS rower or a PM5."""
     return _client_adapter("PIROWFLO_FTMS_ADAPTER", "FTMS rower")
+
+
+def hr_adapter():
+    """Adapter name for the connection to a Bluetooth heart rate strap: the radio of the rower."""
+    return _client_adapter("PIROWFLO_HR_ADAPTER", "Heart rate strap")
+
+
+_search_locks = {}
+
+
+def search_lock(name):
+    """Held during a search: one program can only run one search per radio."""
+    return _search_locks.setdefault(name, threading.Lock())
+
+
+def rower_adapter(interface):
+    """The adapter of the rower connection for an input ("sr", "ftms", "pmble"), None for USB and ANT+."""
+    if interface == "sr":
+        return smartrow_adapter()
+    if interface in ("ftms", "pmble"):
+        return ftms_adapter()
+    return None
 
 
 class AdapterError(Exception):

@@ -314,11 +314,9 @@ def _restore_athletes(theirs, ids, replace):
             if old and not replace:
                 continue
             for other in ours["athletes"]:             # a strap belongs to one athlete
-                if other is not old and a["hr_strap"] and other["hr_strap"] == a["hr_strap"]:
-                    if replace:
-                        other["hr_strap"] = None
-                    else:
-                        a["hr_strap"] = None
+                for key in ("hr_strap", "hr_strap_bt"):
+                    if other is not old and a[key] and other[key] == a[key]:
+                        (other if replace else a)[key] = None
             if old:
                 ours["athletes"][ours["athletes"].index(old)] = a
             else:

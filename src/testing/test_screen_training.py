@@ -18,6 +18,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, SCREEN)
 
 import draw  # noqa: E402
+import system  # noqa: E402
 import training  # noqa: E402
 import ui  # noqa: E402
 from settings import Settings  # noqa: E402
@@ -32,6 +33,10 @@ FONTS = os.path.join(SCREEN, "fonts")
 class Status:
     def __init__(self):
         self.ip, self.program, self.state, self.live = "192.0.2.10", None, "STOPPED", None
+        self.access_point = None
+
+    def refresh_network(self):
+        pass
 
 
 class Info:
@@ -102,6 +107,19 @@ def run(app, ready="tap", state="connected", session="idle", goal=None, interfac
 
 
 PICK_2000 = ("right", "down", "down", "press", "down", "down", "press")
+
+
+def test_warns_when_the_time_is_not_set(app):
+    app.clock = lambda: 100.0
+    assert app.render_spec()[4] is None
+    app.status.clock = "unset"
+    lines = []
+    for app_time in (100.0, 100.0 + ui.LINE_S):
+        app.clock = lambda now=app_time: now
+        lines.append(app.render_spec()[4])
+    assert lines == [None, "Time not set"]
+    app.status.clock = "page"
+    assert app.render_spec()[4] is None
 
 
 def test_pick_while_stopped_waits_for_ready(app):

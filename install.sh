@@ -85,6 +85,8 @@ sudo apt-get install -y \
     libopenjp2-7 \
     libtiff6 \
     rfkill \
+    dnsmasq-base \
+    iw \
     net-tools \
     swig \
     liblgpio-dev

@@ -146,9 +146,8 @@ def activity(summary, records, parts=None, manufacturer=fitfile.MANUFACTURER_WAT
         laps = [dict(lap, trigger=LAP_TRIGGER_MANUAL) for lap in session.part_laps(records, start, parts)]
     else:
         laps = session.laps(records, start)
-    if not summary["max_watts"]:              # a rower that doesn't send power: unknown, not 0 W
-        summary = dict(summary, avg_watts=None, max_watts=None, work_j=None)
-        laps = [dict(lap, avg_watts=None, max_watts=None, work_j=None) for lap in laps]
+    if not summary["max_watts"]:
+        summary, laps = fitfile.without_power(summary, laps)
     used = [f for f in RECORD_FIELDS if any(f[1] in r for r in rows)]
     w = fitfile.FitWriter(EXTRA, {fitfile.RECORD: used, fitfile.SESSION: SESSION_FIELDS})
     w.write(fitfile.FILE_ID, type=4, manufacturer=manufacturer, product=1, time_created=fitfile.fit_time(start))

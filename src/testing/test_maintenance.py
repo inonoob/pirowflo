@@ -83,9 +83,8 @@ def test_one_rower_by_default(path):
     assert r["id"] == "rower-1" and r["name"] == "My rower" and r["odometer_m"] == 6000
     assert r["sensors"] == [{"id": "sr-aabbccddee01", "name": "SmartRow"}, {"id": "s4", "name": "WaterRower S4"}]
     assert r["suggested"] == "waterrower" and r["has_s4"]       # an S4 among the sensors: a WaterRower
-    # a second rower: add it and assign the sensor that is on it
-    m.add_rower("Concept2", path=path)
-    m.assign("s4", "rower-2", path=path)
+    # a second rower, with the sensor that is on it
+    m.add_sensor("s4", "Concept2", m.add_rower("Concept2", path), path=path)
     m.count_session("s4", None, None, 1000, 240, 100, path=path, now=T0 + 30)
     v = m.view(path, now=T0)
     assert {x["id"]: x["odometer_m"] for x in v["rowers"]} == {"rower-1": 6000, "rower-2": 1000}
@@ -94,18 +93,18 @@ def test_one_rower_by_default(path):
     m.select("rower-1", path=path)
     m.count_session("ftms", "CC:00:00:00:00:09", "FTMS rower", 500, 100, 50, path=path, now=T0 + 40)
     assert rower_of(path, "ftms-cc0000000009")["name"] == "My rower"
-    # removing a rower gives its sensors to the other one; the last rower stays
+    # a rower goes with its sensors; the last rower stays
     m.remove("rower-2", path=path)
-    assert rower_of(path, "s4")["name"] == "My rower"
+    assert "s4" not in m.load(path)["rowers"]
     with pytest.raises(ValueError):
         m.remove("rower-1", path=path)
     with pytest.raises(ValueError):
-        m.assign("rower-1", "s4", path=path)
+        m.add_sensor("s4", rower="s4", path=path)
 
 
 def setup_waterrower(path, now=T0):
     m.count_session("s4", None, None, 3000, 720, 300, path=path, now=now)
-    m.set_settings(enabled=True, path=path)
+    m.set_maint("s4", True, path=path)
     m.set_rower("s4", {"type": "waterrower", "model": "original"}, path=path, now=now)
 
 
@@ -469,9 +468,12 @@ def test_dyed_water_is_changed_every_year(path):
 
 def test_note_off(path):
     setup_waterrower(path)
-    m.set_settings(note=False, path=path)
+    m.set_note(False, path=path)
     assert m.due_note(path, now=T0 + 400 * DAY) == []
-    m.set_settings(note=True, enabled=False, path=path)
+    assert m.view(path)["enabled"]
+    m.set_note(True, path=path)
+    m.set_maint("rower-1", False, path=path)
+    assert not m.view(path)["enabled"]
     assert m.due_note(path, now=T0 + 400 * DAY) == []
 
 
@@ -514,7 +516,8 @@ def test_web_actions(path, monkeypatch):
     s = server.maintenance_summary()
     assert (s["enabled"], s["note"], s["due"]) == (False, True, [])
     m.count_session("sr", "AA:BB:CC:DD:EE:01", "SmartRow", 2000000, 0, 0, path=path, now=T0)
-    v = server.maintenance_action("settings", {"enabled": True})
+    server.devices_action("rower_maint", {"rower": "rower-1", "on": True})
+    v = server.maintenance_action("settings", {"note": True})
     assert v["enabled"] and v["rowers"][0]["suggested"] is None and v["rowers"][0]["checks"] == []
     v = server.maintenance_action("rower", {"rower": "sr-aabbccddee01", "type": "magnetic", "evil": 1})
     assert [c["id"] for c in v["rowers"][0]["checks"]] == ["bolts", "seat", "strap", "rail"]
@@ -537,29 +540,37 @@ def test_saved_rowers_from_devices_tab(path, tmp_path):
     devices.add("sr", "CC:11:22:33:44:55", name="SmartRow", nick="Club rower", path=dpath)
     devices.add("ftms", "5A:00:00:00:00:0F", name="Android Tablet", nick="My tablet", path=dpath, match="name")
     devices.add("s4", "ABC123", name="S4 Monitor", path=dpath)
-    # favourites are offered in "Add sensor" (the kind chosen on the Session page first) ...
-    av = m.available("ftms", path=path, extra=[{"id": "s4", "kind": "s4", "name": "S4 Monitor", "source": "usb"},
-                                               {"id": "ftms-cc0000000009", "kind": "ftms", "name": "FTMS rower", "source": "scan"}])
-    assert [(x["id"], x["source"]) for x in av] == [("ftms-name-android-tablet", "favourite"), ("sr-cc1122334455", "favourite"),
-                                                    ("s4", "favourite"), ("ftms-cc0000000009", "scan")]
     v = m.view(path, now=T0, prefer_kind="ftms")
     assert v["sensors"] == [] and v["rowers"][0]["id"] == "rower-1"
-    # ... and become sensors when added to a rower, before any session, with their nicknames
+    # saved devices become sensors when added to a rower, before any session, with their nicknames
     m.add_sensor("ftms-name-android-tablet", path=path)
     m.add_sensor("sr-cc1122334455", path=path)
-    m.add_rower("Concept2", path=path)
-    m.add_sensor("ftms-cc0000000009", "FTMS rower", "rower-2", path=path)
+    m.add_sensor("ftms-cc0000000009", "FTMS rower", m.add_rower("FTMS rower", path), path=path)
     v = m.view(path, now=T0, prefer_kind="ftms")
-    assert [x["name"] for x in v["rowers"][0]["sensors"]] == ["My tablet", "Club rower"]
+    assert [x["name"] for x in v["rowers"][0]["sensors"]] == ["My tablet", "Club rower", "S4 Monitor"]
     assert v["rowers"][1]["sensors"] == [{"id": "ftms-cc0000000009", "name": "FTMS rower"}]
-    assert [x["id"] for x in m.available("ftms", path=path)] == ["s4"]
     with pytest.raises(ValueError):
         m.add_sensor("rower-1", path=path)
-    # a session over a sensor counts on its rower; a sensor removed is offered again
+    # a session over a sensor counts on its rower; its metres stay when the sensor goes
     m.count_session("sr", "CC:11:22:33:44:55", "SmartRow", 2000, 600, 200, path=path, now=T0)
     assert m.view(path, now=T0)["rowers"][0]["odometer_m"] == 2000
     m.remove("sr-cc1122334455", path=path)
-    assert "sr-cc1122334455" in [x["id"] for x in m.available(path=path)]
+    assert m.view(path, now=T0)["rowers"][0]["odometer_m"] == 2000
+
+
+def test_on_for_the_rowers_that_were_set_up(path):
+    """Files from before each rower had its own switch: nothing that was in use goes off."""
+    setup_waterrower(path)
+    m.add_sensor("ftms-aabbcc000002", "Hotel", m.add_rower("Hotel", path), path=path)
+    data = m.load(path)
+    for r in data["rowers"].values():
+        del r["maint"]
+    m.save(data, path)
+    assert {r["name"]: r["maint"] for r in m.view(path)["rowers"]} == {"My rower": True, "Hotel": False}
+    data["enabled"] = False
+    m.save(data, path)
+    assert not any(r["maint"] for r in m.view(path)["rowers"])
+
 
 def test_old_file_with_a_rower_per_input_becomes_one(path):
     """Older versions kept a rower per input (SmartRow and the tablet's FTMS rebroadcast on
@@ -577,25 +588,31 @@ def test_old_file_with_a_rower_per_input_becomes_one(path):
     assert [(r["id"], r["name"], r["odometer_m"], r["type"]) for r in v["rowers"]] == [("rower-1", "My rower", 8000, "waterrower")]
     assert {x["id"]: x["rower"] for x in v["sensors"]} == {
         "sr-aabbccddee01": "rower-1", "ftms-name-android-tablet": "rower-1", "s4": "rower-1"}
-    m.set_settings(enabled=True, path=path)        # the change is kept, and stays the same
+    m.set_note(True, path=path)                    # the change is kept, and stays the same
     assert m.load(path)["rowers"]["rower-1"]["counted_m"] == 8000 and len(m.view(path, now=T0)["rowers"]) == 1
 
 
 def test_rowers_for_the_connections_page(path, tmp_path):
-    """The rowers with the sensors on each; a saved device on no rower yet is with the current one."""
+    """The rowers with the sensors on each; a saved device on no rower yet is with an only rower,
+    with more rowers it has to be added to one."""
     now = T0
     s = m.summary(path, now)
     assert s["enabled"] is False and s["due"] == []
-    assert s["rowers"] == [{"id": "rower-1", "name": "My rower", "type": None, "about": "", "sensors": []}]
+    assert s["rowers"] == [{"id": "rower-1", "name": "My rower", "type": None, "about": "", "sensors": [], "maint": False, "known": None, "place": "", "looks": None, "drawing": "",
+                            "takes": {"kinds": [], "text": "", "own": False, "hand": ["s4", "sr", "pmble", "pmusb", "ftms", "fec"], "later": []}}]
     assert not os.path.exists(path)
     m.set_rower("rower-1", {"type": "waterrower", "model": "original"}, path)
     m.add_sensor("s4", path=path)
-    m.add_rower("Fan rower", path)
+    m.add_sensor("ftms-aabbcc000002", "Fan rower", m.add_rower("Fan rower", path), path=path)
     m.set_rower("rower-2", {"type": "air"}, path)
-    m.add_sensor("ftms-aabbcc000002", rower="rower-2", path=path)
     from adapters import devices
     devices.add("sr", "AA:BB:CC:00:00:01", name="SmartRow", path=m.DEVICES_PATH)
     m.select("rower-1", path)
+    assert [[x["kind"] for x in r["sensors"]] for r in m.summary(path, now)["rowers"]] == [["s4"], ["ftms"]]
+    m.add_sensor("s4", rower="rower-2", path=path)          # moves it
+    assert [[x["kind"] for x in r["sensors"]] for r in m.summary(path, now)["rowers"]] == [[], ["s4", "ftms"]]
+    m.add_sensor("s4", rower="rower-1", path=path)
+    m.add_sensor("sr-aabbcc000001", rower="rower-1", path=path)
     s = m.summary(path, now)
     assert s["current"] == "rower-1"
     assert [(r["name"], r["about"], [x["kind"] for x in r["sensors"]]) for r in s["rowers"]] == [

@@ -490,13 +490,27 @@
     return `<div class="col" style="gap: 10px">${boxes}<div style="display: grid; grid-template-columns: ${w}px 172px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 24px">${graph}<div>${key}</div><div style="grid-row: 1 / 3; grid-column: 3; min-width: 0">${found}</div><div style="grid-row: 2; grid-column: 1 / 3; margin-top: -5px">${early}</div></div></div>`;
   }
 
+  // Rowing Level, a website: only a link, the rower types both numbers in there. v.level: {time, s4: time by the S4, or 0}
+  function levelPage(v, p) {
+    var f = p ? 16 : 18, strong = function (t) { return `<b style="font-weight: 600; color: var(--text)">${t}</b>`; };
+    var link = `<a href="https://rowinglevel.com/" target="_blank" rel="noopener noreferrer" class="nw" style="display: flex; align-items: center; justify-content: center; min-height: ${p ? 48 : 56}px; padding: 0 28px; border-radius: 10px; color: var(--on-fill); background: var(--fill); font-size: ${p ? 18 : 20}px; font-weight: 600; text-decoration: none">Compare on Rowing Level ↗</a>`;
+    var one = function (name, value, unit) { return `<div class="col" style="gap: ${p ? 8 : 12}px"><div style="font-size: ${f}px; color: var(--band-muted)">${name}</div><div class="num" style="font-size: ${p ? 48 : 76}px">${value}${unit ? `<i style="font-size: ${p ? 20 : 30}px; margin-left: 6px; color: var(--band-muted)">${unit}</i>` : ""}</div></div>`; };
+    var mine = title("How good is this time?", p ? 18 : 22) + `<div class="row" style="gap: ${p ? 36 : 56}px">${one("Distance", dots(v.r.target), "m")}${one(v.level.s4 ? "Time as a SmartRow, about" : "Time", clock(v.level.time), "")}</div>` +
+      para(v.level.s4 ? `Your S4 said ${strong(clock(v.level.s4))}. Type these two in on their page, with your sex, age and weight.` : "Type this distance and time in on their page, with your sex, age and weight, to see your level.", f);
+    var notes = para(strong("Tip:") + (v.level.s4 ? " their levels are for the Concept2 RowErg, and a SmartRow compares well with it. The S4 counts about 10.6 % too many metres, so this time is an estimate at the same pace. Your rower can differ." : " their levels are for the Concept2 RowErg. A SmartRow time compares well. The S4 is about 10.6 % too optimistic, and other rowers can differ too."), f) + `<div style="font-size: ${p ? 14 : 15}px; line-height: 1.3; color: var(--band-muted)">Linked with the kind permission of Rowing Level</div>`;
+    return p ? `<div class="col" style="gap: 11px">${mine}${link}${notes}</div>` :
+      `<div style="display: grid; grid-template-columns: 480px minmax(0, 1fr); column-gap: 76px"><div class="col" style="gap: 24px">${mine}</div><div class="col" style="gap: 20px; align-items: flex-start; padding-top: 6px">${link}${notes}</div></div>`;
+  }
+
   function summary(v, p) {
     var r = v.r, h = p ? 18 : 22, fs = p ? 16 : 18, wide = v.W, graphW = v.W - 440 - 2 * v.side, gap = `gap: ${p ? 9 : 14}px`;
     // a phone: all of it fits on the screen, the graphs get the height that is left
-    var room = p ? v.H - 446 : 0, left = function (rest, least) { return Math.max(least, Math.min(270, room - rest)); };
+    var out = v.out ? `<div class="nw" style="font-size: ${p ? 14 : 17}px; line-height: 1.1; font-weight: 600; color: var(--red)">${v.out}</div>` : "";
+    var room = p ? v.H - (out ? 468 : 446) : 0, left = function (rest, least) { return Math.max(least, Math.min(270, room - rest)); };
     var buttons = `<div class="row" style="gap: ${p ? 8 : 12}px">${btn("done", "Done", p ? 17 : 20, p ? 42 : 50, p ? 20 : 34, p ? "" : 'class="go"')}</div>`;
     var colors = `background: ${v.record ? "var(--fill)" : "var(--track)"}; color: ${v.record ? "var(--on-fill)" : "var(--text)"}`;
-    var tabs = `<div class="row fix" style="gap: ${p ? 5 : 8}px; ${p ? "" : "flex-wrap: wrap"}">` + each([["fit", "Fitness"], ["hr", p ? "Heart" : "Heart rate"], ["pw", "Power"], ["st", "Stroke"]].concat(v.pull ? [["pull", p ? "Pull" : "Pull and recovery"]] : [], v.trainer ? [["coach", "Trainer *"]] : []), function (t) { return btn("tab:" + t[0], t[1], p ? 16 : 19, p ? 46 : 48, p ? 0 : 24, pressed(v.tab === t[0]) + (p ? ' class="nw"' : "")); }) + (v.trainer && v.tab === "coach" && !p ? `<span class="fill"></span>${trainerKeys(v.trainer, v.coach, p)}` : "") + `</div>`;
+    var pages = [["fit", "Fitness"], ["hr", p ? "Heart" : "Heart rate"], ["pw", "Power"], ["st", "Stroke"]].concat(v.pull ? [["pull", p ? "Pull" : "Pull and recovery"]] : [], v.trainer ? [["coach", "Trainer *"]] : [], v.level ? [["level", "Level"]] : []);
+    var tabs = `<div class="row fix" style="gap: ${p ? 5 : 8}px; ${p ? "" : "flex-wrap: wrap"}">` + each(pages, function (t) { return btn("tab:" + t[0], t[1], p ? pages.length > 6 ? 14 : 16 : 19, p ? 46 : 48, p ? 0 : 24, pressed(v.tab === t[0]) + (p ? ' class="nw"' : "")); }) + (v.trainer && v.tab === "coach" && !p ? `<span class="fill"></span>${trainerKeys(v.trainer, v.coach, p)}` : "") + `</div>`;
     var section = function (name, body, small) { return `<div class="col" style="${gap}; min-width: 0">${title(name, h)}${body}</div>`; };
     var none = function (text) { return para(text, fs); };
     var body;
@@ -521,6 +535,8 @@
         var curve = section("Power curve, best average (W)", p ? powerCurve(r, 15, wide - 44, left(250, 88)) : powerCurve(r, 17, 660, 225));
         body = p ? `<div class="col" style="gap: 13px">${zones}${curve}</div>` : `<div style="display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 56px">${curve}${zones}</div>`;
       }
+    } else if (v.tab === "level" && v.level) {
+      body = levelPage(v, p);
     } else if (v.tab === "pull" && v.pull) {
       body = pullPage(v.pull, p, room);
     } else if (v.tab === "coach" && v.trainer) {
@@ -539,17 +555,17 @@
     var lastW = v.last3.length ? 12 + 6.9 * most("day") + 9 + 22 * Math.max.apply(null, v.last3.map(function (w) { return ems(bare(w.value)); })) + 9 + 7.4 * most("shift") : 0;
     var bigSize = Math.max(34, Math.min(v.big.length > 7 ? 52 : 64, Math.floor((wide - 44 - lastW) / ems(v.big))));
     // a phone: one band with the result, the date and Done, then all nine numbers in the same size
-    if (p) return `<div class="col fix" style="height: 162px; padding: 10px 22px 12px; box-sizing: border-box; justify-content: space-between; ${colors}"><div class="spread" style="align-items: center"><div class="nw" style="font-size: 19px; font-weight: 600; display: flex; align-items: center; gap: 10px">${v.record ? MEDAL : ""}${v.plan ? `<span style="line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis">${v.short}<small style="display: block; font-size: 15px; font-weight: 400">${v.plan}</small></span>` : v.short}</div>${buttons}</div>` +
+    if (p) return `<div class="col fix" style="height: ${out ? 184 : 162}px; padding: 10px 22px 12px; box-sizing: border-box; justify-content: space-between; ${colors}"><div class="spread" style="align-items: center"><div class="nw" style="font-size: 19px; font-weight: 600; display: flex; align-items: center; gap: 10px">${v.record ? MEDAL : ""}${v.plan ? `<span style="line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis">${v.short}<small style="display: block; font-size: 15px; font-weight: 400">${v.plan}</small></span>` : v.short}</div>${buttons}</div>` +
       `<div class="spread" style="align-items: center; gap: 12px"><div class="num" style="font-size: ${bigSize}px; margin-left: -2px">${v.big}</div><div class="nw" style="display: grid; grid-template-columns: repeat(3, auto); align-items: baseline; gap: 4px 9px; line-height: 1">` +
       each(v.last3, function (w) { return `<span style="font-size: 14px">${w.day}</span><span class="num" style="font-size: 22px; text-align: right">${bare(w.value)}</span><span style="font-size: 14px; text-align: right">${bare(w.shift)}</span>`; }) + `</div></div>` +
-      `<div class="spread nw" style="font-size: 16px; line-height: 1.1; gap: 12px"><b style="font-weight: 600">${v.push}</b><h1 style="font-size: 16px; font-weight: 400">${v.heading}</h1></div></div>` +
+      `<div class="spread nw" style="font-size: 16px; line-height: 1.1; gap: 12px"><b style="font-weight: 600">${v.push}</b><h1 style="font-size: 16px; font-weight: 400">${v.heading}</h1></div>${out}</div>` +
       `<div class="fix nw" style="padding: 14px 22px 16px; display: grid; grid-template-columns: auto auto auto; justify-content: space-between; gap: 13px 10px">` +
       each([["Average pace", clock(r.pace_s), "/500 m"], ["Stroke rate", rate, "spm"], ["Calories", dots(r.kcal), "kcal"],
         ["Average power", r.watts || dash, "W"], ["Peak power", r.max_watts || dash, "W"], ["Power per kg", v.kg || dash, "W/kg"],
         ["Average heart", r.hr || dash, "bpm"], ["Peak heart", r.max_hr || dash, "bpm"], ["Watts per beat", v.beat || dash, "W/bpm"]], function (k) {
         return `<div class="col" style="gap: 5px"><div class="lab" style="font-size: 15px; line-height: 1">${k[0]}</div><div class="num" style="font-size: 32px">${k[1]}<i style="font-size: 16px; margin-left: 5px">${k[2]}</i></div></div>`; }) + `</div>` +
       `<div class="band fix" style="padding: 14px 22px 0" data-tabs>${tabs}</div><div class="band fill scroll" tabindex="0" aria-label="More results" style="padding: 14px 22px 12px">${body}</div>`;
-    return `<div class="spread fix" style="height: 62px; padding: 0 ${v.side}px; align-items: center"><h1 style="font-size: 26px">${v.heading}${v.plan ? `<span class="soft" style="font-weight: 400; margin-left: 20px">${v.plan}</span>` : ""}</h1>${buttons}</div>` +
+    return `<div class="spread fix" style="height: 62px; padding: 0 ${v.side}px; align-items: center"><div class="col" style="gap: 3px"><h1 style="font-size: 26px${out ? "; line-height: 1" : ""}">${v.heading}${v.plan ? `<span class="soft" style="font-weight: 400; margin-left: 20px">${v.plan}</span>` : ""}</h1>${out}</div>${buttons}</div>` +
       `<div class="fix spread" style="height: 184px; padding: 0 ${v.side}px; align-items: center; gap: 40px; ${colors}"><div class="col nw" style="gap: 16px"><div style="font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; align-items: center; gap: 14px">${v.record ? MEDAL : ""}${v.long}</div><div class="num" style="font-size: 132px; margin-left: -5px">${v.big}</div></div><div class="fix" style="width: 500px; line-height: 1.15">` +
       (v.last3.length ? `<div class="col" style="gap: 10px">${title(v.lastName, 22)}` + each(v.last3, function (w) { return `<div class="nw" style="display: grid; grid-template-columns: 150px 160px minmax(0, 1fr); align-items: baseline; font-size: 22px"><span>${w.day}</span><span class="num" style="font-size: 38px">${w.value}</span><span>${w.diff}</span></div>`; }) + `</div>` :
         `<div class="col" style="gap: 12px"><div style="font-size: 40px; font-weight: 600">${v.push}</div><div style="font-size: 25px">${v.pushLine}</div></div>`) + `</div></div>` +

@@ -113,6 +113,36 @@ user=root
 command=poweroff
 autostart=false
 
+; the Pi's own Wi-Fi: switched on the small screen, or by itself without a network (System page). root: only it may change the network.
+[program:access_point_on]
+user=root
+command=#PYTHON3# #REPO_DIR#/src/adapters/hotspot.py on
+autostart=false
+autorestart=false
+startsecs=0
+
+[program:access_point_emergency]
+user=root
+command=#PYTHON3# #REPO_DIR#/src/adapters/hotspot.py emergency
+autostart=false
+autorestart=false
+startsecs=0
+
+[program:access_point_off]
+user=root
+command=#PYTHON3# #REPO_DIR#/src/adapters/hotspot.py off
+autostart=false
+autorestart=false
+startsecs=0
+
+; the time of the phone that opens the page, for a Pi without internet (adapters/clock.py). root: only it may set the clock.
+[program:clock_from_page]
+user=root
+command=#PYTHON3# #REPO_DIR#/src/adapters/clock.py set
+autostart=false
+autorestart=false
+startsecs=0
+
 ; root, because install.sh needs it and nobody can type a password for sudo here.
 ; updater.py runs git as the owner of the folder, install.sh pip.
 [program:update_PiRowFlo]

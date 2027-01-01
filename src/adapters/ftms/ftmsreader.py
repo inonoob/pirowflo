@@ -22,6 +22,9 @@ Heart Rate service (the ComModule advertises one). Normally nothing is written t
 rowers send nothing until they are told to start: when no Rower Data came for START_AFTER_S after
 connecting, "request control" and "start or resume" are written once to the Fitness Machine
 Control Point (0x2AD9), if the rower has one.
+
+Rowers with the Sportstech protocol ("EW-ST-...") have no FTMS at all. They are found by name too,
+and sportstech.py turns their own messages into Rower Data.
 """
 
 import logging
@@ -33,6 +36,7 @@ import dbus
 import gatt
 
 from adapters import btadapters, connstatus, devices
+from . import sportstech
 from .rowerdata import is_rower
 from .rowernames import is_known_rower
 
@@ -95,6 +99,7 @@ class FTMSRower(gatt.Device):
         self._got_data = False    # any Rower Data message since connecting
         self._start_step = 0      # of start_if_silent
         self._start_due = None
+        self._sportstech = None   # sportstech.Session, for a rower with that protocol
 
     def ready(self):
         with self.lock:
@@ -119,6 +124,9 @@ class FTMSRower(gatt.Device):
         with self.lock:
             self.is_ready = False
             self.lost = True
+            session, self._sportstech = self._sportstech, None
+        if session:
+            session.close()
 
     def connect_succeeded(self):
         super().connect_succeeded()
@@ -139,6 +147,7 @@ class FTMSRower(gatt.Device):
         rower_chars = []
         heart_rate = None
         control_point = None
+        own = {}                  # the Sportstech protocol
         for service in self.services:
             logger.info("[%s] Service [%s]", self.mac_address, service.uuid)
             for characteristic in service.characteristics:
@@ -150,6 +159,10 @@ class FTMSRower(gatt.Device):
                     control_point = characteristic
                 if characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
                     heart_rate = characteristic
+                if service.uuid == sportstech.SERVICE_UUID:
+                    own[characteristic.uuid] = characteristic
+        if not rower_chars and self._start_sportstech(own):
+            return
         if not rower_chars:
             logger.error("[%s] has no FTMS Rower Data characteristic", self.mac_address)
             if self.mac_address.lower() in _found_by_name:
@@ -184,12 +197,32 @@ class FTMSRower(gatt.Device):
         with self.lock:
             self.is_ready = True
 
+    def _start_sportstech(self, own):
+        """Whether the rower has the Sportstech protocol; starts it. Other makers use the same
+        service number for something else, so nothing is written unless the name fits."""
+        try:
+            name = str(self.alias())
+        except Exception:
+            name = ""
+        if not (sportstech.ANSWER_UUID in own and sportstech.ASK_UUID in own and sportstech.is_name(name)):
+            return False
+        logger.info("[%s] Using the Sportstech protocol (experimental)", self.mac_address)
+        own[sportstech.ANSWER_UUID].enable_notifications()
+        with self.lock:
+            self._sportstech = sportstech.Session(own[sportstech.ASK_UUID])
+            self.is_ready = True
+        return True
+
     def start_if_silent(self):
         """Called again and again while connected: starts a rower that sends no Rower Data.
 
         One step per call, START_STEP_S apart: the answers of the control point are switched on
         (the FTMS spec asks for that first), then "request control", then "start or resume".
         Done once per connection, and stopped as soon as the rower sends something."""
+        session = self._sportstech
+        if session:
+            session.tick()
+            return
         with self.lock:
             if (not self.is_ready or self._got_data or self._start_step > 2
                     or time.monotonic() < self._start_due):
@@ -211,7 +244,18 @@ class FTMSRower(gatt.Device):
         except Exception as e:  # never lose the connection for this
             logger.warning("[%s] Start command failed: %s", self.mac_address, e)
 
+    def characteristic_write_value_succeeded(self, characteristic):
+        session = self._sportstech
+        if session:
+            session.written()
+
     def characteristic_write_value_failed(self, characteristic, error):
+        session = self._sportstech
+        if session:
+            session.written()
+            if session.answered:     # one question of many
+                logger.debug("[%s] Asking for the values failed: %s", self.mac_address, error)
+                return
         logger.warning("[%s] Writing to %s failed: %s", self.mac_address, characteristic.uuid, error)
 
     def _pass_on(self, characteristic, value):
@@ -236,6 +280,11 @@ class FTMSRower(gatt.Device):
             if not self._pass_on(characteristic, value):
                 return
             for cb in list(self._callbacks):
+                cb(value)
+        elif characteristic.uuid == sportstech.ANSWER_UUID:
+            session = self._sportstech
+            value = session.answer(bytes(value)) if session else None
+            for cb in list(self._callbacks) if value else ():
                 cb(value)
         elif characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
             for cb in list(self._hr_callbacks):
