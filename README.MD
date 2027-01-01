@@ -20,7 +20,7 @@
   <img src="docs/webserver/film.gif" width="860" alt="Short film: PiRowFlo connects your rower to your watch, your apps and your tablet. Set up your own training, get tips while you row, and download it as a FIT file">
 </p>
 
-https://github.com/user-attachments/assets/90bfce92-330c-4adc-bfb4-070590815ae5
+https://github.com/user-attachments/assets/ffd3e116-aac4-4338-85f4-44158294ff71
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
