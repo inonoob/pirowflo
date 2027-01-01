@@ -66,6 +66,36 @@ def test_every_second_and_stroke_is_kept():
     assert store.records(tid, r.folder) is None
 
 
+def test_the_connected_apps_are_saved(monkeypatch):
+    r, now = Rig(), []
+    monkeypatch.setattr(recorder.connstatus, "apps", lambda: list(now))
+    r.row(60)
+    now[:] = ["Tablet"]                      # it connects later and is gone again before the end
+    r.row(60)
+    now[:] = ["Watch"]
+    r.row(60)
+    now[:] = []
+    r.row(60)
+    r.rec.end("end")
+    tid = store.ids(r.folder)[0]
+    assert store.load(tid, r.folder)["apps"] == ["Tablet", "Watch"]
+    assert store.listing(r.folder)["trainings"][0]["what"] == "app"
+    r.now += 100
+    r.row(200)                               # the next one, without an app
+    r.rec.end("end")
+    assert store.load(store.ids(r.folder)[0], r.folder)["apps"] == []
+    assert store.listing(r.folder)["trainings"][0]["what"] == "free"
+
+
+def test_the_connected_apps_after_a_power_cut(monkeypatch):
+    r = Rig()
+    monkeypatch.setattr(recorder.connstatus, "apps", lambda: ["Tablet"])
+    r.row(200)
+    r.power_cut()
+    assert recorder.recover(r.folder, False, r.athletes, r.plan) == 1
+    assert store.load(store.ids(r.folder)[0], r.folder)["apps"] == ["Tablet"]
+
+
 def test_power_cut():
     r = Rig()
     athletes.save({"current": "a1", "athletes": [athletes.make_athlete("a1", "Alex", max_hr=190)]}, r.athletes)

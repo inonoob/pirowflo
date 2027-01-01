@@ -118,7 +118,8 @@ class LiveStatus(threading.Thread):
                 "goal": workout.current.goal,
                 "rower": rower_state(),
                 "connections": connstatus.snapshot(self.interface, "BLE" in self.outputs,
-                                                   "ANT+" in self.outputs, self.ble_clients)}
+                                                   "ANT+" in self.outputs, self.ble_clients,
+                                                   ours=[connstatus.ble_strap_address()])}
         tmp = self.path + ".tmp"
         with open(tmp, "w") as f:
             json.dump(data, f)

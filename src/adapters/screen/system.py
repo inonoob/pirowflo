@@ -10,9 +10,13 @@ import logging
 import os
 import socket
 import subprocess
+import sys
 import threading
 import time
 import xmlrpc.client
+
+sys.path.append( os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from adapters import clock, hotspot  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -24,19 +28,22 @@ SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:900
 # Supervisor XML-RPC can time out while a set-up switches (a Pi Zero is busy loading the new one):
 # keep showing the last state that long instead of flashing "NO SERVICE".
 SUPERVISOR_GRACE_S = 15
+ACCESS_POINT_S = 120        # it takes a few seconds; a slow Pi Zero longer
 
 
 def get_ip():
     """The Pi's IPv4 address on the local network, or None without a network."""
-    try:
-        # No packet is sent: connecting a UDP socket only picks the outgoing interface.
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))
-            ip = s.getsockname()[0]
-        if ip and not ip.startswith("127.") and ip != "0.0.0.0":
-            return ip
-    except OSError:
-        pass
+    # the second one: only the Pi's own access point is on (hotspot.py)
+    for target in ("10.255.255.255", "10.42.0.2"):
+        try:
+            # No packet is sent: connecting a UDP socket only picks the outgoing interface.
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((target, 1))
+                ip = s.getsockname()[0]
+            if ip and not ip.startswith("127.") and ip != "0.0.0.0":
+                return ip
+        except OSError:
+            pass
     try:
         out = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=3).stdout
         return next((a for a in out.split() if "." in a and not a.startswith("127.")), None)
@@ -105,6 +112,21 @@ def supervisor(timeout=10):
     return xmlrpc.client.ServerProxy(SUPERVISOR_URL, transport=TimeoutTransport(timeout))
 
 
+def switch_access_point(on):
+    """Turn the Pi's own Wi-Fi on or off and wait until that is done. Returns why it didn't start
+    ("adapter" or "failed"), else None."""
+    name = "access_point_" + ("on" if on else "off")
+    supervisor().supervisor.startProcess(name, False)
+    end = time.monotonic() + ACCESS_POINT_S
+    while supervisor().supervisor.getProcessInfo(name)["statename"] in ("STARTING", "RUNNING"):
+        if time.monotonic() > end:
+            raise TimeoutError(name)
+        time.sleep(0.5)
+    if on and not hotspot.running():
+        return hotspot.read_state().get("error") or "failed"
+    return None
+
+
 def read_live(path=LIVE_FILE, now=None):
     """The live data the rower program writes, or None if it is missing or older than 3 s."""
     try:
@@ -123,11 +145,18 @@ class SystemStatus(threading.Thread):
     def __init__(self):
         super().__init__(name="SystemStatus", daemon=True)
         self.ip = None
+        self.clock = None           # where the time comes from (adapters/clock.py)
+        self.access_point = None    # its name, password and address while it is on
         self.program = None
         self.state = "STOPPED"
         self.live = None
         self.wake = threading.Event()
         self.last_ok = 0
+
+    def refresh_network(self):
+        self.ip = get_ip()
+        self.access_point = hotspot.running()
+        self.clock = clock.source()
 
     def refresh_supervisor(self):
         try:
@@ -148,10 +177,10 @@ class SystemStatus(threading.Thread):
     def run(self):
         next_ip = next_sup = 0
         while True:
-            now = time.time()
+            now = time.monotonic()      # the clock may be set at any time
             try:
                 if now >= next_ip:
-                    self.ip = get_ip()
+                    self.refresh_network()
                     next_ip = now + IP_INTERVAL_S
                 if now >= next_sup or self.wake.is_set():
                     self.wake.clear()

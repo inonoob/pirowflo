@@ -239,10 +239,10 @@
       if (run.fin) {
         var f = run.fin, better = rec ? (isD ? rec - f.t : f.d - rec) : 0;
         var by = isD ? gap(better) : metres(Math.abs(better));
-        o.hard = !rec || better > 0;
+        o.hard = !run.apart && (!rec || better > 0);
         o.head = o.hard ? "New record" : "Finished";
         o.big = isD ? clock(f.t) : metres(f.d);
-        o.line = !rec ? "Your first one at this " + run.type : better > 0 ? by + " better than before" : by + " short of your record";
+        o.line = run.apart ? "Not counted for your records" : !rec ? "Your first one at this " + run.type : better > 0 ? by + " better than before" : by + " short of your record";
         o.line2 = "Saving your session…";
         if (isD) { o.sideName = "Average pace"; o.side = clock(f.t / f.d * 500); }
         return o;

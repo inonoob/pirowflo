@@ -142,6 +142,27 @@ def test_fit_with_zones_ftp_np_tss():
     assert sum(lap[57]) == 125 * 1000 and lap[33] == 170
 
 
+def test_a_rower_without_power(tmp_path):
+    """It sends no watts: unknown, not 0 W all the time in zone 1."""
+    s = a_session()
+    for r in s["records"]:
+        r["watts"] = 0
+    for x in [s["summary"]] + s["laps"]:
+        x.update(avg_watts=0, max_watts=0, work_j=0)
+    who = dict(ALEX, id="a1")
+    ld = load.analyze(s, who)
+    assert "power" not in ld and ld["hr"]
+    msgs = read_fit(fitfile.activity(s["summary"], s["records"], s["laps"], load=ld))
+    for kind, field in ((fitfile.RECORD, 7), (fitfile.SESSION, 20), (fitfile.LAP, 19)):
+        assert {v.get(field, 0xFFFF) for m, v in msgs if m == kind} == {0xFFFF}
+    tid = store.save(s, "ftms", ["ble"], str(tmp_path), athlete=who)
+    file = tmp_path / (tid + ".json")                            # one that was saved before: 0 W in zone 1
+    old = json.loads(file.read_text())
+    old["load"].update(power_zones={"highs": [1], "time_s": [900]}, ftp=200, np=0, intensity=None, tss=None)
+    file.write_text(json.dumps(old))
+    assert list(store.load(tid, str(tmp_path))["load"]) == ["hr_zones"]
+
+
 def test_fit_without_settings_has_no_extra_fields():
     s = a_session()
     msgs = read_fit(fitfile.activity(s["summary"], s["records"], s["laps"], load={}))

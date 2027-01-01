@@ -79,7 +79,7 @@ def fill():
     athletes.add({"name": "Robin", "weight_kg": 70, "height_cm": 175})
     ids = [row(T0), row(T0 + DAY, "a2"), row(T0 + 2 * DAY)]
     devices.add("sr", "CC:00:00:00:00:01", None, "SmartRow", "My pulley", match="address")
-    maintenance.set_settings(True, True)
+    maintenance.set_maint("rower-1", True)
     own.keep({"type": "steps", "name": "Monday", "cfg": {"by": "power", "list": [{"s": 600, "pct": 60}, {"m": 2000, "pct": 90}]}})
     store.set_protect(False)
     store.set_dates("12", "mdy")
@@ -140,6 +140,14 @@ def test_everything_comes_back_on_a_new_pi():
         assert "button1 = 5" in ini and "/new/font.ttf" in ini and "smartrowon = 1" in ini
         assert sorted(store.ids()) == sorted(ids) and len(store.rows()) == 3
         assert backup.info()["new"] == 0           # they are all in that backup
+
+
+def test_a_damaged_file_with_the_seconds_is_like_none():
+    with pi():
+        tid = fill()[0]
+        with open(os.path.join(store.TRAININGS_DIR, tid + ".data.gz"), "wb") as f:
+            f.write(b"\x1f\x8b\x08" + bytes(7) + b"\xff" * 50)        # zlib.error, no OSError
+        assert store.records(tid) is None
 
 
 def test_twice_adds_nothing():

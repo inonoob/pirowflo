@@ -47,8 +47,11 @@ from adapters.trainings import own  # noqa: E402  (the trainings saved under a n
 from adapters.trainings import ftp  # noqa: E402  (the FTP estimated from the trainings)
 from adapters.trainings import rowing  # noqa: E402  (plans and summaries of the rowing page)
 from adapters.web import zipstream  # noqa: E402  (many files as one download)
+from adapters import known_rowers  # noqa: E402  (what a found rower can do)
 from adapters import maintenance  # noqa: E402  (maintenance reminders, Maintenance tab)
 from adapters import backup  # noqa: E402  (backup file of everything saved, System tab)
+from adapters import clock  # noqa: E402  (the time of the phone, for a Pi without internet)
+from adapters import hotspot  # noqa: E402  (the Pi's own Wi-Fi, for a place without a known network)
 
 SUPERVISOR_URL = os.environ.get("PIROWFLO_SUPERVISOR_URL", "http://127.0.0.1:9001/RPC2")
 LIVE_FILE = os.environ.get("PIROWFLO_LIVE_FILE", "/tmp/pirowflo-live.json")
@@ -56,6 +59,7 @@ LIVE_MAX_AGE_S = 3
 LIVE_CHECK_S = 0.1       # /api/live: how often to look for new values
 LIVE_KEEPALIVE_S = 5     # /api/live: a sign of life this often, also to notice pages that are gone
 LIVE_MAX_STREAMS = 8     # pages with pushed values at the same time; more pages still poll
+RAW_FILE = os.environ.get("PIROWFLO_RAW_FILE", os.path.join(REPO_DIR, "rower-raw.csv"))  # adapters/ftms/sportstech.py
 PROGRAM_LOG_FILE = os.path.join(REPO_DIR, "src", "pirowflo.log")  # see src/logging.conf
 
 # Same program names as services/supervisord.conf.orig and the OLED screen (screen/settings.py)
@@ -66,6 +70,9 @@ CHOICE_KEYS = {"s4": "S4MonitorOn", "sr": "SmartRowOn", "ftms": "FTMSOn", "fec":
 OUTPUT_SUFFIX = {("ble", "ant"): "Bluetooth_AntPlus", ("ble",): "Bluetooth_only", ("ant",): "AntPlus_only"}
 UPDATE_PROGRAM = "update_PiRowFlo"
 SHUTDOWN_PROGRAM = "shutdown_Raspberry_pi"
+EMERGENCY_PROGRAM = "access_point_emergency"
+CLOCK_PROGRAM = "clock_from_page"
+NETWORK_CHECK_S = 10
 PM5_USB_VENDOR = "17a4"  # Concept2 monitors
 ANT_USB_VENDOR = "0fcf"  # Dynastream (Garmin) ANT+ USB sticks
 
@@ -268,6 +275,32 @@ def run_once(name):
             raise
 
 
+def rows_now():
+    return ((read_live() or {}).get("workout") or {}).get("state") == "active"
+
+
+def take_time(ms):
+    """The time of the device that has the page open, for a Pi without internet. Never while somebody rows
+    or during a scan, which ends at a time of the clock."""
+    if rows_now() or scan_running():
+        return False
+    return clock.ask(ms, lambda: run_once(CLOCK_PROGRAM))
+
+
+def watch_network(wait=time.sleep):
+    """Starts the travel access point when there is no network for a while (adapters/hotspot.py)."""
+    watch = hotspot.Watch()
+    while True:
+        wait(NETWORK_CHECK_S)
+        try:
+            if rows_now():
+                continue                        # nothing changes while somebody rows
+            if watch.due(time.monotonic(), get_ip()):
+                run_once(EMERGENCY_PROGRAM)
+        except Exception:
+            logger.exception("Travel access point")
+
+
 def log_time(line):
     """Epoch of a Python log line ("2026-12-12 17:21:47,101 - ..."), or None for other lines."""
     try:
@@ -349,7 +382,7 @@ def log_view():
         scan_log = [line for s in _scan.values() for line in s.get("log", [])]
     if scan_log and (last or not name):
         text = (text + "\n" if text else "") + "\n".join(sorted(scan_log)[-40:])
-    return {"program": name, "last": last, "text": text}
+    return {"program": name, "last": last, "text": text, "raw": os.path.isfile(RAW_FILE)}
 
 
 # --- System facts --------------------------------------------------------------------------
@@ -363,15 +396,17 @@ def read_text(path):
 
 
 def get_ip():
-    try:
-        # No packet is sent: connecting a UDP socket only picks the outgoing interface.
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))
-            ip = s.getsockname()[0]
-        if ip and not ip.startswith("127.") and ip != "0.0.0.0":
-            return ip
-    except OSError:
-        pass
+    # the second one: only the Pi's own access point is on (hotspot.py)
+    for target in ("10.255.255.255", "10.42.0.2"):
+        try:
+            # No packet is sent: connecting a UDP socket only picks the outgoing interface.
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((target, 1))
+                ip = s.getsockname()[0]
+            if ip and not ip.startswith("127.") and ip != "0.0.0.0":
+                return ip
+        except OSError:
+            pass
     return None
 
 
@@ -607,6 +642,7 @@ def status():
         logger.debug("supervisor not reachable: %s", e)
     return {
         "time": time.time(),
+        "clock": clock.source(),
         "supervisor": supervisor_ok,
         "program": program,
         "live": read_live(),
@@ -626,21 +662,34 @@ def status():
         },
         "devices": devices.load(),
         "athletes": athletes.load(),
-        "scan": scan_status(),
+        "scan": scan_with_advice(),
         "choice": read_choice(),
         "screen": read_screen(),
+        "hotspot": hotspot.view(),
         "dates": trainings.dates(),
         "trainer": trainings.trainer(),
         "figure": trainings.figure(),
         "maintenance": maintenance_summary(),
+        "rower_models": known_rowers.models(),
+        "on_usb": {k: known_rowers.about(k) for k in maintenance.CABLES},
         "update": update_progress.view(),
     }
+
+
+def _nearby():
+    """The rowers and sensors that a scan or the running program found: (id, kind, name)."""
+    seen = (((read_live() or {}).get("connections") or {}).get("seen") or []) + (scan_status()["bt"].get("found") or [])
+    ids = [(maintenance.rower_id(d.get("kind"), d.get("address"), d.get("name"), d.get("changing")), d.get("kind"), d.get("name")) for d in seen]
+    return [x for x in ids if x[0]] + [(k, k, None) for k in maintenance.CABLES]
 
 
 def maintenance_summary():
     """For every page: is the Maintenance tab on, the Connections page's note, and the rowers."""
     try:
-        return maintenance.summary()
+        out, no = maintenance.summary(), maintenance.misfits(_nearby())
+        for r in out["rowers"]:
+            r["misfits"] = no.get(r["id"], [])
+        return out
     except Exception as e:  # the page works without it
         logger.debug("maintenance: %s", e)
         return {"enabled": False, "note": True, "due": [], "current": None, "rowers": []}
@@ -663,6 +712,15 @@ def scan_status():
         return {k: {f: x for f, x in v.items() if f != "log"} for k, v in _scan.items()}
 
 
+def scan_with_advice():
+    """The scans for the web page: with what is known about each rower that was found."""
+    out = scan_status()
+    if out["bt"].get("found"):
+        out["bt"]["found"] = [dict(d, about=known_rowers.about(d["kind"], d.get("name"), d.get("changing")))
+                              for d in out["bt"]["found"]]
+    return out
+
+
 class ScanLog(logging.Handler):
     """Collects the log lines of one scan, formatted like the rower program's lines."""
 
@@ -676,7 +734,7 @@ class ScanLog(logging.Handler):
 
 
 def start_scan(what, scanners=None):
-    """Start a Bluetooth ("bt") or ANT+ ("ant") scan in the background."""
+    """Start a rower ("bt") or heart rate strap ("ant", over Bluetooth too) scan in the background."""
     if what not in _scan:
         raise ValueError("unknown scan: %r" % (what,))
     try:
@@ -694,7 +752,7 @@ def start_scan(what, scanners=None):
     if scanners is None:
         from adapters import scan
         scanners = {"bt": lambda: scan.scan_bluetooth(stop=stop, heard=heard),
-                    "ant": lambda: scan.scan_ant(stop=stop, heard=heard)}
+                    "ant": lambda: scan.scan_straps(stop=stop, heard=heard)}
     with _scan_lock:
         if scan_running():
             raise ValueError("A scan is already running.")
@@ -776,33 +834,99 @@ def _match(changing):
 
 def devices_action(action, body):
     """Change the saved devices (POST /api/devices/<action>); returns the new store."""
-    if action == "mode":
-        return devices.set_mode(body.get("which"), body.get("mode"))
+    if action == "choose":
+        return devices.choose(body.get("which"), body.get("id"))
     if action == "save":
-        return devices.add(body.get("kind"), body.get("address"), body.get("ant_number"),
-                           body.get("name"), body.get("nick"),
-                           match=_match(body.get("changing")))
+        return devices.add_chosen(body.get("kind"), body.get("address"), body.get("ant_number"), body.get("name"),
+                                  match=_match(body.get("changing")))
     if action == "rename":
         return devices.rename(body.get("id"), body.get("nick"))
-    if action == "default":
-        return devices.set_default(body.get("id"))
     if action == "remove":
         return devices.remove(body.get("id"))
-    if action == "forget":
-        return devices.forget_all()
+    if action.startswith("rower"):
+        return rower_action(action, body)
     if action == "hr_source":
         return devices.set_hr_source(body.get("source"))
     raise ValueError("unknown action: %r" % (action,))
 
 
-DEVICE_ACTIONS = ("mode", "save", "rename", "default", "remove", "forget", "hr_source")
+def put_on_rower(rid, x):
+    """Put a sensor on a rower: one that is known (sensor), one that a scan found (it is saved first), or one
+    that wasn't found (hand). Returns its id."""
+    kind, key, name = x["kind"], x.get("sensor"), x.get("name")
+    if (known_rowers.find(kind, name) or {}).get("later"):
+        raise ValueError("PiRowFlo can't use %s yet." % name)
+    if x.get("hand") is True or not key and kind in maintenance.CABLES:
+        key = maintenance.hand_id(kind, rid)
+    elif not key:
+        store = devices.add(kind, x.get("address"), None, name, match=_match(x.get("changing")))
+        d = devices.saved_as(store, kind, x.get("address"), name)
+        key, name = devices.rower_key(d), d["nick"]
+    maintenance.add_sensor(key, name, rid)
+    return key
+
+
+def rower_action(action, body):
+    """The rowers on the Devices page: a new one, a sensor (device) on it or off it, its name, whether it counts in Progress, Maintenance, and remove it."""
+    rid, on = body.get("rower"), body.get("on") is True
+    known = {r["id"]: r for r in maintenance.summary()["rowers"]}
+    if rid is not None and rid not in known:
+        raise ValueError("rower not found")
+    if action == "rower_new":
+        sensors = body.get("sensors") or []
+        if not isinstance(sensors, list) or any(not isinstance(x, dict) or x.get("kind") not in devices.ROWERS for x in sensors):
+            raise ValueError("bad sensors")
+        known = body.get("known") or None
+        if known and not known_rowers.find("model", known):
+            raise ValueError("unknown model")
+        rid = maintenance.add_rower(body.get("name"), known=known, place=body.get("place"))
+        for x in sensors:
+            put_on_rower(rid, x)
+        return devices.load()
+    if rid is None:
+        raise ValueError("rower not found")
+    ids = [x["id"] for x in known[rid]["sensors"]]
+    if action == "rower_add":
+        if body.get("kind") not in devices.ROWERS:
+            raise ValueError("not a rower")
+        new = body.get("sensor") or maintenance.rower_id(body["kind"], body.get("address"), body.get("name"), {"name": True, "address": False}.get(_match(body.get("changing"))))
+        if (body["kind"] not in known[rid]["takes"]["hand"] if body.get("hand") is True else
+                new in maintenance.misfits([] if body.get("sensor") else [(new, body["kind"], body.get("name"))])[rid]):
+            raise ValueError("That doesn't fit %s." % known[rid]["name"])
+        key = put_on_rower(rid, body)
+        if [x for x in ids if x != key]:       # like the rest of that rower
+            devices.set_apart([key], bool(devices.apart() & set(ids) - {key}))
+    elif action == "rower_drop":
+        if body.get("sensor") not in ids:
+            raise ValueError("sensor not found")
+        devices.drop([body["sensor"]])
+        if body["sensor"] in maintenance.load()["rowers"]:
+            maintenance.remove(body["sensor"])
+    elif action == "rower_name":
+        alone = [d for d in devices.load()["saved"] if devices.rower_key(d) in ids and d["nick"] == known[rid]["name"]]
+        maintenance.set_rower(rid, {"name": body.get("name")})
+        for d in alone:                   # a rower that has its device's name
+            devices.rename(d["id"], body.get("name"))
+    elif action == "rower_place":
+        maintenance.set_rower(rid, {"place": body.get("place")})
+    elif action == "rower_apart":
+        devices.set_apart(ids, on)
+    elif action == "rower_maint":
+        maintenance.set_maint(rid, on)
+    elif action == "rower_remove":
+        maintenance.remove(rid)
+        devices.drop(ids)
+    return devices.load()
+
+
+DEVICE_ACTIONS = ("rower_new", "rower_add", "rower_drop", "rower_name", "rower_place", "rower_apart", "rower_maint", "rower_remove", "choose", "save", "rename", "remove", "hr_source")
 
 
 def maintenance_action(action, body):
     """Change the maintenance settings (POST /api/maintenance/<action>); returns the new view."""
     rid = body.get("rower")
     if action == "settings":
-        maintenance.set_settings(body.get("enabled"), body.get("note"))
+        maintenance.set_note(body.get("note"))
     elif action == "select":
         maintenance.select(rid)
     elif action == "rower":
@@ -825,14 +949,6 @@ def maintenance_action(action, body):
         maintenance.change_water(rid, body.get("was"), body.get("at", ""))
     elif action == "remove_water":
         maintenance.change_water(rid, body.get("was"), None)
-    elif action == "add_rower":
-        maintenance.add_rower(body.get("name"))
-    elif action == "add_sensor":
-        maintenance.add_sensor(body.get("sensor"), body.get("name"), rid)
-    elif action == "assign":
-        maintenance.assign(body.get("sensor"), rid)
-    elif action == "remove":
-        maintenance.remove(rid)
     else:
         raise ValueError("unknown action: %r" % (action,))
     return maintenance_view()
@@ -844,34 +960,11 @@ def maintenance_view():
         kind = (read_choice() or {}).get("input")
     except Exception:
         kind = None
-    view = maintenance.view(prefer_kind=kind)
-    view["available"] = maintenance.available(kind, extra=found_inputs())
-    return view
-
-
-def found_inputs():
-    """Inputs found without saving them: the S4 on USB and the rowers of the last Bluetooth
-    scan, for the Maintenance tab's Add sensor list."""
-    out = []
-    try:
-        if s4_usb_info():
-            out.append({"id": "s4", "kind": "s4", "name": "S4 Monitor", "source": "usb"})
-    except Exception as e:  # the list is a help, never a reason to fail the page
-        logger.debug("S4 for maintenance: %s", e)
-    pm5 = pm5_usb()
-    if pm5:
-        out.append({"id": "pmusb", "kind": "pmusb", "name": pm5, "source": "usb"})
-    with _scan_lock:
-        found = list(_scan["bt"].get("found") or [])
-    for d in found:
-        rid = maintenance.rower_id(d.get("kind"), d.get("address"), d.get("name"), d.get("changing"))
-        if rid and d.get("kind") in ("sr", "ftms", "pmble") and rid != d.get("kind"):
-            out.append({"id": rid, "kind": d["kind"], "name": d.get("name") or d["kind"], "source": "scan"})
-    return out
+    return maintenance.view(prefer_kind=kind)
 
 
 MAINTENANCE_ACTIONS = ("settings", "select", "rower", "reset_odometer", "check", "done", "change_done",
-                       "remove_done", "water", "change_water", "remove_water", "add_rower", "add_sensor", "assign", "remove")
+                       "remove_done", "water", "change_water", "remove_water")
 
 
 def athletes_action(action, body):
@@ -906,6 +999,15 @@ def rowing_data(training=None):
             "newest": newest and {"id": newest["id"], "start": newest["start"]}}
 
 
+def connected_apart():
+    """Whether the rower that is connected now is kept out of Progress: then there are no records to beat."""
+    i = ((read_live() or {}).get("connections") or {}).get("input") or {}
+    if i.get("state") != "connected":
+        return False
+    return any(d.get("apart") and d["kind"] == i.get("kind") and (d["kind"] == "s4" or devices.matches(d, i.get("address"), i.get("name")))
+               for d in devices.load()["saved"])
+
+
 def rowing_menu():
     """For the small screen: the athletes, the training rowed last and the records of the current one."""
     store = athletes.load()
@@ -915,6 +1017,7 @@ def rowing_menu():
     if last:
         parts = ((trainings.load(last["id"]) or {}).get("rowing") or {}).get("parts") or [["work"]]
         last = rowing.plan_of(last, parts[0][0])
+    rows = [] if connected_apart() else [r for r in rows if not r["apart"]]
     kinds = {(r["type"], r["target"]) for r in rows if r["done"] and r["type"] in ("distance", "time") and r["target"]}
     return {"athlete": who["id"], "last": last, "clock": trainings.dates()["clock"],
             "athletes": [{"id": a["id"], "name": a["name"]} for a in [athletes.GUEST] + store["athletes"]],
@@ -956,8 +1059,10 @@ def training_data(tid):
     who = athletes.get(athletes.load(), (data.get("athlete") or {}).get("id") or "guest")
     row = rowing.row(data)
     value, why = rowing.vo2max_of(row, who)
+    if row["rower"] in devices.apart():
+        value, why = None, "This rower is kept out of Progress"
     return dict(trainings.shown(data), rowing_fit=trainings.has_rowing_fit(tid), vo2max=value, vo2max_why=why, vo2max_sex=value and who["sex"],
-                name=row.get("name"), about=row.get("about"))
+                name=row.get("name"), about=row.get("about"), rowed_on=trainings.rowed_on(data, trainings.rower_names()))
 
 
 MANY = 20        # trainings in one answer, at most
@@ -992,6 +1097,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", STATIC_TYPES[ext])
         # fonts never change; everything else is asked for again after an update
         self.send_header("Cache-Control", "max-age=31536000" if ext == ".woff2" else "no-cache")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_raw(self):
+        """What the rower sent, byte by byte (only rowers with the Sportstech protocol), the older part first."""
+        body = b""
+        for path in (RAW_FILE + ".1", RAW_FILE):
+            if os.path.isfile(path):
+                with open(path, "rb") as f:
+                    body += f.read()
+        if not body:
+            self.send_json({"error": "nothing recorded yet"}, 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv")
+        self.send_header("Content-Disposition", 'attachment; filename="rower-raw.csv"')
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1070,6 +1193,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_live()
         elif path == "/api/log":
             self.send_json(log_view())
+        elif path == "/api/rower-raw":
+            self.send_raw()
         elif path == "/api/trainings":
             self.send_json(trainings.listing())
         elif path == "/api/trainings/export":
@@ -1227,10 +1352,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
             elif self.path == "/api/scan":
                 start_scan(body.get("what"))
-                self.send_json({"ok": True, "scan": scan_status()})
+                self.send_json({"ok": True, "scan": scan_with_advice()})
             elif self.path == "/api/scan/cancel":
                 cancel_scan(body.get("what"))
-                self.send_json({"ok": True, "scan": scan_status()})
+                self.send_json({"ok": True, "scan": scan_with_advice()})
             elif self.path == "/api/trainings/delete":
                 try:
                     trainings.delete(body.get("id"))
@@ -1244,6 +1369,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif self.path == "/api/screen":
                 write_saver(body.get("saver_minutes"))
                 self.send_json({"ok": True, "screen": read_screen()})
+            elif self.path == "/api/hotspot":
+                hotspot.set_config(body)
+                self.send_json({"ok": True, "hotspot": hotspot.view()})
+            elif self.path == "/api/clock":
+                self.send_json({"ok": True, "taken": take_time(body.get("time"))})
             elif self.path == "/api/trainer":
                 if "figure" in body:
                     trainings.set_figure(body["figure"])
@@ -1292,7 +1422,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except OSError as e:
                     self.send_json({"error": "could not save the devices: %s" % e}, 500)
                     return
-                self.send_json({"ok": True, "devices": store})
+                self.send_json({"ok": True, "devices": store, "maintenance": maintenance_summary()})
             else:
                 self.send_json({"error": "not found"}, 404)
         except (ValueError, TypeError) as e:
@@ -1322,6 +1452,7 @@ def main():
     threading.Thread(target=recorder.recover, name="Recover", daemon=True).start()
     threading.Thread(target=trainings.bring_up_to_date, name="Trainings up to date", daemon=True).start()
     threading.Thread(target=trainer.get_ready, name="Trainer", daemon=True).start()
+    threading.Thread(target=watch_network, name="Network", daemon=True).start()
     server = Server((args.host, args.port), Handler)
     logger.info("PiRowFlo web interface on http://%s:%d", args.host, args.port)
     try:

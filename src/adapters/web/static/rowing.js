@@ -52,15 +52,28 @@
   }
   // the current athlete's rows, or those of the athlete who rowed one training
   function load(id) { return api("GET", "/api/rowing" + (id ? "?training=" + encodeURIComponent(id) : "")).then(function (d) { data = d; return d; }); }
-  function rows() { return data ? data.rows : []; }
+  // apart: only the trainings of rowers that are kept out of Progress (Devices page), or only the others.
+  // Without it: those that belong to the rower that is connected
+  function rows(apart) {
+    if (apart === undefined) apart = connectedApart();
+    return data ? data.rows.filter(function (r) { return !!r.apart === apart; }) : [];
+  }
+  function connectedApart() {
+    var i = status && status.live && status.live.connections && status.live.connections.input;
+    return !!i && i.state === "connected" && (status.devices && status.devices.saved || []).some(function (d) {
+      return d.apart && d.kind === i.kind && (d.kind === "s4" || d.address && i.address && d.address.toUpperCase() === i.address.toUpperCase() || d.match === "name" && d.name === i.name);
+    });
+  }
 
   // --- records and earlier rows --------------------------------------------------------------
 
   function amountOf(type, c) { return type === "distance" ? c.m : type === "time" ? c.min * 60 : 0; }
-  // the best earlier result: seconds for a distance, metres for a time, 0 without one
-  function record(type, target, before) {
+  // the best earlier result: seconds for a distance, metres for a time, 0 without one. A rower that is kept
+  // out of Progress has no records
+  function record(type, target, before, apart) {
     var best = 0;
-    rows().forEach(function (r) {
+    if (apart === undefined ? connectedApart() : apart) return 0;
+    rows(apart).forEach(function (r) {
       if (r.type !== type || r.target !== target || !r.done || before && r.start >= before) return;
       var v = type === "distance" ? r.t : r.m;
       if (!best || (type === "distance" ? v < best : v > best)) best = v;
@@ -135,15 +148,16 @@
     a = a.split(","); b = b.split(",");
     return a.length === b.length && a.every(function (x, i) { return Math.abs(parseInt(x, 10) - parseInt(b[i], 10)) <= Math.max(5, 0.15 * parseInt(x, 10)); });
   }
-  function bestBlocks(b, before) {
-    return rows().reduce(function (best, r) {
+  function bestBlocks(b, before, apart) {
+    if (apart === undefined ? connectedApart() : apart) return null;
+    return rows(apart).reduce(function (best, r) {
       return r.average && r.type === b.type && r.blocks === b.blocks && sameRests(b.rests, r.rests, b.loose) && !(before && r.start >= before) && (!best || r.average < best.average) ? r : best;
     }, null);
   }
   function bestOf(type, c) { return bestBlocks(blocksOf(type, c)); }
   function ownBest() { return KEEP[st.type] ? bestOf(st.type, cfg()) : null; }
   function racesSelf() { return !st.alone && cfg().against === "best" && !!ownBest(); }
-  function bestNote() { var b = ownBest(); return b ? "record " + clock(b.average) + ", " + day(b.start) : "no record yet, row it once"; }
+  function bestNote() { var b = ownBest(); return b ? "record " + clock(b.average) + ", " + day(b.start) : connectedApart() ? "this rower isn't counted" : "no record yet, row it once"; }
   var POWER_ACTIONS = {
     by: function () {          // pace or power: the same effort in the other unit
       var c = cfg(), to = byPower(c) ? "pace" : "power", ch = { by: to };
@@ -263,7 +277,7 @@
       var isD = T === "distance", rec = record(T, amountOf(T, c)), dif = Math.round(isD ? rec - est : estM - rec), by = isD ? E.gap(dif) : metres(Math.abs(dif));
       if (racesBest()) aim = "Your record: " + (isD ? clock(rec) : metres(rec)) + ", at " + clock(bestPace()) + " per 500 m";
       else aim = (byPower() && ftp() ? "At " + wattsOf(c.pct) + " W, about " + clock(paceAt(c.pct)) + " per 500 m," : "At " + clock(list[0].pace || 130)) + (isD ? " you finish in " + clock(est) : " you row " + metres(estM)) +
-        (!rec ? ". No record yet, so this one sets it." : !dif ? ", the same as your record." : ", " + by + (isD ? (dif > 0 ? " faster" : " slower") : (dif > 0 ? " more" : " less")) + " than your record.");
+        (!rec ? connectedApart() ? ". This rower isn't counted, so it sets no record." : ". No record yet, so this one sets it." : !dif ? ", the same as your record." : ", " + by + (isD ? (dif > 0 ? " faster" : " slower") : (dif > 0 ? " more" : " less")) + " than your record.");
     }
     if (isTest()) aim = "<b style=\"font-weight: 600\">FTP test.</b> Row easily for 10 minutes first and save that row. Then tap Ready and row 20 minutes as hard as you can keep up.";
     return {
@@ -276,7 +290,7 @@
       steps: steps[0].map(function (x) {
         return (x[1] === "pace" || x[1] === "pct") && racesBest() ? Object.assign(show(x, bestPace()), { label: "Pace of your record", fixed: true, swap: "" }) : show(x, c[x[1]]);
       }),
-      against: KEEP[T] ? { off: st.alone, best: racesSelf(), has: !!ownBest(), name: "My current record", note: bestNote() } : T === "free" ? null : { off: st.alone, best: racesBest(), has: bestPace() > 0, name: T === "distance" || T === "time" ? "My current record" : "" }, steps2: steps[1].map(function (x) { return show(x, c[x[1]]); }),
+      against: KEEP[T] ? { off: st.alone, best: racesSelf(), has: !!ownBest(), name: "My current record", note: bestNote() } : T === "free" ? null : { off: st.alone, best: racesBest(), has: bestPace() > 0, name: T === "distance" || T === "time" ? "My current record" : "", note: connectedApart() ? bestNote() : "" }, steps2: steps[1].map(function (x) { return show(x, c[x[1]]); }),
       partSteps: partSteps(P).map(function (x) { return show(x, x[1] === "len" ? P.m || P.s : P[x[1]]); }),
       partTitle: function (i) { return list[i].k === "rest" ? "Pause after " + list[i - 1].name.toLowerCase() : list[i].name + (list[i].zone >= 0 ? ", " + POWER_NAMES[list[i].zone] : ""); },
       isPause: !!P && P.k === "rest", isOwn: !!P && P.own, aim: aim, error: st.error, busy: st.busy, rower: rower[0], status: rower[1],
@@ -302,6 +316,7 @@
     api("POST", "/api/rowing/start", { type: st.type, name: myName(), test: test ? "ftp" : undefined,
       parts: list.map(function (p) { var k = p.low && hard ? "easy" : p.k; return p.s ? { k: k, s: p.s } : { k: k, m: p.m }; }) }).then(function (r) {
       run = E.newRun(st.type, list, record(st.type, target), r.plan.time);
+      run.apart = connectedApart();
       run.name = test ? "FTP test, 20 min" : V.esc(myName()) || planName(st.type, target); st.test = false; run.target = target; run.best = racesBest(); run.self = self; run.alone = st.alone;
       if (mode === "live") {
         run.coach = T.coach([]);
@@ -438,6 +453,7 @@
   // Why there is no VO2max, for one training or for all of them
   function whyNot(row) {
     var a = data ? data.athlete : {};
+    if (row && row.apart) return "This rower is kept out of Progress (Devices page), so it gets no VO2max.";
     if (a.id === "guest") return "Trainings of Guest have no VO2max. Pick yourself at the top before you row.";
     var missing = [["weight_kg", "weight"], ["sex", "sex"]].filter(function (x) { return !a[x[0]]; }).map(function (x) { return x[1]; });
     if (missing.length) return "Your " + missing.join(" and ") + (missing.length > 1 ? " are" : " is") + " missing. Tap your name at the top to add " + (missing.length > 1 ? "them." : "it.");
@@ -494,33 +510,42 @@
 
   // Pyramid, HIIT and own steps: the average pace of the blocks and the record they had to beat
   function blocksLine(row) {
-    var old = bestBlocks(row, row.start), now = clock(row.average) + " per 500 m";
+    var old = bestBlocks(row, row.start, !!row.apart), now = clock(row.average) + " per 500 m";
+    if (row.apart) return "Average " + now;
     return !old ? "Your first one, at " + now : row.average < old.average ? "Your best, at " + now + ", before " + clock(old.average) : "At " + now + ", your record is " + clock(old.average);
   }
+  // For Rowing Level, whose times are from the Concept2 RowErg, for set distances. A SmartRow comes close to it, the
+  // S4 counts too many metres: 10.5 and 10.7 % in one test of both on one rower. Only this page uses the estimate.
+  var S4_TOO_FAR = 1.106;
+  function levelTimes() {
+    var r = shown.rowing, s4 = shown.interface === "s4";
+    return r.type === "distance" && r.done ? { time: s4 ? r.time_s * S4_TOO_FAR : r.time_s, s4: s4 ? r.time_s : 0 } : null;
+  }
   function summaryView() {
-    var r = shown.rowing, isD = r.type === "distance", isT = r.type === "time", all = isD || isT, name = r.type === "free" && r.planned === false ? "Rower only" : shown.name ? V.esc(shown.name) : planName(r.type, r.target);
-    var row = rows().filter(function (x) { return x.id === shown.id; })[0] || {};
-    var old = all ? record(r.type, r.target, shown.start) : 0, better = !old ? 0 : isD ? old - r.time_s : r.distance_m - old;
+    var r = shown.rowing, isD = r.type === "distance", isT = r.type === "time", all = isD || isT, name = r.type === "free" && r.planned === false && (shown.apps || []).length ? "External app" : shown.name ? V.esc(shown.name) : planName(r.type, r.target);
+    var row = (data ? data.rows : []).filter(function (x) { return x.id === shown.id; })[0] || {}, apart = !!row.apart, mine = rows(apart);
+    var old = all ? record(r.type, r.target, shown.start, apart) : 0, better = !old ? 0 : isD ? old - r.time_s : r.distance_m - old;
     // a record stays one until a later row beats it
-    var beaten = all && r.done && (!old || better > 0) ? rows().filter(function (x) {
+    var beaten = !apart && all && r.done && (!old || better > 0) ? mine.filter(function (x) {
       return x.start > shown.start && x.done && x.type === r.type && x.target === r.target && (isD ? x.t < r.time_s : x.m > r.distance_m);
     }).sort(function (a, b) { return a.start - b.start; })[0] : null;
-    var isRecord = all && r.done && (!old || better > 0) && !beaten, by = isD ? E.gap(better) : metres(Math.abs(better));
-    var free = r.type === "free", ok = all && r.done;
-    var earlier = rows().filter(function (x) {
+    var isRecord = !apart && all && r.done && (!old || better > 0) && !beaten, by = isD ? E.gap(better) : metres(Math.abs(better));
+    var free = r.type === "free", ok = all && r.done && !apart;
+    var earlier = mine.filter(function (x) {
       return x.start < shown.start && !free && r.done && x.done && x.type === r.type && (all ? x.target === r.target : r.type === "steps" ? x.blocks === row.blocks : x.same === r.same);
     }).slice(-3).reverse();
     var x = shown.extras || {};
     var v = {
-      trainer: trainerData(), coach: { rower: figureMode() !== "off", slow: st.slow, fault: st.fault, right: st.right },
+      level: levelTimes(), trainer: trainerData(), coach: { rower: figureMode() !== "off", slow: st.slow, fault: st.fault, right: st.right },
       pull: x.drive_s && x.recovery_s ? { pull: x.drive_s, rec: x.recovery_s, rows: r.rhythm || [] } : null,
       r: r, kg: window.wattsPerKg(shown), beat: window.wattsPerBeat(shown), W: screenSize.w, H: screenSize.h, side: screenSize.side, tab: st.tab, record: isRecord, heading: day(shown.start) + (shown.athlete && shown.athlete.name && status && status.athletes && shown.athlete.id !== status.athletes.current ? ", " + V.esc(shown.athlete.name) : ""),
       short: name + (isRecord ? ", new record" : free ? "" : r.done ? ", done" : ", stopped early"),
       big: isT && r.done ? metres(r.distance_m) : clock(r.time_s),
       push: !ok ? metres(r.distance_m) + " rowed" : beaten ? "Your record until " + day(beaten.start) : !old ? "Your first one at this " + r.type : better > 0 ? by + " better than before" : !better ? "The same as your record" : by + " short of your record",
-      pushLine: beaten ? "Your record now: " + (isD ? clock(record(r.type, r.target)) : metres(record(r.type, r.target))) : ok ? (!old ? "This is the one to beat now" : "Record before: " + (isD ? clock(old) : metres(old))) : row.average ? blocksLine(row) : dots(r.strokes) + " strokes",
+      pushLine: beaten ? "Your record now: " + (isD ? clock(record(r.type, r.target, 0, apart)) : metres(record(r.type, r.target, 0, apart))) : ok ? (!old ? "This is the one to beat now" : "Record before: " + (isD ? clock(old) : metres(old))) : row.average ? blocksLine(row) : dots(r.strokes) + " strokes",
+      out: apart ? "Not counted for Progress, FTP, VO2max and records" : "",
       plan: shown.about ? V.esc((shown.name ? planName(r.type) + ", " : "") + shown.about) : "",
-      lastName: row.average && bestBlocks(row, row.start) ? blocksLine(row) : (shown.name || r.type === "steps") && earlier.length ? "The last " + (["", "", "two ", "three "][earlier.length]) + "time" + (earlier.length > 1 ? "s" : "") : "Your last " + (["", "", "two ", "three "][earlier.length] || "") + (all ? name : r.type === "hiit" ? "HIIT" : "pyramids").replace("pyramids", earlier.length === 1 ? "pyramid" : "pyramids"),
+      lastName: row.average && bestBlocks(row, row.start, apart) ? blocksLine(row) : (shown.name || r.type === "steps") && earlier.length ? "The last " + (["", "", "two ", "three "][earlier.length]) + "time" + (earlier.length > 1 ? "s" : "") : "Your last " + (["", "", "two ", "three "][earlier.length] || "") + (all ? name : r.type === "hiit" ? "HIIT" : "pyramids").replace("pyramids", earlier.length === 1 ? "pyramid" : "pyramids"),
       last3: earlier.map(function (x) {
         var q = Math.round(isD ? x.t - r.time_s : r.distance_m - x.m), a = Math.abs(q);
         return { day: day(x.start), value: isD ? clock(x.t) : metres(x.m), diff: !q ? "same" : isD ? E.gap(a) + " " + (q > 0 ? "slower" : "faster") : metres(a) + (q > 0 ? " less" : " more"),
@@ -537,7 +562,7 @@
       zoneStarts: function (z) { return starts(z.highs, data && data.hr_highs && data.athlete.max_hr === z.max_hr ? data.hr_highs[0] : 0); }
     };
     v.long = beaten && earlier.length ? name + ", your record until " + day(beaten.start) : v.short + (ok && old ? ", " + v.push.replace("than before", "than your old one") : free ? ", " + metres(r.distance_m) : "");
-    var line = rows().filter(function (x) { return x.start <= shown.start && x.vo2max && x.vo2max_new; }).slice(-8).map(function (x) { return x.vo2max; });
+    var line = mine.filter(function (x) { return x.start <= shown.start && x.vo2max && x.vo2max_new; }).slice(-8).map(function (x) { return x.vo2max; });
     v.vo = { value: row.vo2max ? tenth(row.vo2max) : 0, isNew: !!row.vo2max_new, line: line, sex: data && data.athlete.sex,
              why: whyNot(row) };
     return v;
@@ -575,7 +600,7 @@
     if (type !== "distance" && type !== "time") return [];
     var all = PRESETS[type].map(function (p) { return amountOf(type, p[1]); });
     if (now) all.push(now);
-    rows().forEach(function (r) { if (r.type === type && r.target && r.done) all.push(r.target); });
+    rows(false).forEach(function (r) { if (r.type === type && r.target && r.done) all.push(r.target); });
     all = all.filter(function (n, i) { return all.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
     return [{ id: type, name: type === "distance" ? "All distances" : "All times" }].concat(all.map(function (n) { return { id: catOf(type, n), name: planName(type, n) }; }));
   }
@@ -617,7 +642,7 @@
     // days since a row, by the calendar
     var age = function (r) { var d = new Date(r.start * 1000); d.setHours(0, 0, 0, 0); return Math.round((today - d) / 86400000); };
     var slot = function (r) { return N - 1 - Math.min(N - 1, Math.floor(age(r) / rg[2])); };
-    var recent = rows().filter(function (r) { var a = age(r); return a >= 0 && a < rg[1] && (st.cat === "all" || st.cat === r.type || st.cat === catOf(r.type, r.target)); });
+    var recent = rows(false).filter(function (r) { var a = age(r); return a >= 0 && a < rg[1] && (st.cat === "all" || st.cat === r.type || st.cat === catOf(r.type, r.target)); });
     var on = function (point) { return (rg[2] === 1 ? "on " : rg[2] === 7 ? "in the " : "in ") + point.when; };
     // at: the point that was tapped, else the newest one (or the total, for what is added up)
     var info = function (k, at) {

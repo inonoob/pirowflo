@@ -105,9 +105,15 @@ Other settings:
   `blerower.py` listens to its own Bluetooth service, and `monitor.py` makes PiRowFlo's values of both. `install.sh` adds a
   udev rule for USB vendor 17a4. The force curve comes as points in time and is spread evenly over the length of the pull.
   Written from Concept2's documents, not tested on a real PM5 yet.
+- **Known rowers:** `src/adapters/known_rowers.json` lists the rowers with their Bluetooth names, ways to connect and what they
+  send. The Devices page shows it for a rower that a scan finds. To add one, add an entry there; the file explains its fields. Its `drawing`
+  names the picture: a line drawing in `web/static/app.js` (`PARTS` and a function), without brand names.
 - **Finding an FTMS rower:** by the FTMS service in its advertisement. If none is found in 10 seconds, also by the
-  names in `src/adapters/ftms/rowernames.py`, for rowers that leave the service out. A rower that is still not found
+  names in `src/adapters/known_rowers.json`, for rowers that leave the service out. A rower that is still not found
   can be set by its MAC address with `PIROWFLO_FTMS_DEVICE`.
+- **Rowers named `EW-ST-...`** (Christopeit WP 1500, experimental) have no FTMS. `src/adapters/ftms/sportstech.py` asks
+  them in their own protocol, taken from qdomyos-zwift, and turns the answers into Rower Data. The WP 1500 counts
+  7 m for every stroke, however hard it is, and sends no power and no heart rate. The raw answers go to `rower-raw.csv` (web page: System, Log, "Rower data").
 - **FTMS connection:** normally nothing is written to the rower. Only if it sends no data for 5 seconds after
   connecting, it gets the standard FTMS start command once. If the connection is lost, PiRowFlo searches again
   while the apps stay connected.

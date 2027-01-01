@@ -23,6 +23,7 @@ first one as on a normal channel.
 
 import logging
 import struct
+import threading
 import time
 
 from adapters import devices
@@ -31,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 SCAN_S = 30
 LOOK_S = 2                  # how often a running scan looks at what it has found
+HR_SERVICE_UUID = "0000180d-0000-1000-8000-00805f9b34fb"      # hrstrap.py
 FTMS_SERVICE_UUID = "00001826-0000-1000-8000-00805f9b34fb"
 SMARTROW_SERVICE_UUID = "00001234-0000-1000-8000-00805f9b34fb"
 SMARTROW_COMPANY_ID = 0x1234
@@ -48,7 +50,7 @@ EXT_RSSI = 0x40
 # --- Bluetooth ------------------------------------------------------------------------------
 
 def classify(name, uuids, service_data, manufacturer_data=None):
-    """"sr", "ftms", "pmble" (a PM5's own service) or None for a Bluetooth device."""
+    """"sr", "ftms", "pmble" (a PM5's own service), "hr" (a strap) or None for a Bluetooth device."""
     from adapters.ftms.rowerdata import is_rower
     from adapters.ftms.rowernames import is_known_rower, is_pulley_name
     from adapters.pm5 import BASE_SERVICE_UUID, is_pm5
@@ -64,7 +66,9 @@ def classify(name, uuids, service_data, manufacturer_data=None):
     if FTMS_SERVICE_UUID in uuids and name != OWN_NAME:
         data = next((bytes(v) for k, v in service_data.items() if str(k).lower() == FTMS_SERVICE_UUID), None)
         return "ftms" if is_rower(data) else None
-    return "ftms" if is_known_rower(name) else None
+    if is_known_rower(name):
+        return "ftms"
+    return "hr" if HR_SERVICE_UUID in uuids and name != OWN_NAME else None
 
 
 def release_rowers(bus=None):
@@ -102,7 +106,7 @@ def _wait(seconds, stop):
     return False
 
 
-def scan_bluetooth(seconds=SCAN_S, adapter=None, stop=None, heard=None):
+def scan_bluetooth(seconds=SCAN_S, adapter=None, kinds=("sr", "ftms", "pmble"), stop=None, heard=None):
     import dbus
     from adapters import btadapters
     adapter = adapter or btadapters.ftms_adapter()
@@ -124,7 +128,7 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None, stop=None, heard=None):
     end, last = time.time() + seconds, None
     try:
         while not _wait(max(0, min(LOOK_S if heard else seconds, end - time.time())), stop) and time.time() < end:
-            now = _found(manager.GetManagedObjects(), path, local) if heard else last
+            now = _found(manager.GetManagedObjects(), path, kinds, local) if heard else last
             if now != last:
                 heard(now)
                 last = now
@@ -134,11 +138,11 @@ def scan_bluetooth(seconds=SCAN_S, adapter=None, stop=None, heard=None):
             ad.StopDiscovery()
         except dbus.exceptions.DBusException:
             pass
-    return _found(objects, path, local, log=True)  # (a released rower is heard again by now)
+    return _found(objects, path, kinds, local, log=True)  # (a released rower is heard again by now)
 
 
-def _found(objects, path, local, log=False):
-    """The rowers among the devices BlueZ knows and has heard in this scan. log: write down
+def _found(objects, path, kinds, local, log=False):
+    """The rowers or straps (kinds) among the devices BlueZ knows and has heard in this scan. log: write down
     every device, for a scan that found nothing."""
     found, heard, cached = [], 0, 0
     for obj_path, interfaces in objects.items():
@@ -162,14 +166,15 @@ def _found(objects, path, local, log=False):
             logger.info("Scan: heard %s [%s] %s dBm%s%s", name, address, int(dev["RSSI"]),
                         " services " + ",".join(u[4:8] for u in uuids) if uuids else "",
                         " -> " + kind if kind else "")
-        if kind and address not in local:
+        if kind in kinds and address not in local:
             address_type = str(dev.get("AddressType", "")) or None
             found.append({"kind": kind, "name": name, "address": address, "rssi": int(dev["RSSI"]),
                           "changing": devices.changing_address(address, address_type)
                           and name != address})
     found = one_per_name(found)
     if log:
-        logger.info("Scan: %d devices heard (%d more known but silent), %d rowers", heard, cached, len(found))
+        logger.info("Scan: %d devices heard (%d more known but silent), %d %s", heard, cached, len(found),
+                    "heart rate straps" if kinds == ("hr",) else "rowers")
     return found
 
 
@@ -297,6 +302,40 @@ def _pair_mode(dongle, seconds, straps, stop=None):
         time.sleep(0.05)
     logger.info("Scan: ANT+ stick messages on the heart rate channel: %s",
                 ", ".join("%s x%d" % kv for kv in sorted(heard.items())) or "none")
+
+
+def scan_straps(stop=None, heard=None, ant=None, bluetooth=None):
+    """Heart rate straps over ANT+ and Bluetooth, both at the same time. Fails only when neither can be scanned."""
+    from adapters import btadapters
+    found, errors, lock = {"ant": [], "bt": []}, [], threading.Lock()
+
+    def both():
+        return sorted(found["ant"] + found["bt"], key=lambda s: -(s["rssi"] if s["rssi"] is not None else -999))
+
+    def run(what, scan):
+        def now(some):
+            with lock:
+                found[what] = some
+                if heard:
+                    heard(both())
+        try:
+            result = scan(stop=stop, heard=now)
+            with lock:
+                found[what] = result
+        except Exception as e:
+            logger.warning("Scan: no straps over %s: %s", {"ant": "ANT+", "bt": "Bluetooth"}[what], e)
+            errors.append(e)
+
+    ant = ant or scan_ant
+    bluetooth = bluetooth or (lambda stop, heard: scan_bluetooth(adapter=btadapters.hr_adapter(), kinds=("hr",), stop=stop, heard=heard))
+    threads = [threading.Thread(target=run, args=a, daemon=True) for a in (("ant", ant), ("bt", bluetooth))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if len(errors) == 2:
+        raise RuntimeError("; ".join(str(e) for e in errors))
+    return both()
 
 
 def scan_ant(seconds=SCAN_S, stop=None, heard=None):

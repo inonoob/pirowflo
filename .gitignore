@@ -11,5 +11,8 @@ services/supervisord.conf
 /trainings/
 maintenance.json
 /athletes.json
+/hotspot.json
+/clock-ask.json
 /own-trainings.json
 /update.json
+/rower-raw.csv*

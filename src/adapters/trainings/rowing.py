@@ -502,6 +502,7 @@ def row(s):
     count for a distance when they stopped right after it."""
     r = s.get("rowing") or {}
     out = {"id": s["id"], "start": s["start"], "athlete": (s.get("athlete") or {}).get("id") or "guest",
+           "rower": s.get("rower"), "app": bool(s.get("apps")),
            "type": r.get("type", "free"), "target": r.get("target"), "same": r.get("same"), "done": bool(r.get("done")),
            # not known for the first ones saved with the rowing page: most likely started on it
            "planned": r.get("planned", bool(r)),
@@ -534,11 +535,12 @@ def best(rows, kind, target):
 
 
 def record_ids(rows):
-    """The ids of the trainings that are the record now: one for every athlete and set distance or time.
+    """The ids of the trainings that are the record now: one for every athlete and set distance or time;
+    the rowers that are kept out of Progress have none.
     Equally good ones: the earlier one stays the record."""
     records = {}
     for r in rows:
-        if r["done"] and r["target"] and r["type"] in ("distance", "time"):
+        if r["done"] and r["target"] and r["type"] in ("distance", "time") and not r.get("apart"):
             rank = (r["t"] if r["type"] == "distance" else -r["m"], r["start"], r["id"])
             key = (r["athlete"], r["type"], r["target"])
             records[key] = min(rank, records.get(key, rank))
@@ -561,15 +563,16 @@ def plan_of(row, first="work"):
 
 
 def history(rows, athlete):
-    """Rows of one athlete, oldest first, with VO2max (the best of the 90 days up to then)."""
+    """Rows of one athlete, oldest first, with VO2max (the best of the 90 days up to then).
+    A row of a rower that is kept out of Progress has none."""
     out, seen = [], []
     for r in sorted((r for r in rows if r["athlete"] == athlete["id"]), key=lambda r: r["start"]):
         r = dict(r)
-        own = vo2max_of(r, athlete)[0]
+        own = None if r.get("apart") else vo2max_of(r, athlete)[0]
         if own:
             seen.append((r["start"], own))
         seen = [x for x in seen if r["start"] - x[0] <= VO2_DAYS * 86400]
-        r["vo2max"] = max((v for _t, v in seen), default=None)
+        r["vo2max"] = None if r.get("apart") else max((v for _t, v in seen), default=None)
         r["vo2max_new"] = bool(own)
         r["vo2max_row"] = own                         # of this row alone, for the Progress page
         r["kg"] = r.get("kg") or athlete.get("weight_kg")      # not kept with the oldest ones: today's

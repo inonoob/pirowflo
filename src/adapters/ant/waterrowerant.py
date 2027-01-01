@@ -1,7 +1,6 @@
 import hashlib
 import logging
 import os
-import struct
 import time
 from os import _exit
 from time import sleep
@@ -38,7 +37,6 @@ def fe_device_number():
 HR_MAKERS = {1: "Garmin", 15: "Garmin", 23: "Suunto", 32: "Wahoo", 123: "Polar"}
 ROUND_S = 0.27       # one message per round. The stick transmits every 0.25 s, so each one goes out
 ID_REQUEST_S = 5     # ask the stick for the paired strap's number this often until known
-MSG_CLOSE_CHANNEL = 0x4C
 
 
 class HrChannel:
@@ -46,8 +44,7 @@ class HrChannel:
 
     The strap comes from the saved devices and the heart rate mode on the web page (see
     adapters/devices.py); PIROWFLO_ANT_HRM_DEVICE still wins. Device number 0 pairs with the
-    first strap the stick hears. In Favourites the saved strap is tried first, and the channel
-    is reopened for any strap when no beat came in HR_FALLBACK_S.
+    first strap the stick hears, another one only with the strap that is chosen.
     """
 
     def __init__(self, dongle, clock=time.monotonic, data=None):
@@ -58,7 +55,6 @@ class HrChannel:
             self.mode, self.number = "pinned", int(pin)
         else:
             self.mode, self.number = devices.hr_plan(data)
-        self.listening = None
         self.last_beat = None
         self.last_request = None
         self.paired = None
@@ -69,21 +65,10 @@ class HrChannel:
         connstatus.ant_hr(hr_mode=self.mode, hr_wanted=wanted, hr_number=None, hr_maker=None)
 
     def open(self):
+        if self.number is None:         # a Bluetooth strap is chosen (hrstrap.py)
+            return
         self.dongle.SlaveHRM_ChannelConfig(self.number)
-        self.listening = None   # set by the first tick()
         self.last_beat = None
-
-    def reopen_any(self):
-        logger.info("ANT+: no beat from heart rate strap #%d in %d s, pairing with any strap",
-                    self.number, devices.HR_FALLBACK_S)
-        ch = self.dongle.channel_HRM_s
-        self.dongle.Write([self.dongle.ComposeMessage(MSG_CLOSE_CHANNEL, struct.pack("<B", ch))], False, False)
-        sleep(0.5)
-        self.dongle.Write([self.dongle.msg41_UnassignChannel(ch)], False, False)
-        sleep(0.2)
-        self.number = 0
-        connstatus.ant_hr(hr_wanted=None)
-        self.open()
 
     def message(self, msg_id, channel, page, info):
         """Handle a message from the stick; True if it was a heart beat page."""
@@ -109,16 +94,11 @@ class HrChannel:
     def tick(self):
         """Call regularly from the ANT loop."""
         now = self.clock()
-        if self.listening is None:
-            self.listening = now
         if (self.last_beat is not None and self.paired is None
                 and (self.last_request is None or now - self.last_request > ID_REQUEST_S)):
             self.last_request = now
             self.dongle.Write([self.dongle.msg4D_RequestMessage(self.dongle.channel_HRM_s,
                                                                 self.dongle.msgID_ChannelID)], False, False)
-        if (self.mode == "fav" and self.number and self.last_beat is None
-                and now - self.listening > devices.HR_FALLBACK_S):
-            self.reopen_any()
 
 
 def main(out_q, ant_in_q):
@@ -185,7 +165,8 @@ def main(out_q, ant_in_q):
                 connstatus.ant_heard(hr=True)
                 if DataPageNumber & 0x7f in (0,1,2,3,4,5,6,7,89):
                     Channel, DataPageNumber, Spec1, Spec2, Spec3, HeartBeatEventTime, HeartBeatCount, HRM_HeartRate = Antdongle.msgUnpage_Hrm(info)
-                    out_q_hr.put("hr %d" % HRM_HeartRate)
+                    if not connstatus.ble_strap_used():
+                        out_q_hr.put("hr %d" % HRM_HeartRate)
         hr.tick()
         distances.tick(time.time())
 

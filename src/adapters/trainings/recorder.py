@@ -20,7 +20,7 @@ import os
 import threading
 import time
 
-from adapters import athletes, connstatus, ready, workout
+from adapters import athletes, connstatus, devices, ready, workout
 from adapters.trainings import journal, rowing, session, store
 
 logger = logging.getLogger(__name__)
@@ -29,9 +29,9 @@ INTERVAL_S = 1.0
 RUN_ON_S = 30     # metres that come later than this after the end don't belong to the training
 
 
-def save(done, interface, outputs, info, athlete, plan, path=None, maintenance_path=None):
+def save(done, interface, outputs, info, athlete, plan, path=None, maintenance_path=None, apps=()):
     """Save a finished session. Returns its numbers for the small screen, None if that failed. info: the rower's name, address and
-    changing (whether the address changes)."""
+    changing (whether the address changes). apps: the apps and watches that were connected over Bluetooth."""
     tags = _count(done, interface, info, maintenance_path)
     tags["input_name"] = info.get("name")        # e.g. "PM5 ..." for a Concept2
     try:
@@ -40,6 +40,9 @@ def save(done, interface, outputs, info, athlete, plan, path=None, maintenance_p
     except Exception as e:  # the training is still saved, without the rowing page's summary
         logger.warning("Could not work out the rowing summary: %s", e)
         details = None
+    tags["apps"] = list(apps)
+    tags["rower"] = _rower(interface, info)
+    tags["rower_name"] = store.rowed_on({"rower": tags["rower"], "interface": interface}, store.rower_names(maintenance_path))
     try:
         done["id"] = store.save(done, interface, outputs, path=path, tags=tags, athlete=athlete, rowing=details)
         return _result(done, details)
@@ -54,6 +57,16 @@ def _result(done, details):
     r = details or {"time_s": s["duration_s"], "distance_m": s["distance_m"], "pace_s": s["pace_s"], "watts": s["avg_watts"]}
     return {"elapsed_s": round(r["time_s"]), "distance_m": round(r["distance_m"]), "avg_pace_s": round(r["pace_s"]),
             "avg_watts": round(r["watts"] or 0)}
+
+
+def _rower(interface, info):
+    """The id of the rower, the same as in devices.json."""
+    try:
+        from adapters import maintenance
+        return maintenance.rower_id(interface, info.get("address"), info.get("name"), info.get("changing"))
+    except Exception as e:
+        logger.warning("Could not tell which rower it was: %s", e)
+        return None
 
 
 def _count(done, interface, info, maintenance_path):
@@ -86,7 +99,7 @@ def recover(path=None, maintenance_path=None, athletes_path=None, plan_path=None
                     plan = rowing.take_plan(start, plan_path)
                 athlete = athletes.get(athletes.load(athletes_path), facts.get("athlete"))
                 if not save(done, facts.get("interface"), facts.get("outputs"), facts.get("input") or {}, athlete,
-                            plan, path, maintenance_path):
+                            plan, path, maintenance_path, facts.get("apps") or ()):
                     continue                       # the file stays for the next try
                 n += 1
                 logger.info("Recovered a session that was not saved: %d m", done["summary"]["distance_m"])
@@ -116,6 +129,7 @@ class Recorder(threading.Thread):
         self.stop_event = threading.Event()
         self.lock = threading.Lock()
         self.errors = 0
+        self.apps = []            # connected over Bluetooth at any time during this session
         self.saved = None         # (id, start, end) of the training saved last, see add_ant()
         self.ant_added = None
         self.journal = journal.Journal(path or store.TRAININGS_DIR)
@@ -141,6 +155,9 @@ class Recorder(threading.Thread):
             done = self.tracker.feed(self.latest(), now)
             is_active = self.tracker.active
             short = is_active and self.tracker.short
+            if is_active:
+                before = self.apps if was_active else []
+                self.apps = before + [a for a in connstatus.apps() if a not in before]
         # the outputs first: writing a long session's FIT file takes a moment on a Pi Zero
         if was_active and not is_active:
             self.workout.ended(self.tracker.end_reason, short=not done)
@@ -216,9 +233,9 @@ class Recorder(threading.Thread):
             self.journal.delete()
 
     def follow_strap(self):
-        """A paired ANT+ strap picks its athlete, on the web pages too."""
+        """A connected strap picks its athlete, on the web pages too."""
         try:
-            self.strap.follow(connstatus.ant_hr_number())
+            self.strap.follow(connstatus.strap_key())
         except Exception as e:                   # e.g. the card is full: the pick stays as it is
             logger.warning("Could not pick the athlete of the strap: %s", e)
 
@@ -252,14 +269,31 @@ class Recorder(threading.Thread):
         with self.journal_lock:
             plan = rowing.take_plan(done["summary"]["start"], self.plan_path)
             result = save(done, self.interface, self.outputs, self.input(), self.athlete(), plan, self.path,
-                          self.maintenance_path)
+                          self.maintenance_path, self.apps)
             if result:
                 self.saved = (done["id"], done["summary"]["start"], self.workout.since)
                 if not self.tracker.active:
                     self.workout.result = result
                 self.journal.delete()
+                self.remember_devices()
             else:
                 self.journal.close()             # recover() tries again when PiRowFlo starts
+
+    def remember_devices(self):
+        """The strap of the first training is saved, as a rower added by hand is."""
+        if self.path or self.maintenance_path is False:      # not the real trainings
+            return
+        try:
+            strap = connstatus.ant_strap()
+            ble = connstatus.ble_strap_used()
+            if ble:
+                devices.remember("hr", ble["address"], name=ble["name"], match="name" if ble["changing"] else "address")
+            elif strap["hr_number"] and strap["hr_mode"] != "pinned":
+                maker = strap["hr_maker"]
+                devices.remember("hr", ant_number=strap["hr_number"],
+                                 name="%sHR strap #%d" % (maker + " " if maker else "", strap["hr_number"]))
+        except (OSError, ValueError) as e:       # the training is saved all the same
+            logger.warning("Could not save the strap: %s", e)
 
     def add_ant(self):
         """Add to the saved training when its last metres left the ANT+ stick. That is only known
@@ -298,6 +332,7 @@ class Recorder(threading.Thread):
                 return
             athlete = self.athlete()
             facts = {"start": unix, "interface": self.interface, "outputs": self.outputs, "input": self.input(),
+                     "apps": self.apps,
                      "athlete": athlete and athlete["id"], "plan": rowing.read_plan(unix, self.plan_path)}
             try:
                 self.journal.write(records, start, facts, now)

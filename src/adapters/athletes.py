@@ -5,16 +5,18 @@ the web page and the rower program:
 
     {"current": "a1",
      "athletes": [{"id": "a1", "name": "Alex", "max_hr": 190, "hr_zones": [95, 114, 133, 152, 171],
-                   "ftp": 210, "hr_strap": 12345, "weight_kg": 80, "sex": "m"}]}
+                   "ftp": 210, "hr_strap": 12345, "hr_strap_bt": "hr-aabbcc000001",
+                   "weight_kg": 80, "sex": "m"}]}
 
 Everything except the name is optional. Without max_hr there are no heart rate zones, without
 ftp no power zones / normalized power / IF / TSS: the FIT file is then the basic one. Weight
-and sex are only for the VO2max on the rowing page.
+and sex are only for the VO2max on the rowing page. hr_strap is an ANT+ strap by its number, hr_strap_bt
+a Bluetooth one by its id in devices.json: a strap that sends both ways has both.
 
 "guest" is a built-in athlete with no settings; it is used when nobody is picked.
 
-Which athlete a training belongs to (picked()): the athlete whose saved ANT+ heart rate strap
-is paired, otherwise the one picked on the web page. Both are "current": a strap that gets paired
+Which athlete a training belongs to (picked()): the athlete whose saved heart rate strap
+is connected, otherwise the one picked on the web page. Both are "current": a strap that gets paired
 picks its athlete there (see StrapFollower), so every page shows the one who is saved.
 """
 
@@ -30,6 +32,7 @@ REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__
 ATHLETES_FILE = os.environ.get("PIROWFLO_ATHLETES_FILE", os.path.join(REPO_DIR, "athletes.json"))
 
 GUEST = {"id": "guest", "name": "Guest", "max_hr": None, "hr_zones": None, "ftp": None, "hr_strap": None,
+         "hr_strap_bt": None,
          "weight_kg": None, "height_cm": None, "sex": None}
 MAX_ATHLETES = 20
 MAX_NAME = 30
@@ -58,6 +61,19 @@ def _int(v, lo, hi):
     return v
 
 
+def _strap_bt(v):
+    if v in (None, ""):
+        return None
+    if not isinstance(v, str) or not re.fullmatch(r"hr-[a-z0-9-]{1,60}", v):
+        raise ValueError("not a Bluetooth strap: %r" % (v,))
+    return v
+
+
+def straps(a):
+    """The heart rate straps of an athlete, as in connstatus.strap_key()."""
+    return [s for s in (a["hr_strap"], a["hr_strap_bt"]) if s]
+
+
 def _name(v):
     v = re.sub(r"[\x00-\x1f]", "", str(v or "")).strip()[:MAX_NAME]
     if not v:
@@ -65,9 +81,10 @@ def _name(v):
     return v
 
 
-def make_athlete(aid, name, max_hr=None, hr_zones=None, ftp=None, hr_strap=None, weight_kg=None, sex=None, height_cm=None):
+def make_athlete(aid, name, max_hr=None, hr_zones=None, ftp=None, hr_strap=None, weight_kg=None, sex=None, height_cm=None,
+                 hr_strap_bt=None):
     a = {"id": aid, "name": _name(name), "max_hr": _int(max_hr, 100, 240), "hr_zones": None,
-         "ftp": _int(ftp, 30, 1000), "hr_strap": _int(hr_strap, 1, 65535),
+         "ftp": _int(ftp, 30, 1000), "hr_strap": _int(hr_strap, 1, 65535), "hr_strap_bt": _strap_bt(hr_strap_bt),
          "weight_kg": _int(weight_kg, 20, 300), "height_cm": _int(height_cm, 100, 230), "sex": sex or None}
     if a["sex"] not in (None, "m", "f"):
         raise ValueError("sex is m or f")
@@ -90,8 +107,11 @@ def _clean(data):
     seen = set()
     for a in data.get("athletes") or []:
         try:
+            if str(a.get("hr_strap")).startswith("hr-"):      # one field for both kinds, for a short time
+                a = dict(a, hr_strap=None, hr_strap_bt=a["hr_strap"])
             a = make_athlete(a.get("id"), a.get("name"), a.get("max_hr"), a.get("hr_zones"), a.get("ftp"),
-                             a.get("hr_strap"), a.get("weight_kg"), a.get("sex"), a.get("height_cm"))
+                             a.get("hr_strap"), a.get("weight_kg"), a.get("sex"), a.get("height_cm"),
+                             a.get("hr_strap_bt"))
         except (ValueError, AttributeError, TypeError):
             continue
         if isinstance(a["id"], str) and re.fullmatch(r"a\d{1,4}", a["id"]) and a["id"] not in seen:
@@ -150,13 +170,14 @@ def _change(fn, path=None):
 
 
 def _fields(body):
-    return {k: body.get(k) for k in ("name", "max_hr", "hr_zones", "ftp", "hr_strap", "weight_kg", "height_cm", "sex")}
+    return {k: body.get(k) for k in ("name", "max_hr", "hr_zones", "ftp", "hr_strap", "hr_strap_bt", "weight_kg",
+                                    "height_cm", "sex")}
 
 
-def _strap_free(data, strap, aid):
-    if strap:
-        for a in data["athletes"]:
-            if a["hr_strap"] == strap and a["id"] != aid:
+def _straps_free(data, mine):
+    for a in data["athletes"]:
+        for strap in straps(mine):
+            if strap in straps(a) and a["id"] != mine["id"]:
                 raise ValueError("this strap already belongs to %s" % a["name"])
 
 
@@ -166,7 +187,7 @@ def add(body, path=None):
             raise ValueError("at most %d athletes" % MAX_ATHLETES)
         n = max([int(a["id"][1:]) for a in data["athletes"]] + [0]) + 1
         a = make_athlete("a%d" % n, **_fields(body))
-        _strap_free(data, a["hr_strap"], a["id"])
+        _straps_free(data, a)
         data["athletes"].append(a)
         data["current"] = a["id"]
     return _change(fn, path)
@@ -178,7 +199,7 @@ def update(aid, body, path=None):
         if not old or aid == "guest":
             raise ValueError("unknown athlete")
         a = make_athlete(aid, **_fields(body))
-        _strap_free(data, a["hr_strap"], aid)
+        _straps_free(data, a)
         data["athletes"][data["athletes"].index(old)] = a
     return _change(fn, path)
 
@@ -229,7 +250,7 @@ class StrapFollower:
         self.seen = self.applied = None
 
     def follow(self, hr_strap):
-        """hr_strap: ANT+ number of the paired strap, or None. Called every second."""
+        """hr_strap: ANT+ number of the paired strap or the id of a Bluetooth one, or None. Called every second."""
         if not hr_strap:
             return
         try:
@@ -240,7 +261,7 @@ class StrapFollower:
             return
         self.seen = seen
         data = load(self.path)
-        owner = next((a for a in data["athletes"] if a["hr_strap"] == hr_strap), None)
+        owner = next((a for a in data["athletes"] if hr_strap in straps(a)), None)
         now = (hr_strap, owner and owner["id"])
         if now == self.applied:
             return

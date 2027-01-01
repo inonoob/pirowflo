@@ -18,7 +18,9 @@ import re
 import shutil
 import threading
 import time
+import zlib
 
+from adapters import devices
 from adapters.trainings import fitfile, ftp, journal, load as training_load, rowing as rowing_page, rowingfit, session as sessions
 
 logger = logging.getLogger(__name__)
@@ -70,7 +72,8 @@ def _load_summary(ld):
 
 def save(session, interface=None, outputs=None, path=None, tags=None, athlete=None, rowing=None):
     """Write the FIT file and the summary; returns the training id. tags: extra summary
-    fields (water_l: the rower's water level, so sessions can be compared); rower_type and
+    fields (water_l: the rower's water level, so sessions can be compared; rower: its id; rower_name: what it
+    was called, for when it is forgotten); rower_type and
     input_name only pick the FIT file's manufacturer and are not kept. rowing: what the rowing
     page shows of the session (rowing.analyze)."""
     d = _dir(path)
@@ -95,7 +98,7 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
         maker = fitfile.manufacturer_for(interface, (tags or {}).get("rower_type"), (tags or {}).get("input_name"))
         fit = fitfile.activity(s, session["records"], session["laps"], manufacturer=maker, load=ld)
         summary = {k: v for k, v in s.items()}
-        summary.update({k: v for k, v in (tags or {}).items() if k in ("water_l",)})
+        summary.update({k: v for k, v in (tags or {}).items() if k in ("water_l", "rower", "rower_name", "apps")})
         summary["athlete"] = {"id": athlete["id"], "name": athlete["name"]} if athlete else None
         summary["weight_kg"] = athlete.get("weight_kg") if athlete else None      # for W/kg, as it was that day
         summary["load"] = _load_summary(ld)
@@ -385,9 +388,12 @@ def load(tid, path=None):
         return None
     try:
         with open(os.path.join(_dir(path), tid + ".json")) as f:
-            return json.load(f)
+            s = json.load(f)
     except (OSError, ValueError):
         return None
+    if s.get("max_watts") == 0:        # the rower sent no power; it was saved as 0 W in zone 1 before
+        s["load"] = {k: v for k, v in (s.get("load") or {}).items() if k == "hr_zones"}
+    return s
 
 
 LIST_KEYS = ("id", "start", "duration_s", "distance_m", "pace_s", "avg_watts", "avg_spm", "avg_hr",
@@ -500,16 +506,35 @@ def file_date(ymd, path=None):
 
 def what(row):
     """What was rowed as one word, to filter by: distance-5000, time-1800, pyramid, hiit, steps, free
-    ("Just row" on the rowing page) or rower (rowed without the rowing page)."""
+    ("Just row") or app (External app: nothing started on the rowing page, with an app or watch connected)."""
     known = row["type"] in ("distance", "time") and row["target"]
     if known:
         return "%s-%d" % (row["type"], row["target"])
-    return row["type"] if row["type"] in rowing_page.BLOCKS else "free" if row["planned"] else "rower"
+    return row["type"] if row["type"] in rowing_page.BLOCKS else "app" if row.get("app") and not row["planned"] else "free"
+
+
+def rower_names(maintenance_path=None):
+    """See maintenance.rower_names(); {} if that fails, so that the trainings are there all the same."""
+    if maintenance_path is False:
+        return {}
+    try:
+        from adapters import maintenance
+        return maintenance.rower_names(maintenance_path)
+    except Exception as e:
+        logger.warning("Could not read the names of the rowers: %s", e)
+        return {}
+
+
+def rowed_on(s, names):
+    """The name of the rower a training was made on: as it is called now, or as it was when it is gone. "" if
+    that isn't known."""
+    rid = s.get("rower") or (s.get("interface") if s.get("interface") in ("s4", "sr") else None)
+    return names.get(rid) or s.get("rower_name") or ""
 
 
 def listing(path=None):
     """Summaries for the list (without the splits), newest first."""
-    out, short = [], []
+    out, short, apart, names = [], [], devices.apart(), rower_names()
     for tid in ids(path):
         s = load(tid, path)
         if s:
@@ -518,9 +543,10 @@ def listing(path=None):
             row["tss"] = (s.get("load") or {}).get("tss")   # for sorting the list by TSS
             kind = _rows[(_dir(path), tid)] = rowing_page.row(s)      # what was rowed: distance, time, pyramid, hiit, steps or free
             row.update(kind=kind["type"], target=kind["target"], what=what(kind), name=kind.get("name"), about=kind.get("about"),
-                       rowing_fit=_strokes_kept(s, tid, path))
+                       rowing_fit=_strokes_kept(s, tid, path), rowed_on=rowed_on(s, names))
             out.append(row)
-            short.append(kind)
+            row["apart"] = kind["rower"] in apart
+            short.append(dict(kind, apart=row["apart"]))
     best = rowing_page.record_ids(short)
     for row in out:
         row["record"] = row["id"] in best
@@ -533,8 +559,9 @@ _rows = {}      # id -> row of the rowing page, so a Pi Zero reads each file onl
 
 
 def rows(path=None):
-    """Every session as a short row (rowing.row), for the rowing page's records and progress."""
-    d, out = _dir(path), []
+    """Every session as a short row (rowing.row), for the rowing page's records and progress. apart: rowed on
+    a rower that is kept out of Progress (devices.py), as it is set now."""
+    d, out, apart = _dir(path), [], devices.apart()
     for tid in ids(path):
         key = (d, tid)
         if key not in _rows:
@@ -542,7 +569,7 @@ def rows(path=None):
             if not s:
                 continue
             _rows[key] = rowing_page.row(s)
-        out.append(_rows[key])
+        out.append(dict(_rows[key], apart=_rows[key]["rower"] in apart))
     return out
 
 
@@ -554,7 +581,7 @@ def records(tid, path=None):
     try:
         with open(os.path.join(_dir(path), tid + ".data.gz"), "rb") as f:
             facts, out = journal.unpack(f.read())
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):      # zlib: a damaged file
         return None
     if facts.get("old_pulls") and (load(tid, path) or {}).get("interface") == "sr":
         journal.pulls_on_time(out)          # the file itself stays as it is, so it can't happen twice

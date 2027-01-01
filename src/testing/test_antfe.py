@@ -103,3 +103,16 @@ def test_the_rowers_own_distance_stays_as_it_is():
     watch.rows(150)
     watch.hears(0, 0, 0)
     assert watch.rower.DistanceTravelled == 0
+
+
+@pytest.mark.parametrize("name, number", [(None, 118), ("SmartRow", 118), ("Rower 01", 118), ("EW-ST-0001", 255), ("PM5 430000000", 40)])
+def test_the_watch_is_told_the_maker(monkeypatch, name, number):
+    monkeypatch.setattr(antfe.connstatus, "input_info", lambda: {"name": name})
+    told = []
+    dongle = Dongle()
+    dongle.msgPage80_ManufacturerInfo = lambda *args: told.append(args[4]) or {}
+    rower = antfe.antFE(dongle)
+    values = {k: 0 for k in ("elapsedtime", "total_distance_m", "speed", "total_strokes", "stroke_rate", "watts")}
+    for rower.EventCounter in range(64):
+        rower.BroadcastTrainerDataMessage(values)
+    assert told == [number, number]

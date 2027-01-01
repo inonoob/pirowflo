@@ -60,7 +60,7 @@ def points(rows):
     out = []
     for r in rows:
         e = r.get("effort")
-        if not e:
+        if not e or r.get("apart"):       # a rower that is kept out of Progress
             continue
         last = out[-1] if out and r["start"] - out[-1]["start"] <= VALID_DAYS * DAY else None
         if not r.get("test"):
@@ -94,7 +94,7 @@ def view(rows, athlete, now):
         return None
     found, used = points(rows), []
     for r in rows:                      # the FTP that the zones had, each time it changed
-        if r.get("ftp") and (not used or used[-1][1] != r["ftp"]):
+        if r.get("ftp") and not r.get("apart") and (not used or used[-1][1] != r["ftp"]):
             used.append([r["start"], r["ftp"]])
     newest = found[-1] if found and now - found[-1]["start"] <= VALID_DAYS * DAY else None
     return {"points": found, "now": newest, "used": used, "forecast": newest and forecast(found, now)}

@@ -35,6 +35,9 @@
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
     }
+    // a status that never comes (the Wi-Fi was gone for a moment) must not stop the page
+    var stop = path === "/api/status" && window.AbortController ? new AbortController() : null;
+    if (stop) { opts.signal = stop.signal; setTimeout(function () { stop.abort(); }, 20000); }
     return fetch(path, opts).then(function (r) {
       return r.json().then(function (data) {
         if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
@@ -91,38 +94,52 @@
     renderConnections(st, running && st.live ? st.live.connections : null, live, running);
   }
 
-  // The rowers of the Maintenance page, to choose from on the Connections page. What each can be
-  // connected with: its own sensors, and what fits its kind; a rower without a kind can have anything
+  // The rowers, to choose from on the Devices and the Connections page. What each can be connected
+  // with (as in maintenance.inputs_of()): its own sensors, and what fits its kind. An only rower without a kind can have anything; with more
+  // rowers a new one starts without the sensors of the others
   var rowerInput = {};      // what each was connected with last
   try { rowerInput = JSON.parse(localStorage.getItem("pirowflo-rowers") || "{}"); } catch (e) { /* private mode */ }
-  function inputsOf(r) {
+  function inputsOf(r, only) {
     var own = r.sensors.map(function (x) { return x.kind; });
-    var fit = !r.type ? ROWERS : r.type === "waterrower" ? ["s4", "sr"] : r.type === "air" ? ["ftms", "fec", "pmusb", "pmble"] : !own.length ? ["ftms", "fec"] : [];
+    var fit = !r.type && only ? ROWERS : r.type === "waterrower" ? ["s4", "sr"] : r.type === "air" ? ["ftms", "fec", "pmusb", "pmble"] : !own.length ? ["ftms", "fec"] : [];
     return ROWERS.filter(function (k) { return own.concat(fit).indexOf(k) >= 0; });
   }
   function rowerList(st) {
     var all = (st.maintenance || {}).rowers || [];
-    return all.length ? all : [{ id: "", name: "My rower", type: null, about: "", sensors: [] }];
+    return all.length ? all : [{ id: "", name: "My rower", type: null, looks: null, maint: false, about: "", sensors: [] }];
   }
   function rowerShown(st, input) {      // the current one, or the first that has the input that was chosen
-    var all = rowerList(st), has = function (r) { return inputsOf(r).indexOf(input) >= 0; };
+    var all = rowerList(st), has = function (r) { return inputsOf(r, all.length < 2).indexOf(input) >= 0; };
     var now = all.filter(function (r) { return r.id === st.maintenance.current; })[0] || all[0], r = has(now) ? now : all.filter(has)[0] || now;
-    var inputs = inputsOf(r);
+    var inputs = inputsOf(r, all.length < 2);
     if (inputs.indexOf(input) < 0) inputs.push(input);
-    return { id: r.id, name: r.name, about: r.about, drawing: r.type === "air" ? "fan" : !r.type || isWater(r) ? "water" : "", inputs: inputs, all: all, s4: !!(st.system.s4 || st.system.s4_usb) };
+    return { id: r.id, name: r.name, about: r.about, drawing: r.drawing || (r.looks ? "" : "water"), inputs: inputs, all: all, s4: !!(st.system.s4 || st.system.s4_usb) };
   }
   Feel.chooseRower = function (id) {
-    var r = rowerList(last).filter(function (x) { return x.id === id; })[0], inputs = inputsOf(r), saved = last.devices.saved;
+    var r = rowerList(last).filter(function (x) { return x.id === id; })[0], inputs = inputsOf(r, rowerList(last).length < 2);
     if (inputs.indexOf(rowerInput[id]) >= 0) choice.input = rowerInput[id];
     else if (inputs.indexOf(choice.input) < 0) choice.input = inputs[0];
+    var ask = rowerAsk = { id: id, known: false }, on = function () { return ask === rowerAsk; };
     last.maintenance.current = id;
     save();
     render();
-    api("POST", "/api/maintenance/select", { rower: id }).then(function (data) { maint = data.maintenance; mSel = null; }).catch(function (e) { showError(e.message); });
-    // of two rowers of one kind, PiRowFlo connects to the one that is the default on the Devices page
-    var mine = saved.filter(function (d) { return d.kind === choice.input && r.sensors.some(function (x) { return x.id === d.id; }); });
-    if (mine.length && !mine.some(function (d) { return d.default; })) devAction("default", { id: mine[0].id });
+    // one after the other, and only the last of some quick taps
+    rowerSent = rowerSent.then(function () {
+      if (on()) return api("POST", "/api/maintenance/select", { rower: id }).then(function (data) {
+        ask.known = true;
+        if (on()) { keepMaint(data.maintenance); mSel = null; }
+      }).catch(function (e) { if (on()) rowerAsk = null; showError(e.message); });
+    });
   };
+  // The rower that was tapped, until a status that was asked for after the Pi knew it. An older answer still has
+  // the rower before it, and the page would jump back for a moment
+  var rowerAsk = null, rowerSent = Promise.resolve();
+  function keepRower(data, known) {
+    var ask = rowerAsk;
+    if (!ask) return;
+    if (known === ask || !data.maintenance.rowers.some(function (r) { return r.id === ask.id; })) rowerAsk = null;
+    else data.maintenance.current = ask.id;
+  }
 
   function shownChoice(st) {  // what runs, else what is picked
     var prog = st ? st.program : {};
@@ -175,13 +192,15 @@
     } else if (tap) note = ["", (prog.input === "sr" ? "Put the handle back, then tap READY. " : "Tap READY before you row. ") + "Nothing counts until then."];
     else if (up && !ready) note = ["warn", "Setting the rower back to 0…"];
     else if (ready) note = ["", ready && rower.monitor_workout ? "Using the workout on your S4 (" + rower.monitor_workout + ")." : "Your first pull starts the timer."];
+    // a rower read directly has no other app in between
+    var rowerName = up && ((st.live.connections || {}).input || {}).name || "";
     $("go-keys").classList.toggle("ask", up);
     $("ready").hidden = !up || ready;
     $("ready").disabled = busy || !tap;
     setText("ready", up && !tap ? "One moment…" : "READY and go to your app");
     $("to-rowing").hidden = !up;
     $("ready-line").hidden = !ready;
-    setText("ready-line", !ready ? "" : prog.input === "ftms" ? "Ready! Go back to the other app and start rowing" : ["fec", "pmusb", "pmble"].indexOf(prog.input) >= 0 ? "Ready! Start rowing" : "Ready! Go to your app and start rowing");
+    setText("ready-line", !ready ? "" : prog.input === "ftms" && !/^EW-ST-/i.test(rowerName) ? "Ready! Go back to the other app and start rowing" : ["ftms", "fec", "pmusb", "pmble"].indexOf(prog.input) >= 0 ? "Ready! Start rowing" : "Ready! Go to your app and start rowing");
 
     $("run-hint").className = "state " + note[0];
     $("run-hint").hidden = !note[1];
@@ -194,7 +213,9 @@
 
     if (!st) return;
     renderSystem(st.system);
+    setText("s-time", st.clock === "unset" || st.clock === "starting" ? (st.clock === "unset" ? "Not set, the date may be wrong" : "Waiting for the internet") : tDate(st.time) + ", " + tHour(st.time) + (st.clock === "page" ? ", from your phone or computer" : ", from the internet"));
     markSaver(st.screen);
+    markHotspot(st.hotspot);
     markTrainer(st);
     drawTrainer();
     renderBackup();
@@ -237,7 +258,8 @@
       rower = fec && !sys.ant_dongle ? ["bad", "No USB stick found"] : ["s4", "pmusb"].indexOf(shown.input) < 0 ? start : (shown.input === "s4" ? sys.s4 || sys.s4_usb : sys.pm5_usb) ? ["", "Plugged in"] : ["none", "Not plugged in"];
       out = !(sys.bluetooth_adapters || []).length ? ["bad", "No Bluetooth found"] : ["", "Ready"];
       antOut = !sys.ant_dongle ? ["bad", "No USB stick found"] : ["", "Ready"];
-      hr = (ant || fec) && sys.ant_dongle ? start : ["none", shown.input === "sr" ? "Needs ANT+" : "From the rower"];
+      var one = chosen(st.devices, "hr"), stick = ant || fec;
+      hr = st.devices.hr_source === "rower" ? ["none", shown.input === "sr" ? "Needs a strap" : "Not used"] : !one || !one.ant_number ? start : !stick ? ["none", "Not used, ANT+ is off"] : sys.ant_dongle ? start : ["bad", "No USB stick found"];
     } else if (!c) {           // starting, or an older rower program without connection data
       rower = live ? ["ok", "Receiving"] : wait;
       out = antOut = wait;
@@ -249,23 +271,28 @@
       if (i.drops) rower = [rower[0], rower[1] + " (" + i.drops + (i.drops === 1 ? " drop)" : " drops)")];
       var b = c.ble || {}, a = c.ant || {}, h = c.hr || {}, listens = a.enabled || a.state === "listening";
       out = b.clients && b.clients.length ? ["ok", b.clients.join(", ")] : ["", "Nothing connected"];
-      antOut = { starting: ["warn", "Starting…"], error: ["bad", "Error, see the log"], broadcasting: a.watch_heard ? ["ok", "Watch heard"] : ["", "Broadcasting"] }[a.state] || wait;
+      antOut = { starting: ["warn", "Starting…"], error: ["bad", "Error, see the log"], broadcasting: ["ok", a.watch_heard ? "Watch heard" : "Broadcasting"] }[a.state] || wait;
       if (bpm) hr = ["ok", bpm + (h.source === "rower" ? " from the rower" : "")];
-      else if (h.choice === "ant" && !listens) hr = ["warn", "Strap chosen, but ANT+ is off"];
+      else if (h.strap && h.strap.state === "connected") hr = ["warn", "Strap connected, no beat"];
+      else if (h.strap && h.strap.wanted) hr = ["warn", "Searching…"];
+      else if (h.choice === "ant" && !listens && !(h.strap && h.strap.state !== "off")) hr = ["warn", "Strap chosen, but ANT+ is off"];
       else hr = listens && a.hr_strap ? ["warn", "Strap paired, no beat"] : ["none", "No signal"];
     }
-    var rows = [[name, rower], ["Heart rate", hr], ["Bluetooth", ble ? out : ["none", "Not used"]], ["ANT+", ant ? antOut : ["none", fec ? "From the rower to the watch" : "Not used"]]];
+    // below them what is chosen on Devices, so it is clear before the start what gets connected
+    var who = rowerShown(st, shown.input).name;
+    var rows = [[name, rower, who === name ? "" : who], ["Heart rate", hr, strapLine(st, c, running)], ["Bluetooth", ble ? out : ["none", "Not used"]], ["ANT+", ant ? antOut : ["none", fec ? "From the rower to the watch" : "Not used"]]];
     Feel.chain(rows.map(function (r) {
-      return '<li class="' + r[1][0] + '"><i aria-hidden="true"></i><b>' + esc(r[0]) + "</b><span>" + esc(r[1][1]) + "</span></li>";
+      return '<li class="' + r[1][0] + '"><i aria-hidden="true"></i><b>' + esc(r[0]) + (r[2] ? "<small>" + esc(r[2]) + "</small>" : "") + "</b><span>" + esc(r[1][1]) + "</span></li>";
     }).join(""));
   }
 
   // --- Devices view: a card for the rower and one for the strap; the page below
   // them is about the one that is picked ---
   var KIND = { ftms: "FTMS rower", fec: "ANT+ rower", pmusb: "Concept2 over USB", pmble: "PM5 over Bluetooth", sr: "SmartRow", hr: "Heart rate strap", s4: "WaterRower over USB" };
-  var DEV = { rower: { scan: "bt", kinds: ROWERS, q: "Which rower to use", tip: "Pull the handle first, so the rower wakes up." },
-              hr: { scan: "ant", kinds: ["hr"], q: "Which strap to use", tip: "Put the strap on first, it only sends when it is worn." } };
-  var devSel = "rower", devEdit = null, devError = "", scanStop = false;   // scanStop: the connection is being stopped for a scan
+  var DEV = { rower: { scan: "bt", q: "Known rowers", add: "Add a rower", tip: "Pull the handle first, so the rower wakes up." },
+              hr: { scan: "ant", kind: "hr", q: "Known heart rate straps", add: "Add a strap", one: "strap", tip: "Put the strap on first, it only sends when it is worn." } };
+  // devAdd: "rower", "sensor" or "hr", the list to add one from; devAsk: the row that asks how to connect; byHand: the form is open; scanStop: the connection is being stopped for a scan
+  var devSel = "rower", devAdd = null, devAsk = null, byHand = false, devError = "", scanStop = false;
 
   function esc(t) {
     return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
@@ -284,39 +311,61 @@
     for (var i = 0; i < store.saved.length; i++) if (store.saved[i].id === id) return store.saved[i];
     return null;
   }
-  function savedOf(store, kinds) {  // the default one first
-    return store.saved.filter(function (d) { return kinds.indexOf(d.kind) >= 0; }).sort(function (a, b) { return (b.default ? 1 : 0) - (a.default ? 1 : 0); });
+  // The strap that is chosen, null for the first one found
+  function chosen(store, which) {
+    if (store.modes[which] === "auto") return null;
+    return store.saved.filter(function (d) { return d.kind === DEV[which].kind && d.default; })[0] || null;
   }
+  function firstOne(which) { return "First " + DEV[which].one + " found"; }
 
   function rowerCard(st, store, c, running) {  // [name, class, status]
     var input = (c && c.input) || {}, kind = shownChoice(st).input, s4 = st.system.s4 || st.system.s4_usb;
+    var who = rowerShown(st, kind).name;
     if (!c) {
-      if (running) return [LABELS[kind], "warn", "Waiting…"];
-      if (kind === "s4") return [LABELS.s4, "", s4 ? "Plugged in" : "Not plugged in"];
-      if (kind === "pmusb") return [st.system.pm5_usb || LABELS.pmusb, "", st.system.pm5_usb ? "Plugged in" : "Not plugged in"];
-      var fav = store.modes.rower !== "auto" && savedOf(store, [kind])[0];
-      return [fav ? fav.nick : LABELS[kind], "", "Connects at the next start"];
+      if (running) return [who, "warn", "Waiting…"];
+      if (kind === "s4") return [who, "", s4 ? "Plugged in" : "Not plugged in"];
+      if (kind === "pmusb") return [who, "", st.system.pm5_usb ? "Plugged in" : "Not plugged in"];
+      return [who, "", "Connects at the next start"];
     }
-    var rm = c.rower_mode || {}, who = (input.address && nickFor(store, input.address, input.name)) || input.name || LABELS[input.kind] || LABELS[kind];
+    var rm = c.rower_mode || {};
     if (input.state === "connected") return [who, "ok", "Connected"];
     if (input.state === "connecting") return [who, "warn", "Connecting…"];
     if (input.state === "lost") return [who, "bad", "Lost, reconnecting…"];
     if (input.state === "resting") return [who, "", "Resting, row to reconnect"];
-    return ["Not found yet", "warn", rm.wanted && rm.wanted.length ? "Looking for " + rm.wanted.join(", ") : "Searching…"];
+    return [who, "warn", rm.wanted && rm.wanted.length ? "Looking for " + rm.wanted.join(", ") : "Searching…"];
   }
   function strapOff(st) { var s = shownChoice(st); return s.input !== "fec" && s.outputs.indexOf("ant") < 0; }  // the stick isn't used
+  function strapNow(c) { return c && c.hr && c.hr.strap && c.hr.strap.state !== "off" ? c.hr.strap : null; }      // over Bluetooth (hrstrap.py)
+  function bleStrap(st) { var one = st.devices && chosen(st.devices, "hr"); return !!one && !one.ant_number && st.devices.hr_source !== "rower"; }
   function hrCard(st, store, c, running) {
+    var b = strapNow(c), beat = running && st.live && st.live.values ? st.live.values.heart_rate : 0;
+    if (b && b.state === "connected") return [nickFor(store, b.address, b.name) || b.name, beat > 0 ? "ok" : "warn", beat > 0 ? beat + " bpm" : "No beat"];
+    if (b && b.wanted) return [b.wanted, b.state === "lost" ? "bad" : "warn", { connecting: "Connecting…", lost: "Lost, reconnecting…" }[b.state] || "Searching…"];
+    if (!running && bleStrap(st)) return [chosen(store, "hr").nick, "", "Connects at the next start"];
     var a = c && c.ant, bpm = running && st.live && st.live.values ? st.live.values.heart_rate : 0, off = strapOff(st);
     if (!a || !(a.enabled || a.state === "listening")) {
-      var fav = store.modes.hr !== "auto" && savedOf(store, ["hr"])[0];
-      return [fav ? fav.nick : "Any strap", "", off ? "Not used, ANT+ is off" : running ? "Waiting…" : "Connects at the next start"];
+      var one = chosen(store, "hr");
+      return [one ? one.nick : firstOne("hr"), "", off && one ? "Not used, ANT+ is off" : running ? "Waiting…" : "Connects at the next start"];
     }
     if (a.hr_number || a.hr_strap) return [a.hr_number ? nickForHr(store, a.hr_number) || "Strap #" + a.hr_number : "Strap found", bpm > 0 ? "ok" : "warn", bpm > 0 ? bpm + " bpm" : "No beat"];
     return ["Not found yet", "warn", a.hr_wanted ? "Looking for " + a.hr_wanted : "Searching…"];
   }
 
+  // The name on a card of Devices; the one that is looked for as long as none is found
+  function pickedName(card, store, which) {
+    var one = chosen(store, which);
+    return card[0] === "Not found yet" || card[0] === "Strap found" ? one ? one.nick : firstOne(which) : card[0];
+  }
+  function strapLine(st, c, running) {
+    var store = st.devices, one = chosen(store, "hr"), b = strapNow(c), a = (c && c.ant) || {};
+    if (store.hr_source === "rower" || c && c.hr && c.hr.source === "rower") return "The rower's own";
+    var way = b && b.state === "connected" ? "Bluetooth" : a.hr_number ? "ANT+" : one ? one.ant_number ? "ANT+" : "Bluetooth" : "";
+    return pickedName(hrCard(st, store, c, running), store, "hr") + (way ? ", " + way : "");
+  }
+
   function renderDevices(st, running) {
-    var store = st.devices || { modes: { rower: "fav", hr: "fav" }, saved: [] };
+    var store = st.devices || { modes: {}, saved: [] };
+    if (devAsked) { store.modes[devAsked.which] = devAsked.id ? "manual" : "auto"; if (devAsked.id) store.saved.forEach(function (d) { if (d.kind === DEV[devAsked.which].kind) d.default = d.id === devAsked.id; }); }
     var c = running && st.live ? st.live.connections : null;
     [["rower", rowerCard], ["hr", hrCard]].forEach(function (x) {
       var el = $("dev-" + x[0]), t = x[1](st, store, c, running);
@@ -328,51 +377,263 @@
     var dev = DEV[devSel], scans = st.scan || {}, scan = scans[dev.scan] || { state: "idle" };
     var anyScan = Object.keys(scans).some(function (k) { return scans[k].state === "running"; });
     setText("dev-q", dev.q);
-    var mode = store.modes[devSel] || "fav";
-    document.querySelectorAll("#dev-modes button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.m === mode)); });
-    $("hr-src-row").hidden = devSel !== "hr";
-    setSeg("hr-source", store.hr_source || "auto");
+    if ((devAdd === "sensor" ? "rower" : devAdd || devSel) !== devSel) devAdd = null;
+    setText("rw-new", dev.add);
+    $("rw-new").disabled = running || devAdd === devSel;
+    $("rw-locked").hidden = !running;
+    $("rw-part").hidden = !!devAdd;
+    $("scan-part").hidden = !devAdd;
+    $("hand-row").hidden = devAdd !== "rower" && devAdd !== "hr" || byHand;
+    $("strap-form").hidden = devAdd !== "hr" || !byHand;
+    $("known-form").hidden = devAdd !== "sensor";
+    if (devAdd === "sensor") renderKnown(st);
+    $("new-form").hidden = devAdd !== "rower" || !byHand;
+    if (devSel === "rower") renderRowers(st, store, c, running);
+    else renderThings(st, store, c, running, scan);
+    if (devAdd === "rower" && byHand) renderNew(st);
 
-    // what this session or the last scan found, on top of the saved ones
+    // what this session or the last scan found
     var rows = devSel === "hr" ? hrFound(st, c, running, scan) : rowerFound(st, c, running, scan);
     var used = {};
-    rows.forEach(function (r) { r.saved = r.kind === "hr" || cable(r) ? savedById(store, r.id) : savedRower(store, r.kind, r.address, r.name); if (r.saved) used[r.saved.id] = true; });
+    rows.forEach(function (r) { r.saved = cable(r) ? savedById(store, r.id) : savedThing(store, r); if (r.saved) used[r.saved.id] = true; });
     var searched = !running && scan.state === "done" && !scan.cancelled, looking = scan.state === "running", left = Math.max(0, Math.ceil(scan.seconds - (st.time - scan.started)));
-    savedOf(store, dev.kinds).forEach(function (d) {
-      if (!used[d.id]) rows.push({ kind: d.kind, name: d.name, saved: d, far: cable(d) ? "Not plugged in" : searched && d.kind !== "fec" ? "Not in range" : "" });
+    if (devSel === "rower") store.saved.forEach(function (d) {
+      if (!used[d.id] && ROWERS.indexOf(d.kind) >= 0) rows.push({ kind: d.kind, name: d.name, saved: d, far: cable(d) ? "Not plugged in" : searched && d.kind !== "fec" ? "Not in range" : "" });
     });
-    rows.sort(function (a, b) { return rank(b) - rank(a); });
-    var no = running ? (devSel === "hr" && strapOff(st) ? "ANT+ is off in this session." : "Nothing found yet.") : scan.state === "running" ? "" :
-      scan.state === "done" ? "Nothing found. " + dev.tip : devSel === "hr" && !st.system.ant_dongle ? "No ANT+ USB stick found." : "Nothing saved yet. Press Scan to look for what is nearby.";
-    Feel.found(function () { setHtml("dev-list", rows.map(devRow).join("") || (no ? '<li class="empty">' + no + "</li>" : "")); }, scan);
+    var things = devSel !== "rower";
+    if (devAdd && !things) rows = toAdd(st, rows);
+    rows.sort(function (a, b) { return things ? !!a.saved - !!b.saved : !!a.home - !!b.home; });      // the new ones first
+    var no = running ? "Nothing found yet." : scan.state === "running" ? "" :
+      scan.state === "done" ? (devAdd === "sensor" ? noneFits : "Nothing found. " + dev.tip) : noRadio ? "No Bluetooth and no ANT+ USB stick found." : "Press Scan to look for what is nearby.";
+    Feel.found(function () { setHtml("dev-list", (!devAdd ? [] : rows.map(function (r) { return things ? thingRow(r, rows) : addRow(r, rows, st); })).join("") || (no ? '<li class="empty">' + no + "</li>" : "")); }, scan);
 
-    var noStick = devSel === "hr" && !st.system.ant_dongle;
-    var pinned = c && ((devSel === "rower" && c.rower_mode && c.rower_mode.mode) || (devSel === "hr" && c.ant && c.ant.hr_mode)) === "pinned";
-    setText("dev-tip", pinned ? "This one is fixed in the settings on the Pi, so the choice here is not used." :
-      running ? "Changes apply at the next start. A scan needs the connection stopped." : noStick ? "No ANT+ USB stick found, a scan needs it." : scan.state === "running" ? "What is found is shown at once. " + dev.tip : dev.tip);
+    var noStick = devSel === "hr" && !st.system.ant_dongle, noRadio = noStick && !(st.system.bluetooth_adapters || []).length;
+    setText("dev-tip", running ? "Changes apply at the next start. A scan needs the connection stopped." : byHand && things ? "" : noRadio ? "" : scan.state === "running" ? (devAdd === "rower" ? "" : "What is found is shown at once. ") + dev.tip + (noStick ? " Without the ANT+ stick only Bluetooth straps are found." : "") : devAdd === "rower" && rows.length ? "Which one do you want to connect? " + (rows.length > 1 ? "The strongest signal is most likely yours." : "") : (devAdd === "sensor" ? sensorTip(st) : "") + dev.tip);
     setText("scan", scanStop ? "Stopping…" : scan.stopping ? "Stopping…" : looking ? "Cancel, " + left + " s" : running ? "Stop and scan" : "Scan");
     // the same button cancels the scan; not in its first moment, so that a double tap doesn't end it at once
-    $("scan").disabled = scanStop || noStick || (looking ? scan.stopping || st.time - scan.started < 0.7 : anyScan);
+    $("scan").disabled = scanStop || noRadio || (looking ? scan.stopping || st.time - scan.started < 0.7 : anyScan);
     $("scan").classList.toggle("pri", !looking);
     $("scan").classList.toggle("cancel", looking);
-    $("forget-all").hidden = !store.saved.length;
+    setText("scan-h", things ? (looking ? "Looking for " + dev.one + "s around you…" : rows.length ? dev.one[0].toUpperCase() + dev.one.slice(1) + "s found around you" : dev.add) : devAdd === "rower" ? (looking ? "Looking for rowers around you…" : rows.some(function (r) { return r.rssi != null || cable(r) && !r.far; }) ? "Rowers found around you" : "Add a rower") : devAdd ? "Add a sensor to " + rowerShown(st, shownChoice(st).input).name : "");
+    $("add-cancel").hidden = !devAdd;
+    setText("add-cancel", things ? "Cancel adding a new " + dev.one : devAdd === "rower" ? "Cancel adding a new rower" : "Cancel adding a new sensor");
     var error = devError || (scan.state === "error" ? "Scan failed: " + scan.error : "");
     setText("dev-error", error); $("dev-error").hidden = !error;
+    var on = $("rw-list").querySelector('[aria-pressed="true"]');
+    Feel.devices(devSel, devAdd ? "add " + devAdd + byHand : on ? JSON.stringify(on.dataset) : "");
+  }
+  function sensorTip(st) {      // what fits the rower
+    var id = rowerShown(st, shownChoice(st).input).id, r = rowerList(st).filter(function (x) { return x.id === id; })[0];
+    return r.takes && r.takes.text ? r.takes.text + " " : "";
   }
   function cable(r) { return r.kind === "s4" || r.kind === "pmusb"; }
-  function rank(r) { return (r.inuse ? 4 : 0) + (r.saved && r.saved.default ? 2 : 0) + (r.saved ? 1 : 0); }
 
-  function devRow(r) {
-    var d = r.saved, id = r.kind === "hr" ? "#" + (r.number || d.ant_number) : cable(r) ? r.detail || "USB cable" : r.kind === "fec" ? "#" + (r.address || d.address) :
-      (d ? d.match === "name" : r.changing) ? "found by its name" : r.address || d.address;
-    var detail = KIND[r.kind] + ", " + id + (d && d.nick !== d.name ? ", " + d.name : "") + (r.more ? ", " + r.more : "");
-    var button = '<button type="button" class="key' + (d ? '" data-act="edit" data-id="' + esc(d.id) + '" aria-expanded="' + (devEdit === d.id) + '">' + (devEdit === d.id ? "Close" : "Edit") : ' save" ' + r.save + ">Save") + "</button>";
-    return '<li><div class="line">' + bars(cable(r) && !r.far ? -50 : r.rssi) + '<div class="grow"><b>' + esc(d ? d.nick : r.name) + "</b>" + (d && d.default ? "<em>★ Default</em>" : "") + (r.inuse ? '<em class="use">In use</em>' : "") +
-      "<small>" + esc(detail) + (r.far ? ' <span class="far">' + r.far + "</span>" : "") + "</small></div>" + button + "</div>" +
-      (d && devEdit === d.id ? '<div class="keys more">' + [["rename", "Rename", ""], ["default", "Make it the default", ""], ["remove", "Remove", " danger"]].map(function (x) {
-        return x[0] === "default" && d.default ? "" : '<button type="button" class="key' + x[2] + '" data-act="' + x[0] + '" data-id="' + esc(d.id) + '">' + x[1] + "</button>";
-      }).join("") + "</div>" : "") + "</li>";
+  // The rowers: tap the one you row on. Its sensors and settings are beside the list
+  function sensorId(r) {      // as maintenance.rower_id() has it
+    if (r.saved) return cable(r) ? r.kind : r.saved.id;
+    return cable(r) ? r.kind : r.changing ? r.kind + "-name-" + (r.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x") : r.kind + "-" + String(r.address).replace(/:/g, "").toLowerCase();
   }
+  function rowerWith(id) { return rowerList(last).filter(function (r) { return r.sensors.some(function (x) { return x.id === id; }); })[0]; }
+  function savedFor(store, id) { return store.saved.filter(function (d) { return (d.kind === "s4" ? "s4" : d.id) === id; })[0]; }
+  function isApart(store, r) {
+    return r.sensors.some(function (x) { return (savedFor(store, x.id) || {}).apart || (store.apart_gone || []).indexOf(x.id) >= 0; });
+  }
+  // The list on the left. The settings of the one that is chosen are beside it, on a narrow screen right below it
+  function drawPicks(html) {
+    var part = $("rw-part"), list = $("rw-list"), narrow = matchMedia("(max-width: 860px)").matches;
+    if (part.parentNode === list && (!narrow || list.drawn !== html)) $("scan-part").before(part);
+    setHtml("rw-list", html);
+    if (narrow && part.parentNode !== list) list.querySelector('[aria-pressed="true"]').after(part);
+  }
+  function renderRowers(st, store, c, running) {
+    var all = rowerList(st), id = rowerShown(st, shownChoice(st).input).id, r = all.filter(function (x) { return x.id === id; })[0], html = all.map(function (x) {
+      var about = [x.sensors.map(function (s) { return s.name === x.name ? KIND[s.kind] : s.name; }).join(", ") || "No sensor yet"].concat(isApart(store, x) ? "excluded from Progress" : [], x.maint ? "Maintenance on" : []);
+      return '<button type="button" class="pick" data-rower="' + esc(x.id) + '" aria-pressed="' + (x === r) + '"' + (running ? " disabled" : "") + "><span><b>" + esc(x.name) + "</b>" + (x.place ? "<small>" + esc(x.place) + "</small>" : "") + "<small>" + esc(about.join(", ")) + '</small></span></button>';
+    }).join("");
+    drawPicks(html);
+
+    var scan = (st.scan || {}).bt || {}, seen = {};
+    rowerFound(st, c, running, scan).forEach(function (f) { f.saved = cable(f) ? savedById(store, f.id) : savedRower(store, f.kind, f.address, f.name); seen[sensorId(f)] = f; });
+    setHtml("rw-part", '<div class="bar"><div><h2>' + esc(r.name) + "</h2>" + (r.place ? '<p class="hint">' + esc(r.place) + "</p>" : "") + '</div><div class="keys"><button type="button" class="key" data-act="place">Location</button><button type="button" class="key" data-act="name">Rename</button></div></div><div class="rwblock"><h3>Connection</h3>' + (r.drawing ? '<div class="rwpic"><div class="mdraw" data-drawing="' + r.drawing + '">' + Feel.drawing(r.drawing).replace(/rw-tank/g, "d-tank") + '</div><svg class="rwleads" aria-hidden="true"></svg>' : "") + '<ul class="rows">' + (r.sensors.map(function (x) {
+      var d = savedFor(store, x.id), f = seen[x.id], wire = cable(x);
+      var state = x.id.indexOf("-hand-") > 0 ? null : f && f.inuse ? ["use", "In use"] : wire ? [f ? "use" : "", f ? "Plugged in" : "Not plugged in"] : f ? ["use", "In range"] : !running && scan.state === "done" && !scan.cancelled && x.kind !== "fec" ? ["", "Not in range"] : null;
+      var how = x.id.indexOf("-hand-") > 0 ? "the first one found is taken" : wire ? f && f.detail || "USB cable" : d ? d.kind === "fec" ? "#" + d.address : d.match === "name" ? "found by its name" : d.address : "";
+      return '<li data-kind="' + x.kind + '"><div class="line"><div class="grow"><b>' + esc(x.name) + "</b>" + (r.sensors.length > 1 && x.kind === shownChoice(st).input ? "<em>Selected</em>" : "") + "<small>" + esc(KIND[x.kind] + (how ? ", " + how : "")) + (state ? ' <span class="' + (state[0] || "far") + '">' + state[1] + "</span>" : "") + "</small></div>" +
+        '<button type="button" class="key danger" data-act="drop" data-sensor="' + esc(x.id) + '" data-name="' + esc(x.name) + '" aria-label="Remove ' + esc(x.name) + '">Remove</button></div></li>';
+    }).join("") || '<li class="empty">No sensor yet. Until you add one, PiRowFlo takes the first rower it finds.</li>') + "</ul>" + (r.drawing ? "</div>" : "") + '' + (r.takes && r.takes.own && r.sensors.length ? '<p class="hint">' + esc(r.takes.text) + "</p>" : '<div class="keys"><button type="button" class="key" data-act="sensor">Add a sensor</button></div>') + '</div><div class="rwblock"><h3>Options for this rower</h3>' + (r.sensors.length ? rowerSwitch("apart", "Count in Progress", "Use the trainings on this rower for your Progress page, FTP, VO2max and records. All trainings are saved, also when this is off.", !isApart(store, r)) : "") +
+        rowerSwitch("maint", "Maintenance", "Reminders for this rower: cleaning, bolts, water.", r.maint, r.maint ? ' <a href="#maintenance">Open Maintenance</a>' : "") + "</div>" +
+      (all.length > 1 ? '<div class="keys"><button type="button" class="key danger" data-act="remove">Forget this rower</button></div>' : ""));
+    sensorLeads(r.drawing);
+  }
+  // the lines from the picture to the sensors, as on the Connections page; on a phone only the places
+  function sensorLeads(drawing) {
+    var svg = document.querySelector("#rw-part .rwleads"), pic = svg && svg.parentNode.querySelector(".mdraw");
+    if (!pic || !pic.offsetWidth) return;
+    // offset...: where they stand in the end, also while they still move in (feel.js)
+    var k = pic.offsetWidth / 1080, right = pic.offsetLeft + pic.offsetWidth;
+    var html = [].map.call(svg.parentNode.querySelectorAll("li[data-kind]"), function (li) {
+      var at = Feel.sensorAt[drawing][li.dataset.kind], x = Math.round(pic.offsetLeft + (at[0] - 110) * k), y = Math.round(pic.offsetTop + (at[1] - 52) * k);
+      return "<g>" + (li.offsetLeft >= right ? '<path d="M' + x + " " + y + "L" + (li.offsetLeft - 8) + " " + Math.round(li.offsetTop + li.offsetHeight / 2) + '"/>' : "") + '<circle cx="' + x + '" cy="' + y + '" r="5"/></g>';
+    }).join("");
+    if (svg.drawn !== html) { svg.innerHTML = html; svg.drawn = html; }
+  }
+  function rowerSwitch(act, name, text, on, more) {
+    return '<div class="opt"><div><b>' + name + "</b><small>" + text + (more || "") + '</small></div><button type="button" class="switch" role="switch" aria-checked="' + on + '" data-act="' + act + '" aria-label="' + name + '"><i></i></button></div>';
+  }
+  // What can be added to the rower: what a scan finds or is plugged in, what is saved without a rower, and
+  // the sensors of the other rowers
+  var HAND = { s4: ["S4 Monitor"], sr: ["SmartRow (V1.00 to V3.10)", "SmartRow"], pmble: ["PM5, Bluetooth", "Concept2"], pmusb: ["PM5, USB cable", "Concept2"], ftms: ["Bluetooth (FTMS)", "FTMS rower"], fec: ["ANT+", "ANT+ rower"] };      // in the list, on the rower
+  // the drop-down with every known sensor of the rower: what is on it already or can't be used yet is grey
+  function renderKnown(st) {
+    var id = rowerShown(st, shownChoice(st).input).id, r = rowerList(st).filter(function (x) { return x.id === id; })[0], water = r.takes.later.length;
+    setHtml("known-kind", '<option value="" disabled selected>Choose…</option>' + r.takes.hand.map(function (k) {
+      var there = r.sensors.some(function (x) { return x.kind === k; }), on = cable({ kind: k }) && rowerWith(k);
+      var why = there ? "already on it" : k === "fec" && !st.system.ant_dongle ? "needs the ANT+ stick" : "";
+      return '<option value="' + k + '"' + (why ? " disabled" : "") + ">" + esc(r.takes.own ? "Its own Bluetooth" : water && k === "ftms" ? "Tablet that passes the SmartRow on" : HAND[k][0]) + (why ? ", " + why : on ? ", now on " + esc(on.name) : "") + "</option>";
+    }).join("") + r.takes.later.map(function (n) { return "<option disabled>" + esc(n) + ", not supported yet</option>"; }).join(""));
+    $("known-add").disabled = !$("known-kind").value;
+    $("known-hint").hidden = !$("known-kind").value || cable({ kind: $("known-kind").value });
+  }
+  var noneFits = "";      // why the list is empty
+  function toAdd(st, rows) {
+    var now = rowerShown(st, shownChoice(st).input).id, used = {}, on = rowerList(st).filter(function (o) { return o.id === now; })[0], no = devAdd === "sensor" && on.misfits || [];
+    rows.forEach(function (r) { r.sensor = sensorId(r); r.home = rowerWith(r.sensor); used[r.sensor] = true; });
+    if (devAdd === "sensor") rowerList(st).forEach(function (o) {
+      o.sensors.forEach(function (x) { if (o.id !== now && !used[x.id]) rows.push({ kind: x.kind, name: x.name, sensor: x.id, home: o }); });
+    });
+    var not = rows.filter(function (r) { return r.rssi != null && no.indexOf(r.sensor) >= 0; }).map(function (r) { return r.saved ? r.saved.nick : r.name; });
+    rows = rows.filter(function (r) { return no.indexOf(r.sensor) < 0; });      // what can't be on this rower (known_rowers.fits())
+    var full = devAdd === "sensor" && on.takes && on.takes.hand.length && !on.takes.hand.some(function (k) { return !on.sensors.some(function (x) { return x.kind === k; }); });
+    noneFits = devAdd !== "sensor" ? "" : (full ? on.name + " already has one of every kind that PiRowFlo can use. To change one, remove it first and then add the new one." : "Nothing found that fits " + on.name + ".") +
+      (not.length ? " Nearby, but not for this rower: " + not.join(", ") + "." : "");
+    return rows.filter(function (r) { return !r.home || r.rssi != null || devAdd === "sensor" && r.home.id !== now; }).map(function (r) { r.here = r.home && r.home.id === now; return r; });
+  }
+  function join(list, last) { return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + last + list[list.length - 1]; }
+  function aboutText(a) {      // known_rowers.py
+    return a.text + (a.sends.length ? " Sends " + join(a.sends, " and ") + (a.lacks.length ? ", but no " + join(a.lacks, " and no ") : "") + "." : "") + (a.note ? " " + a.note : "") + (a.later === true ? " PiRowFlo can't use it yet." : a.tested === false ? " Not tested with PiRowFlo yet." : "");
+  }
+  function sensorOf(r) {
+    return r.saved ? { kind: r.kind, sensor: r.sensor, name: r.saved.nick } : cable(r) ? { kind: r.kind, name: r.name } : { kind: r.kind, address: r.address, name: r.name, changing: r.changing };
+  }
+  // The ways to connect a rower that was found, to choose from; one way: nothing to ask.
+  // An S4 and a SmartRow can be on the same rower, PiRowFlo can't know that
+  function waysOf(r, rows, st) {
+    var free = rows.filter(function (x) { return !x.home && x !== r && !x.far; }), other = r.kind === "s4" ? "sr" : r.kind === "sr" ? "s4" : "";
+    var mate = other && free.filter(function (x) { return x.kind === other; }).sort(function (a, b) { return (b.rssi || 0) - (a.rssi || 0); })[0];
+    if (mate) return { ask: "There is " + (other === "sr" ? "a SmartRow" : "an S4 Monitor") + " too. Is it on the same rower?", all: [
+      { text: "Yes, both", sensors: [sensorOf(r), sensorOf(mate)] }, { text: "No, only the " + LABELS[r.kind], sensors: [sensorOf(r)] }] };
+    var WAY = { pmusb: "USB cable", pmble: "Bluetooth", fec: "ANT+", ftms: "Bluetooth (FTMS)" };
+    var kinds = [r.kind].concat(((r.about || {}).connect || []).filter(function (k) { return k !== r.kind && (k !== "fec" || st.system.ant_dongle); }));
+    return { ask: "How do you want to connect it?" + (r.about && r.about.sends.indexOf("force curve") >= 0 && kinds.indexOf("fec") > 0 ? " The force curve needs the cable or Bluetooth." : ""), all: kinds.map(function (k) {
+      var there = k === r.kind ? r : free.filter(function (x) { return x.kind === k; })[0];
+      return { text: WAY[k] || LABELS[k], sensors: [there ? sensorOf(there) : { kind: k, hand: true }] };
+    }) };
+  }
+  var ways = {};      // of the rows that are shown
+  function addRow(r, rows, st) {
+    var name = r.saved ? r.saved.nick : r.name, move = devAdd === "sensor" && r.home && !r.here, a = !r.home && r.about, way = devAdd === "rower" && !r.home ? waysOf(r, rows, st) : null;
+    var near = rows.filter(function (x) { return x.rssi != null; }).sort(function (x, y) { return y.rssi - x.rssi; });
+    if (way) ways[r.sensor] = { name: a && a.name || name, all: way.all };
+    var what = way ? 'data-act="new" data-sensor="' + esc(r.sensor) + '"' : r.home || r.saved ? 'data-act="add" data-kind="' + r.kind + '" data-sensor="' + esc(r.sensor) + '" data-name="' + esc(name) + '"' : r.save.replace('data-act="save"', 'data-act="add"');
+    return '<li><div class="line">' + (r.rssi == null && !cable(r) ? "" : bars(cable(r) ? r.far ? null : -50 : r.rssi)) + '<div class="grow"><b>' + esc(name) + "</b>" + (near.length > 1 && near[0] === r && r.rssi - near[1].rssi >= 6 ? '<em class="use">Closest to you</em>' : "") + "<small>" + esc(KIND[r.kind] + (r.home ? (move ? ", now on " : ", on ") + r.home.name : r.address ? ", " + (r.changing ? "found by its name" : r.address) : "")) +
+      (r.far ? ' <span class="far">' + r.far + "</span>" : "") + "</small></div>" + (r.home && !move || a && a.later ? "" : '<button type="button" class="key" ' + what + (way && way.all.length > 1 ? ' aria-expanded="' + (devAsk === r.sensor) + '"' : "") + ">" + (move ? "Move to " + esc(rowerShown(st, shownChoice(st).input).name) : "Add") + "</button>") + "</div>" + (a ? (way && a.drawing ? '<div class="rwseen"><div class="mdraw" data-drawing="' + a.drawing + '" aria-hidden="true">' + Feel.drawing(a.drawing).replace(/rw-tank/g, "f-tank-" + esc(r.sensor)) + "</div>" : "<div>") + "<p>" + esc(aboutText(a)) + "</p></div>" : "") +
+      (way && devAsk === r.sensor ? '<div class="ask"><b>' + way.ask + '</b><div class="keys">' + way.all.map(function (w, i) { return '<button type="button" class="key" data-act="way" data-sensor="' + esc(r.sensor) + '" data-i="' + i + '">' + esc(w.text) + "</button>"; }).join("") + "</div></div>" : "") + "</li>";
+  }
+  // a new rower by hand: its model, and below it the sensors that fit
+  function renderNew(st) {
+    var models = st.rower_models;
+    setHtml("new-model", '<option value="" disabled selected>Choose…</option>' + models.map(function (m) { return '<option value="' + (m.id || "other") + '">' + esc(m.model) + "</option>"; }).join(""));
+    var m = newModel(st), hand = m ? m.hand.filter(function (k) { return k !== "fec" || st.system.ant_dongle; }) : [];
+    $("new-name").placeholder = m && m.name || "Hotel rower";
+    setHtml("new-about", !m || !m.id ? "" : (m.drawing ? '<div class="rwseen"><div class="mdraw" data-drawing="' + m.drawing + '" aria-hidden="true">' + Feel.drawing(m.drawing).replace(/rw-tank/g, "n-tank") + "</div>" : "<div>") + "<p>" + esc(aboutText(m).trim()) + "</p></div>");
+    $("new-sensors").hidden = !m;
+    setHtml("new-sensors", "<legend>" + (hand.length > 1 ? "Which sensors does it have?" : "Its sensor") + "</legend>" + hand.map(function (k) {
+      var on = cable({ kind: k }) && rowerWith(k);      // there is only one cable
+      return '<label class="check"><input type="checkbox" value="' + k + '"' + (hand.length === 1 ? " checked" : "") + "><span>" + esc(hand.length > 1 ? HAND[k][0] : "Its own Bluetooth") + (k === "ftms" && m.id === "waterrower" ? "<small>A tablet that passes the SmartRow on</small>" : on ? "<small>Now on " + esc(on.name) + ", moves to this rower</small>" : "") + "</span></label>";
+    }).join("") + (m ? m.later : []).map(function (n) { return '<label class="check off"><input type="checkbox" disabled><span>' + esc(n) + "<small>Not supported yet</small></span></label>"; }).join(""));
+  }
+  function newModel(st) { var id = $("new-model").value; return id ? st.rower_models.filter(function (m) { return (m.id || "other") === id; })[0] : null; }
+  function addSensor(data) {
+    var to = rowerShown(last, shownChoice(last).input);
+    devAction("rower_add", { rower: to.id, kind: data.kind, sensor: data.sensor, address: data.address, name: data.name, changing: data.changing, hand: data.hand === "true" }).then(function (ok) {
+      if (!ok) return;
+      rowerInput[to.id] = data.kind; devAdd = null;
+      if (ACTIVE.indexOf(last.program.state) < 0) Feel.chooseRower(to.id);
+      render();
+      toast(data.name + " is now on " + to.name + ".");
+    });
+  }
+  function newRower(name, sensors, known, place) {
+    return devAction("rower_new", { name: name, sensors: sensors, known: known, place: place }).then(function (ok) {
+      if (!ok) return;
+      var id = last.maintenance.current;
+      if (sensors.length) rowerInput[id] = sensors[0].kind;
+      devAdd = devAsk = null;
+      Feel.chooseRower(id);
+      $("rw-list").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      toast(rowerList(last).filter(function (r) { return r.id === id; })[0].name + " is added and selected.");
+    });
+  }
+
+  // The straps work like the rowers: tap the one to connect to, no other is taken
+  function pickButton(id, name, about, on, running) {
+    return '<button type="button" class="pick" data-thing="' + esc(id) + '" aria-pressed="' + on + '"' + (running ? " disabled" : "") + "><span><b>" + esc(name) + "</b><small>" + esc(about) + "</small></span></button>";
+  }
+  function thingAddress(d) {
+    var where = d.match === "name" || d.changing ? "found by its name" : d.address, n = d.ant_number || d.number;
+    return n ? "ANT+ #" + n : d.kind === "hr" ? "Bluetooth, " + where : where;
+  }
+  function strapOwner(st, d) { return ((st.athletes || {}).athletes || []).filter(function (a) { return d.ant_number ? a.hr_strap === d.ant_number : a.hr_strap_bt === d.id; })[0]; }
+  function renderThings(st, store, c, running, scan) {
+    var dev = DEV[devSel], one = chosen(store, devSel), all = store.saved.filter(function (d) { return d.kind === dev.kind; });
+    var any = !all.length && store.modes[devSel] !== "auto" ? "Remembered once you have rowed" : "Takes any " + dev.one + ", known or not";
+    drawPicks(all.map(function (d) {
+      var owner = strapOwner(st, d);
+      return pickButton(d.id, d.nick, thingAddress(d) + (owner ? ", " + owner.name : ""), d === one, running);
+    }).join("") + pickButton("", firstOne(devSel), any, !one, running));
+
+    var found = hrFound(st, c, running, scan), live = running ? found[0] : null, row = "";
+    function line(name, about, state) {
+      return '<li><div class="line"><div class="grow"><b>' + esc(name) + "</b><small>" + esc(about) + (state ? ' <span class="' + (state[0] || "far") + '">' + state[1] + "</span>" : "") + "</small></div></div></li>";
+    }
+    if (one) {
+      var f = found.filter(function (x) { return savedThing(store, x) === one; })[0];
+      row = line(one.name, KIND[one.kind] + ", " + thingAddress(one) + (f && f.more ? ", " + f.more : ""), f ? ["use", f.inuse ? "In use" : running ? "Found" : "In range"] : !running && scan.state === "done" && !scan.cancelled ? ["", "Not in range"] : null);
+    } else if (live) {
+      var known = savedThing(store, live);
+      row = line(known ? known.nick : live.name, KIND[live.kind] + ", " + thingAddress(live) + (live.more ? ", " + live.more : ""), live.inuse ? ["use", "In use"] : null);
+    } else row = line(all.length ? "Any " + dev.one : "No " + dev.one + " yet", "PiRowFlo takes the first one it finds" + (store.modes[devSel] !== "auto" ? " and remembers it once you have rowed." : ", known or not."));
+    var pinned = c && c.ant && c.ant.hr_mode === "pinned";
+    var note = pinned ? "This one is fixed in the settings on the Pi, so the choice here is not used." : one && !one.ant_number ? "" : !st.system.ant_dongle ? (one ? "No ANT+ USB stick found, this strap needs it." : "No ANT+ USB stick found, so only Bluetooth straps are found.") : strapOff(st) ? (one ? "ANT+ is off, so this strap isn't used." : "ANT+ is off, so only Bluetooth straps are found.") + ' Turn it on under <a href="#connections">Connections</a>.' : "";
+    var html = '<div class="bar"><div><h2>' + esc(one ? one.nick : firstOne(devSel)) + "</h2></div>" + (one ? '<div class="keys"><button type="button" class="key" data-act="name">Rename</button></div>' : "") + '</div><div class="rwblock"><h3>Connection</h3><ul class="rows">' + row + "</ul>" + (note ? '<p class="hint">' + note + "</p>" : "") + '</div><div class="rwblock"><h3>Options for the heart rate</h3>';
+    var owner = one && strapOwner(st, one), source = store.hr_source || "auto";
+    html += '<div class="opt stack"><b>Heart rate from</b><small>Auto takes the rower\'s own heart rate if it sends one, else the strap\'s.</small><div class="keys" role="group" aria-label="Heart rate from">' + [["auto", "Auto"], ["rower", "Rower"], ["ant", "Strap"]].map(function (x) {
+      return '<button type="button" class="key" data-act="source" data-v="' + x[0] + '" aria-pressed="' + (x[0] === source) + '">' + x[1] + "</button>";
+    }).join("") + "</div></div>" + '<div class="opt"><div><b>Athlete</b><small>' + (one ? owner ? esc(owner.name) + " is picked when this strap connects." : "Nobody has this strap yet. Give it to an athlete, and PiRowFlo picks that athlete by itself." : "A strap that belongs to an athlete picks that athlete.") + '</small></div><a class="key" href="#athletes">Athletes</a></div>';
+    setHtml("rw-part", html + "</div>" + (one ? '<div class="keys"><button type="button" class="key danger" data-act="remove"' + (running ? " disabled" : "") + ">Forget this " + dev.one + "</button></div>" : ""));
+  }
+  function savedThing(store, r) { return r.number ? savedById(store, r.id) : savedRower(store, r.kind, r.address, r.name); }
+  // a strap that a scan found
+  function thingRow(r, rows) {
+    var near = rows.filter(function (x) { return x.rssi != null; }).sort(function (x, y) { return y.rssi - x.rssi; });
+    return '<li><div class="line">' + bars(r.rssi) + '<div class="grow"><b>' + esc(r.saved ? r.saved.nick : r.name) + "</b>" + (near.length > 1 && near[0] === r && r.rssi - near[1].rssi >= 6 ? '<em class="use">Closest to you</em>' : "") + "<small>" + esc(KIND[r.kind] + ", " + thingAddress(r) + (r.more ? ", " + r.more : "")) + "</small></div>" +
+      (r.saved ? '<button type="button" class="key" data-act="choose" data-id="' + esc(r.saved.id) + '">Select</button>' : '<button type="button" class="key" ' + r.save + ">Add</button>") + "</div></li>";
+  }
+  var devAsked = null;      // the choice that is on its way to the Pi, so an older answer doesn't undo it
+  function chooseThing(which, id) {
+    var ask = devAsked = { which: which, id: id };
+    devAdd = null; render();
+    return devAction("choose", { which: which, id: id }).then(function (ok) { if (devAsked !== ask) return; devAsked = null; if (!ok) showError(devError); return pollNow().then(render); });
+  }
+  function addThing(which, body) {
+    return devAction("save", body).then(function (ok) {
+      if (!ok) return;
+      devAdd = null; byHand = false; render();
+      $("rw-list").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      toast(chosen(last.devices, which).nick + " is added and selected.");
+    });
+  }
+
   function saveAttrs(kind, attrs) {
     var a = 'data-act="save" data-kind="' + kind + '"';
     for (var k in attrs) a += " data-" + k + '="' + esc(attrs[k]) + '"';
@@ -382,15 +643,15 @@
   function rowerFound(st, c, running, scan) {
     var input = (c && c.input) || {};
     var rows = ((running ? c && c.seen : scan.found) || []).map(function (d) {
-      return { kind: d.kind, name: d.name, address: d.address, changing: d.changing, rssi: d.rssi,
+      return { kind: d.kind, name: d.name || d.address || KIND[d.kind], address: d.address, changing: d.changing, rssi: d.rssi, about: d.about,
         inuse: input.state === "connected" && input.kind === d.kind && ((input.address && input.address.toUpperCase() === d.address) || (d.changing && input.name === d.name)),
         save: saveAttrs(d.kind, { address: d.address, name: d.name, changing: d.changing ? "true" : "false" }) };
     });
     // the S4 is plugged in, not scanned: shown whenever the Pi sees it on USB, running or not
     var s4 = st.system.s4 || (st.system.s4_usb ? { port: st.system.s4_usb } : null);
-    if (s4) rows.unshift({ kind: "s4", id: "s4-" + String(s4.serial || "USB").toLowerCase(), name: LABELS.s4, inuse: input.kind === "s4" && input.state === "connected",
+    if (s4) rows.unshift({ kind: "s4", id: "s4-" + String(s4.serial || "USB").toLowerCase(), name: LABELS.s4, about: (st.on_usb || {}).s4, inuse: input.kind === "s4" && input.state === "connected",
       detail: s4.port, save: saveAttrs("s4", { address: s4.serial || "USB", name: LABELS.s4 }) });
-    if (st.system.pm5_usb) rows.unshift({ kind: "pmusb", id: "pmusb", name: st.system.pm5_usb, inuse: input.kind === "pmusb" && input.state === "connected", save: saveAttrs("pmusb", { address: "USB", name: st.system.pm5_usb }) });
+    if (st.system.pm5_usb) rows.unshift({ kind: "pmusb", id: "pmusb", name: st.system.pm5_usb, about: (st.on_usb || {}).pmusb, inuse: input.kind === "pmusb" && input.state === "connected", save: saveAttrs("pmusb", { address: "USB", name: st.system.pm5_usb }) });
     return rows;
   }
   function hrFound(st, c, running, scan) {
@@ -398,9 +659,13 @@
       var name = (maker ? maker + " " : "") + "HR strap #" + number;
       return { kind: "hr", id: "hr-" + number, number: number, name: name, rssi: rssi, inuse: inuse, more: bpm > 0 ? bpm + " bpm" : "", save: saveAttrs("hr", { ant_number: number, name: name }) };
     }
-    var a = c && c.ant;
+    function ble(d, bpm, inuse) {
+      return { kind: "hr", name: d.name, address: d.address, changing: d.changing, rssi: d.rssi, inuse: inuse, more: bpm > 0 ? bpm + " bpm" : "", save: saveAttrs("hr", { address: d.address, name: d.name, changing: d.changing ? "true" : "false" }) };
+    }
+    var a = c && c.ant, b = strapNow(c);
+    if (running && b && b.state === "connected") return [ble(b, st.live.values && st.live.values.heart_rate, true)];
     if (running) return a && a.hr_number ? [row(a.hr_number, a.hr_maker, st.live.values && st.live.values.heart_rate, -50, a.hr_strap)] : [];
-    return (scan.found || []).map(function (d) { return row(d.ant_number, d.maker, d.bpm, d.rssi, false); });
+    return (scan.found || []).map(function (d) { return d.ant_number ? row(d.ant_number, d.maker, d.bpm, d.rssi, false) : ble(d); });
   }
 
   function setSeg(id, value) {
@@ -431,8 +696,10 @@
   function devAction(action, body) {
     devError = "";
     return api("POST", "/api/devices/" + action, body || {}).then(function (data) {
-      if (last) last.devices = data.devices;
-    }).catch(function (e) { devError = e.message; }).then(render);
+      keepRower(data);
+      if (last) { last.devices = data.devices; last.maintenance = data.maintenance; }
+      return true;
+    }).catch(function (e) { devError = e.message; return false; }).then(function (ok) { render(); return ok; });
   }
 
   function away() { return window.PiRowFloPages.rowing(); }      // Rowing or Progress is on the screen (pages.js)
@@ -503,8 +770,8 @@
     clearTimeout(pollTimer);
     polling = getStatus().then(function () {
       polling = null;
-      followLive();
-      render();
+      try { followLive(); render(); }
+      catch (e) { console.error(e); }      // one answer that can't be shown must not stop the page
       var state = last && last.program.state;
       // a little faster while it starts or stops
       pollTimer = setTimeout(poll, document.hidden ? 5000 : state === "STARTING" || state === "STOPPING" ? 500 : 1000);
@@ -514,14 +781,16 @@
   function pollNow() { return polling ? polling.then(poll) : poll(); }  // an answer from after this moment
 
   function getStatus() {
+    var known = rowerAsk && rowerAsk.known ? rowerAsk : null;
     return api("GET", "/api/status").then(function (data) {
       var first = !last;
+      keepRower(data, known);
       last = data;
       window.PiRowFloPages.status(data);
       if (first && !tLoading) renderTrainings();      // the trainings can be here before the first status
       usePushed(data);
       // follow a choice made on the OLED screen (or on another phone)
-      if (data.choice && Date.now() - choiceSentAt > 3000 && choice.outputs.length &&
+      if (data.choice && !rowerAsk && Date.now() - choiceSentAt > 3000 && choice.outputs.length &&
           (data.choice.input !== choice.input || data.choice.outputs.slice().sort().join() !== choice.outputs.slice().sort().join())) {
         choice = { input: data.choice.input, outputs: data.choice.outputs.slice() };
         try { localStorage.setItem("pirowflo-choice", JSON.stringify(choice)); } catch (e) { /* ignore */ }
@@ -556,6 +825,7 @@
     lastLogAt = Date.now();
     api("GET", "/api/log").then(function (data) {
       var el = $("log");
+      $("log-raw").hidden = !data.raw;
       var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
       // "2026-12-12 15:02:11,101 - adapters.ble - INFO - msg" -> "15:02:11 adapters.ble INFO msg"
       var text = (data.text || "").replace(/^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d),\d+ - /gm, "$1 ").replace(/ - (\w+) - /g, " $1 ");
@@ -691,34 +961,26 @@
       action("/api/shutdown", {});
     }
   });
-  document.querySelectorAll("#hr-source button").forEach(function (b) {
-    b.addEventListener("click", function () { devAction("hr_source", { source: b.dataset.v }); });
-  });
-  document.querySelectorAll("#dev-modes button").forEach(function (b) {
-    b.addEventListener("click", function () { devAction("mode", { which: devSel, mode: b.dataset.m }); });
-  });
   document.querySelectorAll("[data-dev]").forEach(function (b) {
-    b.addEventListener("click", function () { devSel = b.dataset.dev; devEdit = null; devError = ""; render(); });
+    b.addEventListener("click", function () { devSel = b.dataset.dev; devAdd = devAsk = null; byHand = false; devError = ""; render(); });
   });
   $("dev-list").addEventListener("click", function (e) {
     var b = e.target.closest("button[data-act]");
     if (!b) return;
-    var act = b.dataset.act, store = last && last.devices, d = store && savedById(store, b.dataset.id);
-    if (act === "edit") {
-      devEdit = devEdit === b.dataset.id ? null : b.dataset.id; render();
-    } else if (act === "save") {
-      devAction("save", { kind: b.dataset.kind, address: b.dataset.address, ant_number: b.dataset.ant_number ? Number(b.dataset.ant_number) : undefined, name: b.dataset.name, changing: b.dataset.changing });
-    } else if (act === "rename" && d) {
-      var nick = prompt("Name for " + d.name, d.nick);
-      if (nick !== null) devAction("rename", { id: d.id, nick: nick });
-    } else if (act === "default" && d) {
-      devAction("default", { id: d.id });
-    } else if (act === "remove" && d) {
-      var alone = !store.saved.some(function (o) { return o.kind === d.kind && o.id !== d.id; });
-      var manual = store.modes[d.kind === "hr" ? "hr" : "rower"] === "manual";
-      if (confirm("Remove " + d.nick + "?" + (manual && alone ? " Only the default then has no device to wait for and takes the first one it finds." : ""))) {
-        devAction("remove", { id: d.id });
-      }
+    var act = b.dataset.act;
+    if (act === "save") {
+      addThing(devSel, { kind: b.dataset.kind, address: b.dataset.address, ant_number: b.dataset.ant_number ? Number(b.dataset.ant_number) : undefined, name: b.dataset.name, changing: b.dataset.changing });
+    } else if (act === "choose") {
+      chooseThing(devSel, b.dataset.id);
+    } else if (act === "new") {
+      var way = ways[b.dataset.sensor];
+      if (way.all.length < 2) newRower(way.name, way.all[0].sensors);
+      else { devAsk = devAsk === b.dataset.sensor ? null : b.dataset.sensor; render(); }
+    } else if (act === "way") {
+      var chosen = ways[b.dataset.sensor];
+      newRower(chosen.name, chosen.all[Number(b.dataset.i)].sensors);
+    } else if (act === "add") {
+      addSensor(b.dataset);
     }
   });
   $("scan").addEventListener("click", function () {
@@ -742,8 +1004,75 @@
       if (last) last.scan = data.scan;
     }).catch(function (e) { devError = e.message; }).then(function () { scanStop = false; return pollNow(); }).then(render);
   });
-  $("forget-all").addEventListener("click", function () {
-    if (confirm("Forget all saved devices? PiRowFlo then takes the first rower and strap it finds.")) devAction("forget");
+  // the rowers
+  function openAdd(what) {
+    var scan = last && last.scan && last.scan[DEV[devSel].scan] || {};
+    devAdd = what; devAsk = null; byHand = false; devError = "";
+    render();
+    $("scan-part").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (last && ACTIVE.indexOf(last.program.state) < 0 && scan.state !== "running") $("scan").click();
+  }
+  $("rw-list").addEventListener("click", function (e) {
+    var thing = e.target.closest("button[data-thing]"), b = e.target.closest("button[data-rower]");
+    if (thing) chooseThing(devSel, thing.dataset.thing || null);
+    if (!b) return;
+    if (b.dataset.rower) Feel.chooseRower(b.dataset.rower);
+    devAdd = null; render();
+  });
+  matchMedia("(max-width: 860px)").addEventListener("change", function () { if (last) render(); });
+  $("rw-new").addEventListener("click", function () { openAdd(devSel); });
+  $("by-hand").addEventListener("click", function () {
+    byHand = true;
+    if (devAdd === "hr") { $("strap-form").reset(); render(); $("strap-name").focus(); return; }
+    $("new-name").value = $("new-place").value = ""; $("new-model").value = ""; render(); $("new-name").focus();
+  });
+  $("strap-cancel").addEventListener("click", function () { byHand = false; render(); });
+  $("strap-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    addThing("hr", { kind: "hr", ant_number: Number($("strap-number").value), name: $("strap-name").value.trim() || null });
+  });
+  $("new-cancel").addEventListener("click", function () { byHand = false; render(); });
+  $("new-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var m = newModel(last);
+    newRower($("new-name").value.trim() || m.name || "Rower", [].map.call($("new-sensors").querySelectorAll("input:checked"), function (x) { return { kind: x.value, hand: true, name: HAND[x.value][1] || HAND[x.value][0] }; }), m.id, $("new-place").value);
+  });
+  $("known-kind").addEventListener("change", function () { renderKnown(last); });
+  $("known-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var k = $("known-kind").value;
+    if (k) addSensor({ kind: k, name: HAND[k][1] || HAND[k][0], hand: "true" });
+  });
+  $("new-model").addEventListener("change", function () { renderNew(last); });
+  $("add-cancel").addEventListener("click", function () { devAdd = null; devError = ""; render(); });
+  $("rw-sensor").addEventListener("click", function () { devSel = "rower"; openAdd("sensor"); });
+  function thingAct(b) {
+    var act = b.dataset.act, d = chosen(last.devices, devSel);
+    if (act === "source") devAction("hr_source", { source: b.dataset.v });
+    else if (act === "name") {
+      var nick = prompt("Name for " + d.nick, d.nick);
+      if (nick !== null) devAction("rename", { id: d.id, nick: nick });
+    } else if (act === "remove" && confirm("Forget " + d.nick + "?")) devAction("remove", { id: d.id });
+  }
+  $("rw-part").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-act]");
+    if (!b) return;
+    if (devSel !== "rower") { thingAct(b); return; }
+    var act = b.dataset.act, id = rowerShown(last, shownChoice(last).input).id, r = rowerList(last).filter(function (x) { return x.id === id; })[0], on = b.getAttribute("aria-checked") !== "true";
+    if (act === "sensor") openAdd("sensor");
+    else if (act === "name") {
+      var name = prompt("Name for " + r.name, r.name);
+      if (name !== null) devAction("rower_name", { rower: id, name: name });
+    } else if (act === "place") {
+      var place = prompt("Where is " + r.name + "? For example at home or the name of a hotel. Empty: no location.", r.place);
+      if (place !== null) devAction("rower_place", { rower: id, place: place });
+    } else if (act === "apart") devAction("rower_apart", { rower: id, on: !on });
+    else if (act === "maint") devAction("rower_maint", { rower: id, on: on });
+    else if (act === "drop") {
+      if (confirm("Remove " + b.dataset.name + " from " + r.name + "? The metres and the trainings stay.")) devAction("rower_drop", { rower: id, sensor: b.dataset.sensor });
+    } else if (act === "remove" && confirm("Forget " + r.name + "? Its sensors, metres and maintenance dates go too. Its trainings stay.")) {
+      devAction("rower_remove", { rower: id }).then(function (ok) { if (ok) Feel.chooseRower(last.maintenance.current); });
+    }
   });
   // --- Trainings view: sessions saved as FIT files on the Pi ---
   var PAGE = 20;
@@ -788,11 +1117,11 @@
   function byAthlete() {
     return tAthlete ? trainings.filter(function (t) { return athleteOf(t) === tAthlete; }) : trainings;
   }
-  // one kind of training: 5.000 m, 30 min, HIIT ..., Just row (started on the rowing page)
-  // or Rower only (without it); the list offers what this athlete has rowed
+  // one kind of training: 5.000 m, 30 min, HIIT ..., External app (nothing started on the rowing
+  // page, an app or watch was connected) or Just row; the list offers what this athlete has rowed
   var tWhat = "";
   function whatKeys() {
-    var order = ["free", "rower", "distance", "time", "pyramid", "hiit", "steps"], seen = {};
+    var order = ["free", "app", "distance", "time", "pyramid", "hiit", "steps"], seen = {};
     byAthlete().forEach(function (t) { seen[t.what] = t; });
     var some = byAthlete().some(function (t) { return t.record; });
     if (tWhat === "records" ? !some : !seen[tWhat]) tWhat = "";
@@ -851,6 +1180,10 @@
     var m = Math.floor(s / 60), r = s - m * 60;
     return m + ":" + (r < 10 ? "0" : "") + r.toFixed(1);
   }
+  // The rower a training was made on: its name, or else what it was connected with
+  function rowedOn(t) { return t.rowed_on || LABELS[t.interface] || "Rower"; }
+  function rowedWith(t) { return rowedOn(t) + (t.rowed_on && LABELS[t.interface] && t.rowed_on !== LABELS[t.interface] ? " (" + LABELS[t.interface] + ")" : ""); }
+  var OUT = "Not counted for Progress, FTP, VO2max and your records";       // a rower with Count in Progress off (Devices)
   function tDate(t) { return Dates.day(new Date(t * 1000), true); }
   function tHour(t) { return Dates.time(new Date(t * 1000)); }
   function tError(msg) { var el = $("t-error"); el.textContent = msg || ""; el.hidden = !msg; }
@@ -916,9 +1249,10 @@
     var order = tPicked && picked();
     $("view-trainings").classList.toggle("choosing", !!tPicked);
     $("t-compare").setAttribute("aria-pressed", String(!!tPicked));
+    var several = trainings.some(function (t) { return rowedOn(t) !== rowedOn(trainings[0]); });      // with one rower there is nothing to tell apart
     var rows = sorted(list).slice(0, tShown).map(function (t) {
       var at = order ? order.indexOf(t) : -1;
-      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b></span><span class="kind' + (t.record ? " best" : "") + '" title="' + esc(whatName(t)) + '">' + esc(whatName(t)) + (t.record ? STAR : "") + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
+      return '<li><button type="button" class="trow' + (at >= 0 ? " c" + (at + 1) : "") + '" data-id="' + esc(t.id) + '" aria-pressed="' + (order ? at >= 0 : t.id === tSel) + '">' + (order ? '<span class="box">' + ic("check") + "</span>" : "") + '<span class="day"><b>' + esc(tDate(t.start)) + '</b>' + (t.apart ? '<small title="' + OUT + '">Not counted</small>' : "") + '</span><span class="kind' + (t.record ? " best" : "") + '" title="' + esc(whatName(t)) + '">' + esc(whatName(t)) + (t.record ? STAR : "") + (several ? "<small>" + esc(rowedOn(t)) + "</small>" : "") + '</span><span class="num">' + thousands(t.distance_m) + '<i> m</i></span><span class="num">' + clock(t.duration_s) + '</span><span class="num">' + (t.pace_s > 0 ? clock(t.pace_s) : "–") +
         '</span><span class="num">' + (tSort === "tss" ? (t.tss != null ? Math.round(t.tss) : "–") + "<i> TSS</i>" : (t.avg_watts || "–") + "<i> W</i>") + "</span></button></li>";
     });
     if (!rows.length) rows.push('<li class="empty">' + (trainings.length ? (tWhat === "records" ? "No record" : "No training" + (tWhat ? " of this kind" : "")) + (tUnit === "all" ? " for this athlete" : " in this " + tUnit) + "." :
@@ -964,7 +1298,7 @@
     if (tWhat) {
       var w = tWhat.split("-");
       q.push("what=" + tWhat);
-      name.push(w[0] === "distance" ? w[1] + "m" : w[0] === "time" ? Math.round(w[1] / 60) + "min" : { free: "just-row", rower: "rower-only" }[w[0]] || w[0]);
+      name.push(w[0] === "distance" ? w[1] + "m" : w[0] === "time" ? Math.round(w[1] / 60) + "min" : { free: "just-row", app: "external-app" }[w[0]] || w[0]);
     }
     if (name.length) q.push("period=" + name.join("-"));
     return "/api/trainings/export?" + q.join("&");
@@ -974,7 +1308,7 @@
   // What was rowed, as on the rowing page: 5.000 m, 30 min, HIIT ...
   function kindName(t) {
     return t.kind === "distance" && t.target ? thousands(t.target) + " m" : t.kind === "time" && t.target ? Math.round(t.target / 60) + " min" :
-      { pyramid: "Pyramid", hiit: "HIIT", steps: "Own steps" }[t.kind] || (t.what === "rower" ? "Rower only" : "Just row");
+      { pyramid: "Pyramid", hiit: "HIIT", steps: "Own steps" }[t.kind] || (t.what === "app" ? "External app" : "Just row");
   }
 
   var BLOCKS = { hiit: true, pyramid: true, steps: true };      // made of parts, the numbers are of the hard ones
@@ -1086,7 +1420,7 @@
   }
   function renderPick() {
     var order = picked(), first = byId(tPicked[0]), tips = [], n = order.length;
-    var like = !first || first.what === "free" || first.what === "rower" ? [] : byAthlete().filter(function (t) { return t.what === first.what && t !== first; });
+    var like = !first || first.what === "free" || first.what === "app" ? [] : byAthlete().filter(function (t) { return t.what === first.what && t !== first; });
     function tip(name, t) { if (t && tPicked.indexOf(t.id) < 0 && !tips.some(function (x) { return x[1] === t; })) tips.push([name, t]); }
     if (first) {
       tip("The " + kindName(first) + " before", like.filter(function (t) { return t.start < first.start; })[0]);
@@ -1121,7 +1455,7 @@
       if (!tCompare || tCompare.join() !== ids) return;
       $("t-cmp").classList.remove("wait");
       PiRowFloCompare.draw(rows.map(function (t, i) {
-        return { d: got[i][0], g: got[i][1], what: t.what, kind: whatName(t), type: t.kind, day: tDate(t.start), hour: tHour(t.start), rower: LABELS[t.interface] || "Rower" };
+        return { d: got[i][0], g: got[i][1], what: t.what, kind: whatName(t), type: t.kind, day: tDate(t.start), hour: tHour(t.start), rower: rowedWith(t) };
       }));
     }).catch(function (e) { tCompared = ""; if (tCompare && tCompare.join() === ids) { tError("Could not load the trainings: " + e.message); location.replace("#trainings"); } });
   }
@@ -1148,7 +1482,8 @@
     if (!d) return;
     var row = trainings.filter(function (t) { return t.id === d.id; })[0] || d, dash = "–";
     setHtml("td-title", titleHtml(row, d.athlete && d.athlete.id !== tAthlete ? ", " + d.athlete.name : ""));
-    setText("td-when", tDate(d.start) + ", " + tHour(d.start));
+    setText("td-when", tDate(d.start) + ", " + tHour(d.start) + ", " + rowedOn(d));
+    ["td-out", "tf-out"].forEach(function (id) { setText(id, row.apart ? OUT + ", as set for this rower on Devices." : ""); $(id).hidden = !row.apart; });
     var dist = thousands(d.distance_m), time = clock(d.duration_s), long = dist.length + time.length;
     $("td-huge").className = "huge num" + (long > 12 ? " longer" : long > 10 ? " long" : "");
     setHtml("td-huge", "<span>" + dist + "<i> m</i></span><span>" + time + "</span>");
@@ -1252,7 +1587,7 @@
     var first = short ? heading(force ? "Power over time" : "Power over the session") + short : heading("Time for every 500 m") + paceChart(d.splits || [], W);
     var html = force ? '<div class="pair"><div>' + first + "</div><div>" + heading("Average force curve") + forceChart(force, d.rowing.type) + "</div></div>" : "<div>" + first + "</div>";
     var ld = d.load || {}, z = ld.hr_zones || ld.power_zones, p = z && !ld.hr_zones ? "p" : "h";
-    if (!z) return html + '<p class="hint">' + (d.athlete ? "No zones: they need your max heart rate and a strap, or your FTP (tap your name at the top)." : "No zones: this was rowed as Guest.") + "</p>";
+    if (!z) return html + '<p class="hint">' + (d.athlete ? "No zones: they need your max heart rate and a strap" + (d.max_watts ? ", or your FTP" : "") + " (tap your name at the top)." : "No zones: this was rowed as Guest.") + "</p>";
     var s = z.time_s.slice();
     if (p === "h" && s.length === 6) { s[1] += s[0]; s.shift(); }             // below zone 1 counts as zone 1
     var total = s.reduce(function (a, b) { return a + b; }, 0) || 1;
@@ -1388,9 +1723,10 @@
   // One dot for every stroke, and the average of the strokes around it as a line. pts: [second, second, value, stroke]
   function dotGraph(x) {
     var v = x.pts.map(function (p) { return p[2]; }).sort(function (a, b) { return a - b; }), last = x.pts[x.pts.length - 1][3];
-    var lo = Math.floor(v[Math.floor(v.length * 0.02)]), hi = Math.ceil(v[Math.ceil(v.length * 0.98) - 1]), step = 1;
+    var lo = Math.floor(v[Math.floor(v.length * 0.02)]), hi = Math.ceil(v[Math.ceil(v.length * 0.98) - 1]);
     if (hi === lo) hi++;
-    while ((hi - lo) / step > 4) { step++; lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; }
+    var step = [1, 2, 5, 10, 20, 50, 100, 200, 500].filter(function (n) { return Math.ceil(hi / n) - Math.floor(lo / n) <= 4; })[0] || 1000;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
     var X = function (p) { return (p[3] / last * 1000).toFixed(1); }, Y = function (n) { return (1 - Math.max(0, Math.min(1, (n - lo) / (hi - lo)))) * 100; };
     var every = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].filter(function (n) { return last / n <= 7; })[0] || 5000, ticks = "";
     for (var n = 0; n < last * 0.96; n += every) ticks += '<span style="left: ' + (n / last * 100).toFixed(2) + '%">' + thousands(n) + "</span>";
@@ -1459,14 +1795,15 @@
     function share(value, of, what, unit) { return value && of ? '<p class="hint zavg">Average is ' + Math.round(100 * value / of) + " % of your " + what + ", " + of + " " + unit + "</p>" : ""; }
     function part(name, z, which, why, avg) { return "<section>" + heading(name) + (z ? zoneLines(z, which) + avg : '<p class="hint">' + (d.athlete ? why : guest) + "</p>") + "</section>"; }
     return part("Time in heart rate zones", ld.hr_zones, "h", "Needs a strap and your max heart rate (tap your name at the top).", share(r.hr, hz.max_hr, "maximum", "bpm")) +
-      part("Time in power zones", ld.power_zones, "p", "Needs your FTP (tap your name at the top).", share(r.watts || d.avg_watts, ld.ftp, "FTP", "W"));
+      part("Time in power zones", ld.power_zones, "p", d.max_watts ? "Needs your FTP (tap your name at the top)." : "The rower sent no power.", share(r.watts || d.avg_watts, ld.ftp, "FTP", "W"));
   }
 
   function allNumbers(d) {
     var x = d.extras || {}, ld = d.load || {}, dash = "–", facts = [], force = forceOf(d), kg = wattsPerKg(d), beat = wattsPerBeat(d);
     function fact(name, value) { if (value) facts.push("<div><dt>" + name + "</dt><dd>" + value + "</dd></div>"); }
-    fact("Rowed with", esc((LABELS[d.interface] || "Rower") + (d.water_l ? ", " + d.water_l + " L water" : "")));
+    fact("Rowed on", esc(rowedWith(d) + (d.water_l ? ", " + d.water_l + " L water" : "")));
     fact("Sent to", (d.outputs || []).map(function (o) { return LABELS[o] || esc(o); }).join(" and "));
+    fact("Connected app", (d.apps || []).map(esc).join(", "));
     fact("Strokes", d.strokes && thousands(d.strokes));
     fact("Calories", d.kcal && d.kcal + " kcal");
     fact(d.vo2max ? "VO2max *" : "VO2max", d.vo2max ? d.vo2max.toFixed(1) + " ml/kg/min" : d.vo2max_why && '<span class="why">' + esc(d.vo2max_why) + "</span>");
@@ -1582,7 +1919,7 @@
   var mLog = null;             // {check, all}: the dates shown in the list of checks; was: the one being changed
   var mPart = null;            // the part of the drawing shown below it: a check, or "water"
   var mLoading = false;
-  var TYPE_SUB = { waterrower: "Water, chlorine, level, parts drawings", water: "Water and level", air: "Fan cleaning, chain oiling",
+  var TYPE_SUB = { waterrower: "Water, chlorine, level, parts drawings", water: "Any other brand: water and level", air: "Fan cleaning, chain oiling",
                    magnetic: "Mechanical checks", other: "Mechanical checks" };
 
   function mError(msg) {
@@ -1625,7 +1962,7 @@
   function loadMaint() {
     if (mLoading) return;
     mLoading = true;
-    api("GET", "/api/maintenance").then(function (data) { maint = data; mError(""); })
+    api("GET", "/api/maintenance").then(function (data) { keepMaint(data); mError(""); })
       .catch(function (e) { mError("Could not load maintenance: " + e.message); })
       .then(function () { mLoading = false; renderMaint(); });
   }
@@ -1633,17 +1970,22 @@
     body = body || {};
     if (mSel && body.rower === undefined) body.rower = mSel;
     return api("POST", "/api/maintenance/" + action, body).then(function (data) {
-      maint = data.maintenance; mError("");
+      keepMaint(data.maintenance); mError("");
       if (last && last.maintenance) last.maintenance.enabled = maint.enabled;
       renderMaint(); render();
       return true;
     }).catch(function (e) { mError(e.message); toast("Could not save: " + e.message, 7000); return false; });
   }
 
+  function keepMaint(data) {      // only the rowers that have it on
+    maint = data;
+    maint.rowers = data.rowers.filter(function (r) { return r.maint; });
+  }
+
   function curRower() {
     if (!maint || !maint.rowers.length) return null;
     var id = mSel || maint.current;
-    var r = maint.rowers.filter(function (x) { return x.id === id; })[0] || maint.rowers[0];
+    var r = maint.rowers.filter(function (x) { return x.id === id; })[0] || maint.rowers.filter(function (x) { return x.id === maint.current; })[0] || maint.rowers[0];
     mSel = r.id;
     return r;
   }
@@ -1656,7 +1998,7 @@
     var r = curRower();
     // the rower as a drop-down, only with more than one
     $("m-band").classList.toggle("many", maint.rowers.length > 1); if (r) Feel.mRowers(r, maint);
-    var drawn = !!r && hasDrawing(r);   // the other types keep the list of checks
+    var drawn = !!r && r.drawing;   // the other types keep the list of checks
     $("m-band").classList.toggle("drawn", drawn);
     $("m-cols").classList.toggle("drawn", drawn);
     $("m-stage").hidden = !drawn;
@@ -1672,24 +2014,19 @@
     setText("m-when", next ? dueText(next) : r.type ? "All off" : "Pick your rower");
     setHtml("m-odo", stat(thousands(r.odometer_m), "m", "Rowed on this rower") + stat(thousands(r.strokes), "", "Strokes"));
     setHtml("m-main", !r.type ? pickType(r) : mEdit.rower ? rowerForm(r) : mEdit.water ? waterForm(r) : mEdit.checks ? checksForm(r) : drawn ? partInfo(r, due) : checksList(due));
-    if (drawn) { setHtml("m-stage", rowerDrawing(r, due)); Feel.drawn(r.id, isWater(r) ? "water" : "fan"); }
+    if (drawn) { setHtml("m-stage", rowerDrawing(r, due)); Feel.drawn(r.id, r.drawing); }
     setHtml("m-side", r.type ? rowerFacts(r) : "");
   }
 
-  Feel.pickRower = function (id) {   // shown at once, the Pi hears of it meanwhile
+  Feel.pickRower = function (id) {   // only shown: the one to row on is chosen on Devices
     mSel = id; mEdit = {}; mLog = null; mPart = null;
     renderMaint();
-    mAction("select", { rower: id });
   };
-  Feel.addRower = function () {
-    mAction("add_rower", {}).then(function (ok) { if (ok) { mSel = maint.current; mEdit = { rower: true }; renderMaint(); } });
-  };
-
   function mTitle(text, id, button, pri) {
     return '<div class="bar"><h2>' + text + '</h2><button type="button" class="' + (pri ? "key pri" : "link") + '" id="' + id + '">' + button + "</button></div>";
   }
 
-  // The rower as a line drawing: a water rower or a fan rower. Drawn from back to front: every part is
+  // The rower as a line drawing: a WaterRower, another water rower or a fan rower. Drawn from back to front: every part is
   // filled with the background, so it hides what is behind it. Coordinates are the drawing's own.
   // Part: where its label's line ends on the drawing, where the line starts at the label (narrow: on a
   // phone or an upright tablet, with the labels in a row above and a row below the drawing), and the
@@ -1702,6 +2039,14 @@
       rail: { at: [205, 527], from: [205, 665], narrow: [205, 800], place: "low1" },
       chlorine: { at: [735, 600], from: [505, 706], narrow: [650, 800], place: "low2" },
       water: { at: [955, 612], from: [1375, 612], narrow: [900, 800], place: "right2" }
+    },
+    wp1500: {
+      seat: { at: [543, 395], from: [380, 350], narrow: [290, 0], place: "top1" },
+      strap: { at: [939, 304], from: [750, 280], narrow: [690, 0], place: "top2" },
+      bolts: { at: [1073, 364], from: [1375, 427], narrow: [1130, 0], place: "right1" },
+      rail: { at: [309, 422], from: [205, 665], narrow: [205, 800], place: "low1" },
+      chlorine: { at: [824, 517], from: [505, 706], narrow: [650, 800], place: "low2" },
+      water: { at: [1011, 510], from: [1375, 612], narrow: [900, 800], place: "right2" }
     },
     fan: {
       seat: { at: [441, 444], from: [380, 350], narrow: [290, 0], place: "top1" },
@@ -1716,7 +2061,7 @@
   var WITH = { belt: "strap", recoil: "strap", bungee: "strap", battery: "bolts" };
   var TOGETHER = { strap: "Strap and bungee", bolts: "Bolts and batteries" };
   function partOf(c) { return WITH[c.id] || c.id; }
-  function hasDrawing(r) { return isWater(r) || r.type === "air"; }
+  function paint(kind, r, part, state) { return kind === "fan" ? fanRower(part, state) : (kind === "wp1500" ? boxRower : waterRower)(r, part); }
   function fill(d) { return '<path d="' + d + '"/>'; }
   function open(d) { return '<path class="open" d="' + d + '"/>'; }
   function thin(d) { return '<path class="open thin" d="' + d + '"/>'; }
@@ -1778,6 +2123,41 @@
       fill("M979 699L993 696Q1009 703 1010 722Q1010 742 996 750L981 753Z") + dots([[979, 726, 19, 27], [978, 726, 14, 21], [977, 725, 4, 5]]) + "</g>" +
       part("bolts", dots([[137, 560, 4, 5], [163, 565, 4, 5], [590, 617, 4, 5], [577, 636, 4, 5], [952, 680, 5, 6], [952, 712, 5, 6], [1053, 385, 5], [1095, 382, 5], [1066, 431, 5], [1065, 508, 5], [1108, 427, 5], [1107, 503, 5]]));
   }
+  function boxRower(r, part) {      // a water rower with its paddle under a closed cover, from the side
+    var level = 470.1 - ((r.water_l || 17) - 17) * 6;   // the surface of the water
+    var shell = "M800.6 415.1L791.2 430.3L790.1 442Q780.7 446.7 780.7 454.9Q783 463 787.7 468.9L790.1 494.6Q793.6 504 807.6 509.9Q847.4 529.7 894.2 539.1L964.4 540.3Q1011.2 534.4 1034.6 516.9Q1047.5 504 1048.6 480.6Q1059.2 471.2 1060.3 463Q1058 452.5 1051 446.7L1048.6 440.8Q1045.1 433.8 1034.6 424.4L1032.3 416.2Z";
+    return '<defs><clipPath id="m-tank"><path d="' + shell + '"/></clipPath></defs>' +
+      // rear foot and its post
+      "<g>" + fill("M145.4 508.7L250.7 459.5L269.4 452.5L285.8 453.7Q290.5 454.9 291.6 459.5L294 475.9L283.5 480.6L262.4 480.6L182.8 514.5V526.2L161.8 536.8H129L125.5 532.1V515.7Q125.5 511 130.2 509.9L159.4 499.3Z") + thin("M125.5 516.9Q126.7 511 131.4 511H152.4Q155.9 512.2 155.9 516.9V536.8M250.7 459.5L265.9 460.7Q270.6 463 270.6 468.9V479.4M159.4 499.3L173.5 504Q182.8 507.5 182.8 515.7") + fill("M195.7 419.8H219.1L226.1 477.1L207.4 482.9L203.9 481.8Z") + thin("M209.8 420.9L216.8 479.4") + "</g>" +
+      // base with the front foot, the frame and the bungee's cord
+      "<g>" + fill("M701.1 504L730.4 502.8L1069.7 516.9V543.8L824 535.6L693 527.4Z") + thin("M730.4 511L1069.7 523.9") + fill("M1049.8 505.2L1065 522.7H1088.4L1107.1 537.9L1143.4 575.4Q1146.9 582.4 1144.6 589.4L1137.6 601.1L1129.4 607L1095.4 604.6L1084.9 599.9L1074.4 584.7V574.2L1055.7 547.3Z") + thin("M1049.8 507.5L1090.8 574.2H1135.2Q1142.2 575.4 1144.6 583.6M1090.8 574.2Q1084.9 576.5 1084.9 583.6V599.9") + fill("M1069.7 422.1H1088.4L1077.9 525.1L1061.5 511Z") + fill("M882.5 534.4H950.4V559L948 562.5H900Q884.8 560.2 881.3 553.1Z") + "</g>" +
+      part("strap", thin("M1063.8 422.1L1056.8 463L1046.3 518")) +
+      // tank with its paddle
+      part("chlorine", fill(shell)) +
+      '<g data-part="water" clip-path="url(#m-tank)" class="mwater' + (r.dyed ? " dyed" : "") + '">' + fill("M770 " + level + "A150 12 0 0 0 1070 " + level + "V555H770Z") + dots([[920, level, 150, 12]]) + "</g>" +
+      '<g class="paddle">' + thin("M836.9 487.6V454.9Q838 445.5 852.1 444.3H877.8V487.6M904.7 445.5Q904.7 471.2 897.7 485.3M919.9 445.5Q919.9 471.2 929.3 487.6M948 424.4L942.2 487.6M981.9 424.4L977.3 463Q973.8 477.1 966.7 488.8") + "</g>" +
+      part("chlorine", open(shell) + thin("M780.7 454.9Q791.2 471.2 847.4 485.3Q917.6 495.8 999.5 490Q1052.2 480.6 1060.3 464.2M781.9 460.7Q794.8 477.1 847.4 490.5Q917.6 501.1 999.5 495.2Q1048.6 486.4 1059.2 470.1M807.6 419.8Q847.4 442 929.3 445.5Q1005.3 443.2 1033.4 424.4")) +
+      '<text x="919.9" y="530.9" text-anchor="middle">' + (r.water_l || "–") + " L</text>" +
+      // frame around the cover, the cover, the pulley on top
+      "<g>" + fill("M814.6 365.9Q861.4 319.1 901.2 316.2H1036.9Q1067.4 319.1 1088.4 342.5Q1114.2 368.3 1111.8 403.4L1095.4 527.4H1072L1086.1 424.4L824 410.4Z") + fill("M1070.9 526.2L1095.4 525.1L1104.8 535.6L1083.7 537.9Z") + fill("M786.6 417.4V405.7L833.4 361.3Q873.1 327.3 901.2 327.3H1041.6Q1067.4 329.7 1086.1 348.4Q1104.8 368.3 1104.8 396.4V412.7Q1102.5 424.4 1090.8 426.8L987.8 425.6L894.2 420.9Z") + "</g>" +
+      part("strap", open("M983.1 294.6L894.2 313.3Q870.8 319.1 852.1 330.8L821.7 349.6M983.1 298.1L895.4 316.8") + fill("M978.4 315.6V299.2L984.3 294.6Q987.8 287.6 998.3 287.6Q1006.5 287.6 1012.4 293.4L1036.9 316.2H983.1Z") + thin("M983.1 315.6L984.3 295.7") + dots([[1000.7, 306.3, 4]])) +
+      // monitor
+      "<g>" + fill("M824 325L875.5 273.5Q882.5 268.8 888.3 273.5L895.4 284Q897.7 289.9 894.2 293.4L880.2 303.9L874.3 302.8L838 339Q833.4 341.4 829.8 337.9L818.1 327.3Z") + thin("M824 325L836.9 337.9M829.8 332L884.8 278.2M840.4 315.6L876.6 280.5L881.3 285.2L846.2 320.3Z") + thin("M825.2 307.4L818.1 315.6V327.3") + "</g>" +
+      // rail, with its end cap
+      "<g>" + fill("M171.1 406.9L196.9 399.3L250.7 402.2L478.8 423.3L631 439.6L625.1 461.9L492.9 452.5L178.2 419.8Z") + "</g>" +
+      part("rail", open("M171.1 406.9L196.9 399.3L250.7 402.2L478.8 423.3L631 439.6M205.1 411.6L480 438.5L625.1 451.4")) +
+      "<g>" + fill("M171.1 406.9L189.9 409.2L205.1 411.6V422.1L173.5 418.6Z") + "</g>" +
+      // seat on its rollers
+      part("seat", fill("M506.9 446.7L607.5 444.3V459.5H586.5L584.1 464.2L576 466.6L566.6 464.2L511.6 458.4L506.9 454.9Z") + dots([[523.3, 456, 4.1], [576, 460.7, 4.1]])) +
+      "<g>" + fill("M478.8 436.1Q481.2 420.9 496.4 412.7L524.5 397.5Q533.8 392.9 545.5 395.2Q566.6 402.2 590 402.2Q607.5 402.2 616.9 405.7Q632.1 413.9 636.8 424.4Q635.6 431.5 628.6 438.5L620.4 446.7Q590 451.4 557.2 451.4Q519.8 450.2 494.1 444.3Q478.8 440.8 478.8 436.1Z") + thin("M480 431.5Q498.7 430.3 519.8 435Q549 440.8 580.6 435Q607.5 427.9 635.6 423.3M514 409.2Q510.4 419.8 524.5 429.1Q549 436.1 578.3 427.9") + "</g>" +
+      // front foot, far foot board, the end of the rail with its knob
+      "<g>" + fill("M645 542.6Q646.2 534.4 655.5 532.1H670.7L685.9 508.7L700 508.7L683.6 547.3L680.1 553.1L676.6 559H655.5L653.2 552Q645 548.5 645 542.6Z") + thin("M670.7 532.1Q682.4 534.4 683.6 546.1") + fill("M712.8 445.5L787.7 369.4L792.4 375.3L730.4 447.8Z") + fill("M723.4 420.9L730.4 412.7L742.1 415.1L733.9 431.5L726.9 429.1Z") + fill("M623.9 449L635.6 435L693 439.6L728.1 443.2L722.2 454.9L712.8 459.5L701.1 473.6L685.9 480.6L677.8 472.4L668.4 472.4L625.1 465.4Z") + thin("M623.9 449L683.6 453.7V472.4M683.6 453.7L691.8 439.6M683.6 453.7L716.4 456") + fill("M667.2 429.1H681.3V436.1L676.6 437.3V445.5H668.4V437.3L666 436.1Z") + fill("M656.7 420.9Q660.2 416.2 674.2 415.1Q688.3 416.2 690.6 420.9L689.4 426.8Q674.2 436.1 657.9 425.6Z") + thin("M657.9 422.1Q674.2 427.9 689.4 422.1") + "</g>" +
+      // near foot board with its heel rest and strap
+      "<g>" + fill("M650.8 502.8Q660.2 480.6 675.4 478.8L695.3 480.6L710.5 468.9L725.7 481.8L701.1 501.7L664.9 529.7L645 507.5Z") + thin("M645 507.5L650.8 502.8Q660.2 500.5 668.4 504Q677.8 504 684.8 497L702.3 480.6") + fill("M710.5 468.9L784.2 392.9L790.1 405.7L786.6 417.4L774.9 430.3L771.3 444.3L757.3 456H752.6L723.4 484.1Z") + thin("M717.5 475.9L781.9 409.2L784.2 394M722.2 463L728.1 468.9M733.9 450.8L739.8 457.2M745.6 438.5L751.5 444.3M757.3 426.8L763.2 432M769 414.5L773.7 419.8M774.9 430.3L763.2 442L757.3 456") + fill("M704.7 464.2L712.8 460.7L731.6 501.7L717.5 505.2L702.3 478.3Z") + "</g>" +
+      // handle in its holder
+      "<g>" + fill("M794.8 339Q797.1 335.5 805.3 335.5L813.5 336.7L827.5 351.9L814.6 367.1L807.6 365.9L805.3 349.6L793.6 347.2L792.4 344.9L798.3 343.7Z") + fill("M797.1 348.4L806.4 351.9L802.9 365.9L790.1 392.9L783 390.5L792.4 368.3Z") + dots([[799.4, 378.8, 9.9], [799.4, 378.8, 6.1]]) + "</g>" +
+      part("bolts", dots([[866.1, 358.9, 4.2], [1010, 344.9, 4.2], [1073.2, 363.6, 4.2], [1063.8, 419.8, 4.2], [807.6, 413.9, 4.2], [1084.9, 532.1, 4.2], [213.3, 477.1, 3.5], [664.9, 547.3, 3.5], [674.2, 463, 3.5]]));
+  }
   function fanRower(part, state) {
     return "<g>" + fill("M159.1 440.9L182.2 445.7V510.1L182.8 519.2L161.6 520.4Z") + fill("M140.3 525.2L219.2 501L220.4 522.2L155.5 537.4Z") + thin("M155.5 528.3L220.4 508.8") + fill("M201.6 448.2L220.4 451.8L199.8 516.1L177.3 523.4Z") + fill("M203.4 504.6L218 501L236.2 504.6V515.5L232.6 519.8L221 522.2L219.2 509.5Z") + thin("M219.2 509.5L236.2 504.6") + fill("M121.5 530.1L138.5 524.6L155.5 528.3V539.8L140.9 545.9L126.4 544.6L121.5 540.4Z") + thin("M121.5 530.1L140.3 532.5V545.9M140.3 532.5L155.5 528.3") + "</g>" +
       // front foot with its two wheels, and the legs
@@ -1804,9 +2184,9 @@
       part("fan", '<ellipse class="thin" cx="978.2" cy="376" rx="79.5" ry="89.8" transform="rotate(-14 978.2 376)"/>' + '<ellipse cx="973.3" cy="377.2" rx="64.9" ry="75.2" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="53.4" ry="61.9" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="41.9" ry="48.5" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="30.3" ry="35.2" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse class="thin" cx="973.3" cy="377.2" rx="18.8" ry="21.8" transform="rotate(-14 973.3 377.2)"/>' + '<ellipse cx="972.7" cy="377.2" rx="10.3" ry="12.1" transform="rotate(-14 972.7 377.2)"/>' + thin("M945.4 311.1L968.5 364.5M982.4 389.9L1001.8 443.3M910.8 366.9L962.4 375.4M984.9 379L1038.3 388.1M1009.1 322L979.4 366.9M938.1 433L966.7 388.7")) +
       part("bolts", dots([[210.7, 451.8, 4.2, 4.2], [688.8, 495.5, 4.2, 4.2], [675.4, 540.4, 4.2, 4.2], [893.2, 437.3, 4.2, 4.2], [897.5, 287.4, 4.2, 4.2], [871.4, 245.5, 4.2, 4.2], [821.7, 180.6, 4.2, 4.2], [1052.8, 655.7, 4.2, 4.2], [1067.4, 649, 4.2, 4.2], [1067.4, 658.1, 4.2, 4.2], [1054.6, 275.9, 4.2, 4.2], [1084.4, 450, 4.2, 4.2], [1020.7, 698.7, 4.2, 4.2], [1155.3, 633.2, 4.2, 4.2]]));
   }
-  Feel.drawing = function (water) {      // the rower alone, for the Connections page and until the Pi has answered
+  Feel.drawing = function (kind) {      // the rower alone, for the Connections page and until the Pi has answered
     var part = function (id, html) { return '<g class="p-' + id + '">' + html + "</g>"; };
-    return '<svg viewBox="110 52 1080 710">' + (water ? waterRower({}, part).replace(/<text.*?<\/text>/, "") : fanRower(part, function () { return ""; })).replace(/m-tank/g, "rw-tank") + "</svg>";
+    return '<svg viewBox="110 52 1080 710">' + paint(kind, {}, part, function () { return ""; }).replace(/<text.*?<\/text>/, "").replace(/m-tank/g, "rw-tank") + "</svg>";
   };
   function rowerDrawing(r, list) {
     var by = {};
@@ -1815,8 +2195,8 @@
     var water = r.water_state === "ok" ? "water" : r.water_state;
     var state = function (id) { return by[id] ? " " + by[id].state : ""; };
     var part = function (id, html) { return '<g data-part="' + id + '" class="p-' + id + state(id) + '">' + html + "</g>"; };
-    var parts = isWater(r) ? PARTS.water : PARTS.fan;
-    var svg = '<svg viewBox="110 52 1080 710" aria-hidden="true">' + (isWater(r) ? waterRower(r, part) : fanRower(part, state)) + "</svg>";
+    var kind = r.drawing, parts = PARTS[kind];
+    var svg = '<svg viewBox="110 52 1080 710" aria-hidden="true">' + paint(kind, r, part, state) + "</svg>";
     var ids = Object.keys(parts).filter(function (id) { return id === "water" || by[id]; });
     svg += '<svg class="leads" viewBox="110 52 1080 710" aria-hidden="true">' + ids.map(function (id) {
       var p = parts[id], a = p.at;
@@ -1875,34 +2255,10 @@
   }
 
   function pickType(r) {
-    return "<h2>Which rower is it?</h2><p class=\"hint\">" + (r.has_s4 ? "PiRowFlo reads an S4 Monitor, so this is most likely a WaterRower. The checks depend on it." : "The checks depend on it.") + '</p><div class="mtypes">' +
+    return "<h2>What kind of rower is it?</h2><p class=\"hint\">" + (r.has_s4 ? "PiRowFlo reads an S4 Monitor, so this is most likely a WaterRower. The checks depend on it." : "The checks depend on it.") + '</p><div class="mtypes">' +
       Object.keys(maint.types).map(function (t) {
         return '<button type="button" class="pick" data-type="' + t + '" aria-pressed="' + (r.suggested === t) + '"><span><b>' + esc(maint.types[t]) + "</b><small>" + TYPE_SUB[t] + "</small></span></button>";
-      }).join("") + "</div>" + sensorsBlock(r);
-  }
-
-  var SOURCE_TEXT = { favourite: "Saved on the Devices page", usb: "Plugged in", scan: "Found by Scan" };
-  function addSensorRow() {
-    var av = maint.available || [];
-    if (!av.length) return '<p class="hint">To add another sensor, save it on the <a href="#devices">Devices</a> page or plug in the S4. Rowing with it adds it too.</p>';
-    var groups = Object.keys(SOURCE_TEXT).map(function (src) {
-      var xs = av.filter(function (x) { return x.source === src; });
-      return xs.length ? '<optgroup label="' + SOURCE_TEXT[src] + '">' + xs.map(function (x) {
-        return '<option value="' + esc(x.id) + '" data-name="' + esc(x.name) + '">' + esc(x.name) + "</option>";
-      }).join("") + "</optgroup>" : "";
-    }).join("");
-    return '<div class="keys"><select id="ms-add" aria-label="Sensor to add"><option value="">Add a sensor</option>' + groups + '</select><button type="button" class="key" id="ms-addbtn">Add</button></div>';
-  }
-  function sensorsBlock(r) {  // the inputs PiRowFlo reads, each on one rower (S4 + SmartRow + tablet on one WaterRower)
-    var many = maint.rowers.length > 1;
-    var rows = (maint.sensors || []).filter(function (x) { return many || x.rower === r.id; }).map(function (x) {
-      return '<div class="msensor"><span>' + esc(x.name) + '</span><span class="keys">' + (many ? '<select data-assign="' + esc(x.id) + '" aria-label="Rower of ' + esc(x.name) + '">' + maint.rowers.map(function (o) {
-        return '<option value="' + esc(o.id) + '"' + (o.id === x.rower ? " selected" : "") + ">" + esc(o.name) + "</option>";
-      }).join("") + "</select>" : "") + '<button type="button" class="link danger" data-unsensor="' + esc(x.id) + '" data-name="' + esc(x.name) + '">Remove</button></span></div>';
-    }).join("");
-    return '<section class="form"><div><h3>Sensors' + (many ? ", and the rower each one is on" : "") + '</h3><p class="hint">An S4, a SmartRow and the SmartRow app\'s rebroadcast on one rower all belong to that rower.</p></div><div>' +
-      (rows || '<p class="hint">None yet.</p>') + "</div>" + addSensorRow() + '<div class="keys"><button type="button" class="key" id="mr-add">Add another rower</button>' +
-      (many ? '<button type="button" class="key danger" id="mr-remove">Remove this rower</button>' : "") + "</div></section>";
+      }).join("") + "</div>";
   }
 
   function isWater(r) { return r.type === "waterrower" || r.type === "water"; }
@@ -1920,7 +2276,7 @@
       (isWater(r) ? '<p class="hint">17 L is standard for a WaterRower, never above 19 L (see the sticker on the tank). The level is saved with every training.</p>' : "") +
       '<section class="form"><div><h3>Metres on this rower</h3><p class="hint">Counted by PiRowFlo since ' + Dates.month(new Date(r.since * 1000)) + ", " + sessionsText(r.sessions) + ".</p></div>" +
       '<div class="fields"><label>Metres before PiRowFlo<input id="mo-start" type="number" min="0" step="1" value="' + Math.round(r.start_m) + '"></label><button type="button" class="key" id="mo-save">Save metres</button>' +
-      '<button type="button" class="key danger" id="mo-reset">Reset lifetime</button></div></section>' + sensorsBlock(r) + "</div>";
+      '<button type="button" class="key danger" id="mo-reset">Reset lifetime</button></div></section><p class="hint">The sensors, other rowers and the switch for Maintenance are on the <a href="#devices">Devices</a> page.</p></div>';
   }
   function waterForm(r) {
     return mTitle("New water", "mw-cancel", "Close") + '<div class="form"><div class="fields dated">' + Dates.field("mw-date", "Date", dateValue()) + levelField("mw-level", r) +
@@ -1956,17 +2312,11 @@
       setHtml("due-text", "<b>" + esc(due[0].text) + "</b>" + due.slice(1).map(function (d) { return "<span> · " + esc(d.text) + "</span>"; }).join(""));
     }
     var on = !!(m && m.enabled);
-    $("sw-maint").setAttribute("aria-checked", String(on));
+    setText("maint-on", (function (all) { return all.length ? "On for " + all.map(function (r) { return r.name; }).join(", ") + "." : "Off."; })(rowerList(st).filter(function (r) { return r.maint; })));
     $("sw-note-row").hidden = !on;
     if (m) $("sw-note").setAttribute("aria-checked", String(m.note !== false));
   }
 
-  $("sw-maint").addEventListener("click", function () {
-    var on = this.getAttribute("aria-checked") !== "true";
-    mAction("settings", { enabled: on }).then(function (ok) {
-      if (ok && last && last.maintenance) { last.maintenance.enabled = on; render(); }
-    });
-  });
   $("sw-note").addEventListener("click", function () {
     var on = this.getAttribute("aria-checked") !== "true";
     mAction("settings", { note: on }).then(function (ok) {
@@ -2113,7 +2463,6 @@
         if ($("ml-m") && $("ml-date").value === day && !$("ml-m").value && data.m !== null) $("ml-m").value = data.m;
       }).catch(function () {});               // left empty, the Pi fills it in when saving
     }
-    if (t.dataset && t.dataset.assign) mAction("assign", { sensor: t.dataset.assign, rower: t.value });
   });
   $("view-maintenance").addEventListener("click", function (e) {
     var t = e.target.closest("button, [data-part]");
@@ -2161,24 +2510,9 @@
       var time = row.querySelector('[data-f="time"]').value, weeks = row.querySelector('[data-f="unit"]').value === "weeks";
       mAction("check", { check: row.dataset.check, km: Number(row.querySelector('[data-f="km"]').value) / 1000, months: weeks ? 0 : time, weeks: weeks ? time : 0 }); return;
     }
-    if (t.dataset.unsensor) {
-      if (confirm("Remove " + t.dataset.name + " from the sensors? Its metres stay on the rower.")) mAction("remove", { rower: t.dataset.unsensor });
-      return;
-    }
     switch (t.id) {
       case "m-edit-checks": mEdit = { checks: !mEdit.checks }; renderMaint(); break;
       case "m-edit-rower": mEdit = { rower: true }; renderMaint(); break;
-      case "ms-addbtn":
-        var sel = $("ms-add");
-        if (sel.value) mAction("add_sensor", { sensor: sel.value, name: sel.selectedOptions[0].dataset.name, rower: r.id });
-        break;
-      case "mr-add": Feel.addRower(); break;
-      case "mr-remove":
-        if (confirm("Remove " + r.name + "? Its metres and checks are deleted; its sensors go to your other rower.")) {
-          mEdit.rower = false;
-          mAction("remove", { rower: r.id }).then(function (ok) { if (ok) { mSel = maint.current; renderMaint(); } });
-        }
-        break;
       case "mr-save":
         var body = { name: $("mr-name").value, type: $("mr-type").value };
         if ($("mr-model")) body.model = $("mr-model").value;
@@ -2215,8 +2549,9 @@
     return a ? a.name : "Athlete";
   }
   function strapName(store, number) {
-    var d = store && savedById(store, "hr-" + number);
-    if (!d) return "strap #" + number;
+    var ble = String(number).indexOf("hr-") === 0, d = store && savedById(store, ble ? number : "hr-" + number);
+    if (!d) return ble ? "Bluetooth strap" : "strap #" + number;
+    if (ble) return d.nick + " (Bluetooth)";
     return d.nick.indexOf("#" + number) >= 0 ? d.nick : d.nick + " (#" + number + ")";  // no "#N (#N)"
   }
   function athleteFacts(a, devs) {
@@ -2225,7 +2560,7 @@
     if (a.ftp) p.push("FTP " + a.ftp + " W");
     if (a.weight_kg) p.push(a.weight_kg + " kg");
     if (a.height_cm) p.push(a.height_cm + " cm");
-    if (a.hr_strap) p.push(strapName(devs, a.hr_strap));
+    [a.hr_strap, a.hr_strap_bt].forEach(function (s) { if (s) p.push(strapName(devs, s)); });
     return p.join(", ") || "No zones yet";
   }
 
@@ -2280,14 +2615,12 @@
     for (var i = 1; i <= 5; i++) f.elements["z" + i].value = a && a.hr_zones ? a.hr_zones[i - 1] : "";
     renderPowerZones();
     var devs = (last && last.devices) || { saved: [] };
-    var straps = devs.saved.filter(function (d) { return d.kind === "hr"; });
-    var opts = '<option value="">None</option>' + straps.map(function (d) {
-      return '<option value="' + d.ant_number + '">' + esc(d.nick) + " (#" + d.ant_number + ")</option>";
-    }).join("");
-    if (a && a.hr_strap && !straps.some(function (d) { return d.ant_number === a.hr_strap; }))
-      opts += '<option value="' + a.hr_strap + '">Strap #' + a.hr_strap + "</option>";
-    f.elements.hr_strap.innerHTML = opts;
-    f.elements.hr_strap.value = a && a.hr_strap ? String(a.hr_strap) : "";
+    ["hr_strap", "hr_strap_bt"].forEach(function (k) {
+      var ids = devs.saved.filter(function (d) { return d.kind === "hr" && !d.ant_number === (k === "hr_strap_bt"); }).map(function (d) { return d.ant_number || d.id; });
+      if (a && a[k] && ids.indexOf(a[k]) < 0) ids.push(a[k]);      // forgotten on Devices
+      f.elements[k].innerHTML = '<option value="">None</option>' + ids.map(function (s) { return '<option value="' + esc(s) + '">' + esc(strapName(devs, s).replace(" (Bluetooth)", "")) + "</option>"; }).join("");
+      f.elements[k].value = a && a[k] ? String(a[k]) : "";
+    });
     $("ath-reset").hidden = $("ath-remove").hidden = !a;
     zonePlaceholders();
     f.hidden = false;
@@ -2317,7 +2650,7 @@
     if (any && zones.some(function (z) { return z === ""; })) { athError("Fill in all 5 zones, or leave them all empty."); return; }
     var body = { name: f.elements.name.value, max_hr: f.elements.max_hr.value || null, ftp: f.elements.ftp.value || null,
                  weight_kg: f.elements.weight_kg.value || null, height_cm: f.elements.height_cm.value || null, sex: f.elements.sex.value || null,
-                 hr_strap: f.elements.hr_strap.value || null, hr_zones: any ? zones.map(Number) : null };
+                 hr_strap: f.elements.hr_strap.value || null, hr_strap_bt: f.elements.hr_strap_bt.value || null, hr_zones: any ? zones.map(Number) : null };
     if (athEditing) body.id = athEditing;
     athAction(athEditing ? "update" : "add", body).then(function () {
       f.hidden = true; athEditing = null;
@@ -2376,6 +2709,41 @@
     b.addEventListener("click", function () {
       api("POST", "/api/screen", { saver_minutes: Number(b.dataset.v) }).then(function (data) { markSaver(data.screen); }).catch(function (e) { toast("Could not save: " + e.message); });
     });
+  });
+
+  // --- Settings: the Pi's own Wi-Fi where there is no known one (adapters/hotspot.py) ---
+  var hotAsked = false;                 // switched on without a password yet: the form comes first
+  function markHotspot(h) {
+    if (!h) return;
+    $("sw-hot").setAttribute("aria-checked", String(h.emergency));
+    setText("hot-text", h.active ? "On the air now as " + h.name + ", at http://" + h.ip :
+      "For example for a hotel rower. No known Wi-Fi for 2 minutes? The Pi makes its own: " + h.name + ", at http://" + h.ip);
+    $("hot-form").hidden = !h.emergency && !hotAsked;
+    $("hot-pw").placeholder = h.has_password ? "Saved, type a new one" : "At least 8 characters";
+    setText("hot-note", h.has_password ? "The small screen uses this password too. A new one counts from the next start of this Wi-Fi." :
+      "Write it down, it is not shown again. It turns on when you save.");
+  }
+  function hotSave(body) {
+    $("hot-error").hidden = true;
+    return api("POST", "/api/hotspot", body).then(function (data) {
+      hotAsked = false; if (last) last.hotspot = data.hotspot;
+      markHotspot(data.hotspot);
+    }).catch(function (e) { $("hot-error").textContent = e.message; $("hot-error").hidden = false; $("hot-form").hidden = false; });
+  }
+  $("sw-hot").addEventListener("click", function () {
+    var h = last && last.hotspot;
+    if (!h) return;
+    if (!h.emergency && !h.has_password) { hotAsked = !hotAsked; markHotspot(h); if (hotAsked) $("hot-pw").focus(); return; }
+    hotSave({ emergency: !h.emergency });
+  });
+  $("hot-make").addEventListener("click", function () {   // without letters that look alike, as on the small screen
+    var from = "bcdefhjkmnprtuwxy34678", out = "", n = new Uint8Array(1);
+    while (out.length < 9) { crypto.getRandomValues(n); if (n[0] < 242) out += from[n[0] % 22]; }
+    $("hot-pw").value = out;
+  });
+  $("hot-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    hotSave({ emergency: true, password: $("hot-pw").value }).then(function () { if ($("hot-error").hidden) { $("hot-pw").value = ""; toast("Password saved"); } });
   });
 
   // --- Settings: the trainer (trainings/trainer.py) ---

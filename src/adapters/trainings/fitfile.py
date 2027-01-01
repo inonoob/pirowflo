@@ -208,6 +208,12 @@ def _nz(v):
     return v if v else None
 
 
+def without_power(summary, laps):
+    """For a rower that doesn't send power: unknown, not 0 W."""
+    none = dict.fromkeys(("avg_watts", "max_watts", "work_j"))
+    return dict(summary, **none), [dict(lap, **none) for lap in laps]
+
+
 def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, serial=None, load=None):
     """FIT bytes for one rowing session.
 
@@ -217,6 +223,8 @@ def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, seria
     """
     start, end = summary["start"], summary["end"]
     load = load or {}
+    if not summary["max_watts"]:
+        summary, laps = without_power(summary, laps)
     hr, power = load.get("hr"), load.get("power")
     w = FitWriter(_extra_fields(hr, power))
     w.write(FILE_ID, type=4, manufacturer=manufacturer, product=1, serial_number=serial,
@@ -234,7 +242,7 @@ def activity(summary, records, laps, manufacturer=MANUFACTURER_WATERROWER, seria
     li = 0
     for r in records:
         w.write(RECORD, timestamp=fit_time(r["t"]), distance=r["distance_m"], speed=r["speed"],
-                cadence=r["spm"], power=r["watts"], heart_rate=_nz(r["hr"]),
+                cadence=r["spm"], power=r["watts"] if summary["max_watts"] else None, heart_rate=_nz(r["hr"]),
                 total_cycles=r["strokes"], calories=r["kcal"])
         while li < len(laps) and laps[li]["end"] <= r["t"]:
             write_lap(w, li, laps[li], load)

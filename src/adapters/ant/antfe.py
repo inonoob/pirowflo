@@ -4,7 +4,9 @@
 # ---------------------------------------------------------------------------
 #
 
-from adapters import workout
+from adapters import connstatus, workout
+from adapters.ftms import sportstech
+from adapters.trainings import fitfile
 
 
 def fe_state(state=None):
@@ -15,6 +17,17 @@ def fe_state(state=None):
     from the start)."""
     state = workout.current.state if state is None else state
     return {workout.IDLE: 2, workout.ACTIVE: 3, workout.ENDED: 4}.get(state, 3)
+
+
+def maker(name=None):
+    """The maker to tell the watch (page 80), by the Bluetooth name of the rower. WaterRower, unless the
+    rower is known to be another one."""
+    name = connstatus.input_info().get("name") if name is None else name
+    if sportstech.is_name(name):
+        return fitfile.MANUFACTURER_DEVELOPMENT
+    if fitfile.manufacturer_for(None, None, name) == fitfile.MANUFACTURER_CONCEPT2:
+        return fitfile.MANUFACTURER_CONCEPT2
+    return fitfile.MANUFACTURER_WATERROWER
 
 
 class FinishLast:
@@ -111,7 +124,7 @@ class antFE(object):
 
 
         if not distance_only and self.EventCounter % 64 in (30, 31):  # After 10 blocks of three messages, then 2 = 32 messages
-            self.info = self._ant_dongle.msgPage80_ManufacturerInfo(self._ant_dongle.channel_FE, 0xff, 0xff, self._ant_dongle.HWrevision_FE, self._ant_dongle.Manufacturer_waterrower, self._ant_dongle.ModelNumber_FE)
+            self.info = self._ant_dongle.msgPage80_ManufacturerInfo(self._ant_dongle.channel_FE, 0xff, 0xff, self._ant_dongle.HWrevision_FE, maker(), self._ant_dongle.ModelNumber_FE)
             self.fedata = self._ant_dongle.ComposeMessage(self._ant_dongle.msgID_BroadcastData, self.info)
 
         elif not distance_only and self.EventCounter % 64 in (62, 63):  # After 10 blocks of three messages, then 2 = 32 messages

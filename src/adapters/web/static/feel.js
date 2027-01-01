@@ -353,9 +353,9 @@
       ["b", "span"].forEach(function (q) {
         var a = o.querySelector(q),
           b = li.querySelector(q);
-        if (a.textContent !== b.textContent) {
+        if (a.innerHTML !== b.innerHTML) {
           var beat = / bpm/.test(a.textContent) && / bpm/.test(b.textContent);
-          a.textContent = b.textContent;
+          a.innerHTML = b.innerHTML;
           if (!beat) fade(a, 150);
         }
       });
@@ -961,8 +961,9 @@
   }).observe(step, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
 
   // --- Connections: the rower in a drop-down; its sensors come in from the left when it changes ---
-  // r: {id, name, about, drawing: "water", "fan" or "", inputs: what it can be connected with, all: every rower, s4: plugged in}
-  var AT = { water: { s4: [796, 444], sr: [1086, 424], ftms: [770, 432], fec: [770, 432] }, fan: { ftms: [851, 147], fec: [851, 147], sr: [851, 147], s4: [851, 147] } }; // in the drawing's own units
+  // r: {id, name, about, drawing: "water", "wp1500", "fan" or "", inputs: what it can be connected with, all: every rower, s4: plugged in}
+  var AT = { water: { s4: [796, 444], sr: [1086, 424], ftms: [770, 432], fec: [770, 432] }, wp1500: { ftms: [857, 307], fec: [857, 307], sr: [1001, 306], s4: [857, 307] }, fan: { ftms: [851, 147], fec: [851, 147], sr: [851, 147], s4: [851, 147] } }; // in the drawing's own units
+  Feel.sensorAt = AT;
   var rw = document.getElementById("rw"),
     rwMenu = document.createElement("div"),
     rwNow = null,
@@ -988,7 +989,7 @@
     text(document.querySelector('[data-input="s4"] small'), r.s4 ? "Plugged in" : "Not plugged in");
     leadMarks();
     if (key === rwKey) return;
-    if (first || rwKey.split("|")[1] !== r.drawing) document.getElementById("rw-draw").innerHTML = r.drawing ? Feel.drawing(r.drawing === "water") : "";
+    if (first || rwKey.split("|")[1] !== r.drawing) document.getElementById("rw-draw").innerHTML = r.drawing ? Feel.drawing(r.drawing) : "";
     rwKey = key;
     stageBox.classList.toggle("nodraw", !r.drawing);
     stageBox.classList.toggle("three", r.inputs.length > 2);
@@ -1235,7 +1236,7 @@
     if (!b) return;
     rwShut(true);
     if (!("r" in b.dataset)) {
-      location.hash = "#maintenance";
+      location.hash = "#devices";
       return;
     }
     if (b.dataset.r !== rwNow.id) Feel.chooseRower(b.dataset.r);
@@ -1330,7 +1331,7 @@
           );
         })
         .join("") +
-      '<hr><button type="button" class="edit" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>Add another rower</b></button>';
+      '<hr><button type="button" class="edit" role="menuitem"><svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"/></svg><b>Edit rowers</b></button>';
     mrwMenu.classList.toggle("inpage", narrow);
     if (narrow) mrw.after(mrwMenu);
     else document.body.appendChild(mrwMenu);
@@ -1370,7 +1371,10 @@
     var b = e.target.closest("button");
     if (!b) return;
     mrwShut(true);
-    if (!b.dataset.r) return Feel.addRower();
+    if (!b.dataset.r) {
+      location.hash = "#devices";
+      return;
+    }
     if (b.dataset.r === mrw.dataset.now) return;
     fresh();
     rolling.forEach(function (a) {
@@ -1511,7 +1515,7 @@
     });
     document.getElementById("m-band").hidden = m.hidden = false;
     if (window.innerWidth > 860 && !m.children.length)
-      m.innerHTML = '<div class="mdraw">' + Feel.drawing(kind === "water").replace(/rw-tank/g, "m0-tank") + "</div>";
+      m.innerHTML = '<div class="mdraw">' + Feel.drawing(kind).replace(/rw-tank/g, "m0-tank") + "</div>";
   });
   Feel.drawn = function (id, kind) {
     try {
@@ -1905,7 +1909,7 @@
       var at = 260 + x * 170,
         head = col.firstElementChild;
       side(head, at, 32, 460);
-      downAll(col.querySelectorAll(".modes > *, .hrsrc, #dev-list > *, #forget-all, .opt, .next-h, .facts > *"), at + 110, 70);
+      downAll(col.querySelectorAll(".modes > *, #dev-list > *, .opt, .next-h, .facts > *"), at + 110, 70);
     });
   }
   // a page builds up when it is opened; the first time its values are still on their way, and nothing shows half
@@ -1926,7 +1930,54 @@
     come();
   }
   whenOpened("view-system", "s-stats", arrive);
-  whenOpened("view-devices", "dev-list", arrive);
+  // Devices: the names and headings from left to right, the lists from top to bottom, the drawing from left to right.
+  // what: "page" when it opens, "device" for another card at the top, "part" when only the right side changes
+  function devices(page, what) {
+    fresh();
+    var part = document.getElementById("rw-part"),
+      add = document.getElementById("scan-part"),
+      right = part.hidden ? add : part,
+      at = what === "page" ? 260 : 0;
+    if (calm.matches) {
+      fade(what === "page" ? page : what === "device" ? page.querySelector(".cols") : right, 180);
+      return;
+    }
+    if (what === "page") {
+      op(page.querySelector(".band"), [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], 450, 0, INOUT);
+      [].filter.call(page.querySelectorAll("#devs > *"), seen).forEach(function (e, i) {
+        side(e, 140 + i * 90, 44, 520);
+      });
+    }
+    if (what !== "part") {
+      side(document.getElementById("dev-q"), at, 32, 460);
+      downAll(page.querySelectorAll("#rw-list > .pick, #rw-pick > .keys, #rw-locked"), at + 110, 70);
+      at += 170;
+    }
+    // in the order of the page, on a phone the part stands between the known ones
+    [].filter
+      .call(right.querySelectorAll(".bar > *, h3, .mdraw, .rwleads, .rows > li, .opt, .rwblock > .keys, .rwblock > .hint, :scope > :not(.bar, .rwblock, .rows)"), function (e) {
+        return seen(e) && getComputedStyle(e).display !== "none";
+      })
+      .forEach(function (e, i) {
+        var wait = at + Math.min(i, 14) * 60;
+        if (e.matches(".bar > *, h3")) side(e, wait, 32, 460);
+        else if (e.matches(".mdraw")) sweep(e, wait, 700);
+        else if (e.matches(".rwleads")) sweep(e, wait + 380, 350);
+        else down(e, wait);
+      });
+  }
+  whenOpened("view-devices", "rw-list", function (page) {
+    devices(page, "page");
+  });
+  var devNow = null;
+  Feel.devices = function (dev, right) {
+    // called with every new status, builds only when something else is shown
+    var was = devNow,
+      page = document.getElementById("view-devices");
+    devNow = [dev, right];
+    if (!was || page.hidden || (was[0] === dev && was[1] === right)) return;
+    devices(page, was[0] === dev ? "part" : "device");
+  };
   document.getElementById("s-show").addEventListener("click", function () {
     requestAnimationFrame(function () {
       fresh();

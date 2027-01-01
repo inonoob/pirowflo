@@ -359,7 +359,7 @@
     $("c-zones").innerHTML = zones("Time in heart rate zones", "hz", "hz", "No heart rate zones") + zones("Time in power zones", "pz", "pz", "No power zones");
     $("c-numbers").innerHTML = splits() + "<section>" + h("All numbers") + table("Value", ns.map(function (n) {
       return [n.name, set.map(function (t) { return t[n.get] == null ? null : n.show(t[n.get]) + (n.unit && n.get !== "pace" ? " " + n.unit : ""); }), set.length === 2 ? diffOf(n, other(), "td") : ""];
-    }).concat([["Rowed with", set.map(function (t) { return esc(t.rower); })]])) + "</section>";
+    }).concat([["Rowed on", set.map(function (t) { return esc(t.rower); })]])) + "</section>";
     ["c-curves", "c-pulls", "c-zones"].forEach(function (id) { $(id).hidden = !$(id).innerHTML; });
   }
 
