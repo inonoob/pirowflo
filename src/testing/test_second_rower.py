@@ -274,7 +274,7 @@ def test_the_picture_of_a_rower_with_an_own_name(pi):
 def test_only_what_fits_a_rower(pi):
     fits = known_rowers.fits
     water, pm5, wp = [("s4", "S4 Monitor")], [("pmble", "PM5 430000000")], [("ftms", "EW-ST-0001")]
-    inputs = {"s4": ("s4", None), "sr": ("sr", "SmartRow"), "tablet": ("ftms", "Tablet 01"), "handle": ("ftms", "SmartRowFTMS 01"), "wp": ("ftms", "EW-ST-0001"),
+    inputs = {"s4": ("s4", None), "sr": ("sr", "SmartRow"), "tablet": ("ftms", "Tablet 01"), "handle": ("ftms", "SmartRowFTMS 01"), "wp": ("ftms", "EW-ST-0001"), "c3": ("ftms", "WP1500-C3"),
               "usb": ("pmusb", None), "pm5": ("pmble", "PM5 430000001"), "ant": ("fec", "ANT+ rower")}
 
     def ok(rower_type, clues):
@@ -282,10 +282,10 @@ def test_only_what_fits_a_rower(pi):
     for rower_type, clues in ((None, water), ("waterrower", []), ("waterrower", wp), (None, [(None, "Waterrower")])):
         assert ok(rower_type, clues) == {"s4", "sr", "tablet", "handle"}
     assert ok(None, pm5) == ok("air", pm5) == {"usb", "pm5", "ant"}
-    assert ok(None, wp) == ok("water", wp) == {"wp"}
+    assert ok(None, wp) == ok("water", wp) == ok(None, [("ftms", "WP1500-C3")]) == {"wp", "c3"}
     assert ok(None, []) == set(inputs)                                   # nothing is known yet
     assert ok(None, wp + water) == ok(None, wp + [(None, "Waterrower")]) == {"s4", "sr", "tablet", "handle"}      # a wrong sensor on it
-    assert ok(None, [("model", "wp1500")] + water) == {"wp"}
+    assert ok(None, [("model", "wp1500")] + water) == {"wp", "c3"}
     assert ok("magnetic", []) == {"tablet", "ant"} and ok("air", []) == {"tablet", "ant", "usb", "pm5"}
 
 
@@ -296,7 +296,7 @@ def test_a_sensor_that_does_not_fit_is_refused(pi):
     maintenance.set_rower("rower-1", {"type": "waterrower"})
     listed = {r["name"]: r for r in server.maintenance_summary()["rowers"]}
     assert second in listed["My rower"]["misfits"] and {"s4", "pmusb"} <= set(listed["Holiday"]["misfits"])
-    assert listed["Holiday"]["takes"]["own"] and "s4" not in listed["My rower"]["misfits"]
+    assert listed["Holiday"]["takes"]["several"] and "s4" not in listed["My rower"]["misfits"]
     before = rowers()
     for rid, x in (("rower-1", {"kind": "ftms", "sensor": second}), ("rower-2", {"kind": "s4", "name": "S4 Monitor"}),
                    ("rower-1", {"kind": "pmble", "address": "AA:BB:CC:00:00:05", "name": "PM5 430000000", "changing": "false"}),
@@ -332,7 +332,7 @@ def test_the_model_of_a_new_rower(pi):
     act("new", name="Holiday", known="wp1500", sensors=[{"kind": "ftms", "hand": True, "name": "FTMS rower"}])
     act("new", name="Club", known="concept2")
     listed = {r["name"]: r for r in server.maintenance_summary()["rowers"]}
-    assert (listed["Holiday"]["looks"], listed["Holiday"]["drawing"], listed["Holiday"]["takes"]["own"]) == ("water", "wp1500", True)
+    assert (listed["Holiday"]["looks"], listed["Holiday"]["drawing"], listed["Holiday"]["takes"]["scan"]) == ("water", "wp1500", ["C3 sensor"])
     assert listed["Club"]["drawing"] == "fan" and "s4" in listed["Club"]["misfits"]      # also without a sensor
     with pytest.raises(ValueError):
         act("add", rower=listed["Club"]["id"], kind="s4", name="S4 Monitor")
@@ -376,3 +376,82 @@ for (var lo = 0; lo < 30; lo++) for (var hi = lo; hi < 300; hi += 7) dotGraph({ 
 console.log(JSON.stringify(seen));""" % graph
     seen = json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True, timeout=20).stdout)
     assert len(seen) > 1000 and all(lo < hi and (hi - lo) / step <= 4 for lo, hi, step in seen)
+
+
+def test_the_c3_sensor_on_the_rower_with_its_own_bluetooth(pi):
+    second = devices.load()["saved"][1]["id"]
+    act("new", name="Holiday")
+    act("add", rower="rower-2", kind="ftms", sensor=second, name="EW-ST-0001")
+    act("add", rower="rower-2", kind="ftms", address="AA:BB:CC:00:00:03", name="WP1500-C3", changing="false")
+    assert rowers()["Holiday"] == [second, "ftms-aabbcc000003"]
+    c3 = known_rowers.about("ftms", "WP1500-C3")
+    assert "power" in c3["sends"] and c3["text"].startswith("The C3 sensor") and c3["drawing"] == "wp1500"
+    with pytest.raises(ValueError):                       # not on a WaterRower
+        maintenance.set_rower("rower-1", {"type": "waterrower"})
+        act("add", rower="rower-1", kind="ftms", sensor="ftms-aabbcc000003", name="WP1500-C3")
+    maintenance.count_session("ftms", "AA:BB:CC:00:00:03", "WP1500-C3", 500, 150, 60)
+    assert rowers()["Holiday"] == [second, "ftms-aabbcc000003"] and "ftms-aabbcc000003" not in rowers()["My rower"]
+
+
+def test_a_training_keeps_what_measured_it(pi):
+    records = [{"t": START + t, "distance_m": 4.0 * t, "speed": 4.0, "watts": 180, "spm": 24, "hr": 0, "strokes": t * 24 // 60, "kcal": 0,
+                "stroke_length": 139, "work": 380, "force": 0} for t in range(1, 301)]
+    for name, sensor in (("WP1500-C3", "C3 sensor"), ("EW-ST-0001", "its own Bluetooth"), ("Tablet 01", None)):
+        done = session.build(records, START)
+        assert recorder.save(done, "ftms", ["ble"], {"name": name, "address": "AA:BB:CC:00:00:03", "changing": False}, KIM, None)
+        assert store.load(done["id"]).get("sensor") == sensor
+
+
+def test_one_of_two_sensors_of_a_kind(tmp_path, monkeypatch):
+    """A rower's own Bluetooth and the C3 sensor are both FTMS: only the chosen one is connected."""
+    monkeypatch.setattr(maintenance, "MAINTENANCE_FILE", str(tmp_path / "m.json"))
+    monkeypatch.setattr(maintenance, "DEVICES_PATH", str(tmp_path / "d.json"))
+    monkeypatch.setattr(devices, "DEVICES_FILE", str(tmp_path / "d.json"))
+    rid = maintenance.add_rower("Hotel rower")
+    own, c3 = {"kind": "ftms", "address": "AA:BB:CC:00:00:02", "name": "EW-ST-0001", "changing": False}, {
+        "kind": "ftms", "address": "AA:BB:CC:00:00:04", "name": "WP1500-C3", "changing": False}
+    server.rower_action("rower_add", dict(own, rower=rid))
+    assert "label" not in maintenance.summary()["rowers"][0]["sensors"][0]
+    server.rower_action("rower_add", dict(c3, rower=rid))
+
+    def taken():
+        chooser = devices.RowerChooser("ftms")
+        return [x["name"] for x in (own, c3) if chooser.offer(x["address"], x["name"])]
+    assert taken() == ["WP1500-C3"]           # the one added last
+    sensors = maintenance.summary()["rowers"][0]["sensors"]
+    assert [(x["label"], x["picked"]) for x in sensors] == [("Its own Bluetooth", False), ("C3 sensor", True)]
+    for x in sensors:
+        server.rower_action("rower_pick", {"rower": rid, "sensor": x["id"]})
+        assert taken() == [x["name"]]
+    with pytest.raises(ValueError):
+        server.rower_action("rower_pick", {"rower": rid, "sensor": "ftms-aabbcc000009"})
+    server.rower_action("rower_drop", {"rower": rid, "sensor": sensors[1]["id"]})
+    assert taken() == ["EW-ST-0001"]
+
+
+def test_water_level_of_another_makers_rower(tmp_path, monkeypatch):
+    path = str(tmp_path / "m.json")
+    monkeypatch.setattr(maintenance, "MAINTENANCE_FILE", path)
+    monkeypatch.setattr(maintenance, "DEVICES_PATH", str(tmp_path / "d.json"))
+    monkeypatch.setattr(devices, "DEVICES_FILE", str(tmp_path / "d.json"))
+    rid = maintenance.add_rower("Hotel rower", known="wp1500")
+    maintenance.add_sensor("ftms-aabbcc000004", "WP1500-C3", rid)
+    row = lambda: maintenance.count_session("ftms", "AA:BB:CC:00:00:04", "WP1500-C3", 500, 120, 50, changing=False)
+    maintenance.set_rower(rid, {"type": "water"})
+    assert maintenance.water_level("ftms") is None and "water_l" not in row()      # optional, no guess
+    server.rower_action("rower_water", {"rower": rid, "litres": "11,5"})
+    assert maintenance.water_level("ftms") == 11.5 and row()["water_l"] == 11.5
+    for bad in ("2", "30", "a lot"):
+        with pytest.raises(ValueError):
+            server.rower_action("rower_water", {"rower": rid, "litres": bad})
+    server.rower_action("rower_water", {"rower": rid, "litres": ""})
+    assert maintenance.water_level("ftms") is None
+    air = maintenance.add_rower("Concept2", known="concept2")
+    with pytest.raises(ValueError):
+        server.rower_action("rower_water", {"rower": air, "litres": "11"})
+    # the WaterRower's 17 L that such a rower got by itself before
+    data = json.load(open(path))
+    data["rowers"][rid]["water_l"] = 17
+    assert maintenance._clean(data)["rowers"][rid]["water_l"] == 17
+    del data["rowers"][rid]["level"]
+    assert maintenance._clean(data)["rowers"][rid]["water_l"] is None

@@ -7,8 +7,9 @@
   "starts: beginnings of Bluetooth names, match: patterns for whole names, both in upper case. A rower with such a name is found even if it doesn't announce the FTMS service.",
   "hint: a pattern for names that are only described, not searched for. kinds: inputs that are always this rower.",
   "connect: the ways to connect it (s4, sr, ftms, pmble, pmusb, fec), sends and lacks: its values, type: as on the Maintenance page.",
+  "sensor: what a training says it was measured with, where a rower can have several of one kind.",
   "drawing: its picture on the Devices, Connections and Maintenance pages, a drawing in web/static/app.js (PARTS): water, wp1500 or fan. Without one: the drawing of its type.",
-  "family: what can be put on the same rower (families: takes = the inputs, passed_on = the input that has a name of its own, text = for the page, later = what PiRowFlo can't use yet). A known rower without a family only has its own connection.",
+  "family: what can be put on the same rower (families: takes = the inputs, passed_on = the input that has a name of its own, text = for the page, later = what PiRowFlo can't use yet, several = more than one sensor of a kind fits, names = what an input is called there, scan = what only a scan can add). A known rower without a family only has its own connection.",
   "later: true = PiRowFlo can't use it yet, it is only named in the scan.",
   "tested: a real one was used with PiRowFlo (see docs/Tested-devices.md).",
   "The names come from qdomyos-zwift (https://github.com/cagnulein/qdomyos-zwift) and Oarlink (https://github.com/oarlink/oarlink), both GPL-3.0."
@@ -16,7 +17,9 @@
  "families": {
   "waterrower": {"takes": ["s4", "sr"], "passed_on": "ftms", "text": "Fits a WaterRower: the S4 Monitor, a SmartRow, or a tablet that passes the SmartRow on.",
     "later": ["SmartRow handle", "WaterRower Power Handle", "S4 Monitor on a serial cable"]},
-  "concept2": {"takes": ["pmble", "pmusb", "fec"], "passed_on": "fec", "text": "Fits a Concept2: its Bluetooth, the USB cable or ANT+."}
+  "concept2": {"takes": ["pmble", "pmusb", "fec"], "passed_on": "fec", "text": "Fits a Concept2: its Bluetooth, the USB cable or ANT+."},
+  "wp1500": {"takes": ["ftms"], "several": true, "text": "Fits this rower: its own Bluetooth, and the C3 sensor on the cables of its computer.",
+    "names": {"ftms": "Its own Bluetooth"}, "scan": ["C3 sensor"]}
  },
  "rowers": [
   {"rower": "a WaterRower with its S4 monitor", "id": "waterrower", "model": "WaterRower", "name": "WaterRower", "sure": true, "kinds": ["s4"], "family": "waterrower", "type": "waterrower", "drawing": "water", "connect": ["s4"],
@@ -25,8 +28,10 @@
    "sends": ["distance", "strokes", "stroke rate", "power", "force curve"], "lacks": ["heart rate"], "tested": true},
   {"rower": "a Concept2 with a PM5 monitor", "id": "concept2", "model": "Concept2", "name": "Concept2", "sure": true, "kinds": ["pmusb", "pmble"], "family": "concept2", "match": ["PM5.*ROW"], "hint": "PM5|CONCEPT2|^C2 ", "type": "air", "drawing": "fan",
    "connect": ["pmusb", "pmble", "fec"], "sends": ["distance", "strokes", "stroke rate", "pace", "power", "calories", "heart rate", "force curve"], "tested": false},
-  {"rower": "a Christopeit WP 1500 or a Sportstech rower", "id": "wp1500", "model": "Christopeit WP 1500 or Sportstech", "name": "Water rower", "starts": ["EW-ST-"], "hint": "WP ?1500|CHRISTOPEIT", "type": "water", "drawing": "wp1500", "connect": ["ftms"],
+  {"rower": "a Christopeit WP 1500 or a Sportstech rower", "id": "wp1500", "model": "Christopeit WP 1500 or Sportstech", "name": "Water rower", "family": "wp1500", "sensor": "its own Bluetooth", "starts": ["EW-ST-"], "hint": "WP ?1500|CHRISTOPEIT", "type": "water", "drawing": "wp1500", "connect": ["ftms"],
    "sends": ["distance", "strokes", "stroke rate", "calories"], "lacks": ["power", "heart rate"], "note": "Its pace only follows the stroke rate.", "tested": true},
+  {"rower": "the C3 sensor on a Christopeit WP 1500", "name": "Water rower", "sure": true, "family": "wp1500", "sensor": "C3 sensor", "starts": ["WP1500-C3"], "type": "water", "drawing": "wp1500", "connect": ["ftms"],
+   "sends": ["distance", "strokes", "stroke rate", "pace", "power", "calories", "stroke length"], "lacks": ["heart rate"], "note": "While it is on the cables, the rower's own display stands still.", "tested": true},
   {"rower": "a WaterRower with a Bluetooth module", "name": "WaterRower", "starts": ["S4 COMMS"], "family": "waterrower", "hint": "WATERROWER|WRX|COMMS|^S4 ", "type": "waterrower", "drawing": "water", "connect": ["ftms"], "tested": false},
   {"rower": "the handle of a SmartRow", "name": "SmartRow handle", "starts": ["SMARTROWFTMS"], "family": "waterrower", "later": true, "connect": ["ftms"], "tested": false},
   {"rower": "a Sole, Spirit or Xterra rower", "id": "sole", "model": "Sole, Spirit or Xterra", "name": null, "match": ["(SR500|SR550|CSC880|CSC900|CSC980|CVC800)( *- *[0-9A-F]{4})?"], "connect": ["ftms"], "tested": false},

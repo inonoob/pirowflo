@@ -598,8 +598,9 @@ def test_rowers_for_the_connections_page(path, tmp_path):
     now = T0
     s = m.summary(path, now)
     assert s["enabled"] is False and s["due"] == []
-    assert s["rowers"] == [{"id": "rower-1", "name": "My rower", "type": None, "about": "", "sensors": [], "maint": False, "known": None, "place": "", "looks": None, "drawing": "",
-                            "takes": {"kinds": [], "text": "", "own": False, "hand": ["s4", "sr", "pmble", "pmusb", "ftms", "fec"], "later": []}}]
+    assert s["rowers"] == [{"id": "rower-1", "name": "My rower", "type": None, "about": "", "sensors": [], "maint": False, "known": None, "place": "", "looks": None, "drawing": "", "water_l": None, "water_range": None,
+                            "takes": {"kinds": [], "text": "", "own": False, "hand": ["s4", "sr", "pmble", "pmusb", "ftms", "fec"], "later": [],
+                                      "several": False, "names": {}, "scan": []}}]
     assert not os.path.exists(path)
     m.set_rower("rower-1", {"type": "waterrower", "model": "original"}, path)
     m.add_sensor("s4", path=path)

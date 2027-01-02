@@ -276,3 +276,5 @@ button.me { font: inherit; font-weight: 600; max-width: 10.5rem; } .me .chev { w
 /* Trainings: the name, and below it what was rowed */
 #td-title, #tf-title { min-width: 0; overflow-wrap: anywhere; } #td-title small, #tf-title small { display: block; margin-top: 0.15rem; font-size: 1.0625rem; font-weight: 400; line-height: 1.3; color: var(--soft); }
 .six .rwadd { display: none; } .six .rwtags { gap: 0.5rem; }
+/* three buttons beside the name of a rower need a line of their own on a phone */
+@media (max-width: 700px) { #rw-part .bar { flex-wrap: wrap; } #rw-part .bar > div:first-child { flex-basis: 100%; } }

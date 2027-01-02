@@ -961,7 +961,8 @@
   }).observe(step, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
 
   // --- Connections: the rower in a drop-down; its sensors come in from the left when it changes ---
-  // r: {id, name, about, drawing: "water", "wp1500", "fan" or "", inputs: what it can be connected with, all: every rower, s4: plugged in}
+  // r: {id, name, about, drawing: "water", "wp1500", "fan" or "", inputs: what it can be connected with, input: the chosen one,
+  // boxes: sensors with a box of their own, as there are several of their kind, all: every rower, s4: plugged in}
   var AT = { water: { s4: [796, 444], sr: [1086, 424], ftms: [770, 432], fec: [770, 432] }, wp1500: { ftms: [857, 307], fec: [857, 307], sr: [1001, 306], s4: [857, 307] }, fan: { ftms: [851, 147], fec: [851, 147], sr: [851, 147], s4: [851, 147] } }; // in the drawing's own units
   Feel.sensorAt = AT;
   var rw = document.getElementById("rw"),
@@ -978,7 +979,8 @@
     var stageBox = document.getElementById("rw-stage"),
       first = !rwNow,
       other = !first && rwNow.id !== r.id,
-      key = [r.id, r.drawing, r.inputs.join()].join("|");
+      own = r.boxes.filter(function (x) { return r.inputs.indexOf(x.kind) >= 0; }),
+      key = [r.id, r.drawing, r.inputs.join(), own.map(function (x) { return x.id + x.label + x.name; })].join("|");
     rw.disabled = locked;
     stageBox.classList.toggle("locked", locked);
     document.querySelector("#outputs .outs").classList.toggle("locked", locked);
@@ -987,17 +989,24 @@
     text(rw.querySelector("b"), r.name);
     text(rw.querySelector("small"), r.about);
     text(document.querySelector('[data-input="s4"] small'), r.s4 ? "Plugged in" : "Not plugged in");
+    if (key !== rwKey) ownBoxes(own);
+    own.forEach(function (x) {
+      var b = document.querySelector('#rw-sensors [data-sensor="' + x.id + '"]');
+      b.setAttribute("aria-pressed", String(x.picked && x.kind === r.input));
+      b.disabled = locked;
+    });
     leadMarks();
     if (key === rwKey) return;
     if (first || rwKey.split("|")[1] !== r.drawing) document.getElementById("rw-draw").innerHTML = r.drawing ? Feel.drawing(r.drawing) : "";
     rwKey = key;
     stageBox.classList.toggle("nodraw", !r.drawing);
-    stageBox.classList.toggle("three", r.inputs.length > 2);
-    stageBox.classList.toggle("four", r.inputs.length > 3);
-    stageBox.classList.toggle("six", r.inputs.length > 5);
-    [].forEach.call(document.querySelectorAll("#rw-sensors [data-input]"), function (e) {
-      e.hidden = r.inputs.indexOf(e.dataset.input) < 0;
+    [].forEach.call(document.querySelectorAll("#rw-sensors [data-input]:not([data-sensor])"), function (e) {
+      e.hidden = r.inputs.indexOf(e.dataset.input) < 0 || own.some(function (x) { return x.kind === e.dataset.input; });
     });
+    var many = document.querySelectorAll(TAGS).length;
+    stageBox.classList.toggle("three", many > 2);
+    stageBox.classList.toggle("four", many > 3);
+    stageBox.classList.toggle("six", many > 5);
     leads();
     if (first) requestAnimationFrame(showC);
     else if (other) {
@@ -1005,6 +1014,19 @@
       rwRoll(0, true);
     }
   };
+  var TAGS = "#rw-sensors [data-input]:not([hidden])";
+  // a box for each of several sensors of one kind, in the place of the box of that kind
+  function ownBoxes(own) {
+    [].forEach.call(document.querySelectorAll("#rw-sensors [data-sensor]"), function (e) { e.remove(); });
+    own.forEach(function (x) {
+      var kind = document.querySelector('#rw-sensors [data-input="' + x.kind + '"]:not([data-sensor])'), b = kind.cloneNode(true);
+      b.dataset.sensor = x.id;
+      b.hidden = false;
+      b.querySelector("b").textContent = x.label;
+      b.querySelector("small").textContent = x.name === x.label ? kind.querySelector("small").textContent : x.name;
+      kind.before(b);
+    });
+  }
   function text(el, now) {
     if (el.textContent !== now) el.textContent = now;
   }
@@ -1018,14 +1040,12 @@
     var p = pic.getBoundingClientRect(),
       k = p.width / 1080;
     svg.innerHTML = [].map
-      .call(document.querySelectorAll("#rw-sensors [data-input]:not([hidden])"), function (t) {
+      .call(document.querySelectorAll(TAGS), function (t) {
         var at = AT[rwNow.drawing][t.dataset.input],
           x = p.left - stageBox.left + (at[0] - 110) * k,
           y = p.top - stageBox.top + (at[1] - 52) * k;
         return (
-          '<g data-for="' +
-          t.dataset.input +
-          '"><path d="M' +
+          '<g><path d="M' +
           [x, y].map(Math.round) +
           "L" +
           [t.parentNode.offsetLeft + t.offsetLeft, t.parentNode.offsetTop + t.offsetTop + t.offsetHeight / 2].map(Math.round) +
@@ -1040,9 +1060,9 @@
     leadMarks();
   }
   function leadMarks() {
-    [].forEach.call(document.querySelectorAll("#rw-leads g"), function (g) {
-      var t = document.querySelector('#rw-sensors [data-input="' + g.dataset.for + '"]');
-      g.setAttribute("class", t.getAttribute("aria-pressed") === "true" ? "on" : "");
+    var tags = document.querySelectorAll(TAGS);
+    [].forEach.call(document.querySelectorAll("#rw-leads g"), function (g, i) {
+      g.setAttribute("class", tags[i] && tags[i].getAttribute("aria-pressed") === "true" ? "on" : "");
     });
   }
   var rwAnims = [];

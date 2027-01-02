@@ -80,7 +80,8 @@ MODELS = {
 }
 # Water care advice: WaterRower's own words, not ours
 WATER_HELP = "https://waterrowerservice.com/faq/"
-WATER_L_MIN, WATER_L_MAX = 10, 19     # manual: 16 to 19 L, 17 L standard; never above 19 L
+WATER_L = {"waterrower": (10, 19),     # manual: 16 to 19 L, 17 L standard; never above 19 L
+           "water": (5, 25)}           # other makers' tanks, optional: None when it isn't known
 
 ALL = tuple(TYPES)
 # id: label, rower types, km, months, weeks (defaults; each can be changed or turned off per rower)
@@ -260,7 +261,9 @@ def _clean_rower(r):
         "strokes": int(_num(r.get("strokes"), 0, 1e10)),
         "sessions": int(_num(r.get("sessions"), 0, 1e7)),
         "since": _num(r.get("since"), 0, 4e9, time.time()),
-        "water_l": _num(r.get("water_l"), WATER_L_MIN, WATER_L_MAX, None),
+        # before "level" another maker's rower got a WaterRower's 17 L without being asked
+        "water_l": None if r.get("type") == "water" and not r.get("level") and r.get("water_l") == 17 else _num(r.get("water_l"), 5, 25, None),
+        "level": True,
         "dyed": bool(r.get("dyed")),
         "water_changed": _num(r.get("water_changed"), 0, 4e9, None),
         "water_log": _clean_dates(r.get("water_log"), r.get("water_changed")),
@@ -269,6 +272,7 @@ def _clean_rower(r):
         "checks": {},
         "guide": True,             # its checks have the intervals of WaterRower's guide, or changed ones
         "same_as": r.get("same_as") if valid_id(r.get("same_as")) else None,
+        "picked": _num(r.get("picked"), 0, 4e9),      # a sensor: when it was chosen from those of its kind on the rower
         "maint": r.get("maint") if isinstance(r.get("maint"), bool) else None,      # None: from before it was set per rower
     }
     checks = r.get("checks") if isinstance(r.get("checks"), dict) else {}
@@ -536,10 +540,10 @@ def _init_checks(r, now):
 
 def _second_rower(rid, name):
     """Whether this input can't be a sensor of the main rower: it is kept out of Progress, or it is a rower
-    with a computer of its own (ftms/sportstech.py). It gets its own odometer."""
+    with a computer of its own (ftms/sportstech.py, ftms/c3sensor.py). It gets its own odometer."""
     from adapters import devices
-    from adapters.ftms import sportstech
-    return rid in devices.apart() or rid.startswith("ftms-") and sportstech.is_name(name)
+    from adapters.ftms import c3sensor, sportstech
+    return rid in devices.apart() or rid.startswith("ftms-") and (sportstech.is_name(name) or c3sensor.is_name(name))
 
 
 def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, strokes=0, path=None, now=None,
@@ -577,7 +581,7 @@ def count_session(kind, address=None, name=None, distance_m=0, duration_s=0, str
         r["since"] = min(r["since"], now)
         _read(r, before, now - float(duration_s or 0) - 1, now)
         data["current"] = target
-        if r["type"] in WATER_TYPES and r["water_l"]:
+        if r["type"] in WATER_TYPES + (None,) and r["water_l"]:
             tags["water_l"] = r["water_l"]
         if r["type"]:
             tags["rower_type"] = r["type"]   # for the FIT file's manufacturer
@@ -682,11 +686,11 @@ def view(path=None, now=None, prefer_kind=None):
                            drawing=known_rowers.drawing(r["type"], _clues(r["name"], mine, r["known"])) if r["type"] else "",
                            has_s4=any(x["kind"] == "s4" for x in mine),
                            parts_url=model[1] if model else None,
-                           water_state=water_state(r, now),
+                           water_state=water_state(r, now), water_range=WATER_L.get(r["type"]),
                            days_in_tank=int((now - r["water_changed"]) // DAY) if r["water_changed"] else None))
     return {"enabled": data["enabled"], "note": data["note"], "current": data["current"], "rowers": rowers,
             "sensors": sensors, "types": TYPES, "models": {k: v[0] for k, v in MODELS.items()},
-            "water_help": WATER_HELP, "guide": GUIDE, "guide_url": GUIDE_URL, "water_l": [WATER_L_MIN, WATER_L_MAX]}
+            "water_help": WATER_HELP, "guide": GUIDE, "guide_url": GUIDE_URL}
 
 
 def rowers(data):
@@ -697,7 +701,7 @@ def rowers(data):
     for rid in _rowers(data):
         r = data["rowers"][rid]
         model = MODELS.get(r["model"]) if r["type"] == "waterrower" else None
-        out[rid] = {"id": rid, "name": r["name"], "type": r["type"], "known": r["known"], "place": r["place"], "sensors": [],
+        out[rid] = {"id": rid, "name": r["name"], "type": r["type"], "known": r["known"], "place": r["place"], "water_l": r["water_l"], "sensors": [],
                     "maint": r["maint"], "about": ", ".join(x for x in (TYPES.get(r["type"]), model and model[0].split(" (")[0]) if x)}
     for x, o in data["rowers"].items():
         if not is_rower(o) and resolve(data, x) in out:
@@ -705,12 +709,39 @@ def rowers(data):
     for x, kind, nick in saved_rowers():
         if x not in data["rowers"] and main in out and len(out) == 1:
             out[main]["sensors"].append({"id": x, "kind": kind, "name": nick})
-    for r in out.values():      # for the drawing, until the kind is set
+    for r in out.values():
+        _pick(data, r["sensors"])
+        # for the drawing, until the kind is set
         clues = _clues(r["name"], r["sensors"], r["known"])
         r["looks"] = r["type"] or _looks(clues)
+        r["water_range"] = WATER_L.get(r["looks"])      # None: no water in it
         r["drawing"] = known_rowers.drawing(r["type"], clues)
         r["takes"] = known_rowers.takes(r["type"], clues)
     return list(out.values())
+
+
+def _pick(data, sensors):
+    """Of several sensors of one kind on a rower only one is used: the one that was chosen last, else the newest."""
+    for kind in {x["kind"] for x in sensors}:
+        same = [x for x in sensors if x["kind"] == kind]
+        if len(same) < 2:
+            continue
+        # one added by hand has no address: it is only used when it was chosen
+        use = max(enumerate(same), key=lambda e: (data["rowers"].get(e[1]["id"], {}).get("picked", 0), e[1]["id"].find("-hand-") < 0, e[0]))[1]
+        for x in same:
+            x["picked"] = x is use
+            what = (known_rowers.find(kind, x["name"]) or {}).get("sensor") or x["name"]
+            x["label"] = what[:1].upper() + what[1:]
+
+
+def pick_sensor(sensor, path=None, now=None):
+    """Use this sensor, and not the others of its kind on the same rower."""
+    def fn(data):
+        if sensor not in data["rowers"] or is_rower(data["rowers"][sensor]):
+            raise ValueError("sensor not found")
+        others = [r["picked"] for r in data["rowers"].values()]
+        data["rowers"][sensor]["picked"] = max([now or time.time()] + [x + 1 for x in others if x])      # also after the clock went back
+    return _change(fn, path)
 
 
 def misfits(found=(), path=None):
@@ -749,14 +780,24 @@ def inputs_of(r, only):
     return own + list({"waterrower": ("s4", "sr"), "air": ("ftms", "fec", "pmusb", "pmble")}.get(r["type"], () if own else ("ftms", "fec")))
 
 
-def chosen_sensors(kind, path=None):
-    """The inputs on the chosen rower, for the rower program that looks for one of this kind. A rower that
-    can't have this kind isn't the one meant: then the first that can."""
-    data = _with_saved(load(path))
+def _chosen(data, kind):
+    """The chosen rower, for the rower program that looks for an input of this kind. A rower that can't have
+    this kind isn't the one meant: then the first that can."""
     every = rowers(data)
     fits = [r for r in every if kind in inputs_of(r, len(every) == 1)]
-    now = next((r for r in fits if r["id"] == data["current"]), fits[0] if fits else None)
-    return {x["id"] for x in now["sensors"]} if now else set()
+    return next((r for r in fits if r["id"] == data["current"]), fits[0] if fits else None)
+
+
+def water_level(kind, path=None):
+    """The litres in the tank of the chosen rower, or None."""
+    now = _chosen(_with_saved(load(path)), kind)
+    return now["water_l"] if now and now["water_range"] else None
+
+
+def chosen_sensors(kind, path=None):
+    """The inputs on the chosen rower that are used."""
+    now = _chosen(_with_saved(load(path)), kind)
+    return {x["id"] for x in now["sensors"] if x.get("picked", True)} if now else set()
 
 
 def summary(path=None, now=None):
@@ -902,7 +943,7 @@ def set_rower(rid, body, path=None, now=None):
                 raise ValueError("unknown rower type")
             _new_intervals(r, r["type"], body["type"])
             r["type"] = body["type"]
-            if r["type"] in WATER_TYPES and r["water_l"] is None:
+            if r["type"] == "waterrower" and r["water_l"] is None:
                 r["water_l"] = 17
         if "model" in body:
             if body["model"] not in MODELS and body["model"] not in (None, ""):
@@ -913,10 +954,7 @@ def set_rower(rid, body, path=None, now=None):
         if "place" in body:
             r["place"] = _text(body["place"])
         if "water_l" in body:
-            w = _num(body["water_l"], WATER_L_MIN, WATER_L_MAX, None)
-            if w is None:
-                raise ValueError("water level must be %d to %d L" % (WATER_L_MIN, WATER_L_MAX))
-            r["water_l"] = round(w, 1)
+            r["water_l"] = _level(body["water_l"], r["type"])
         if "dyed" in body:
             r["dyed"] = bool(body["dyed"])
         if "start_km" in body:
@@ -928,6 +966,28 @@ def set_rower(rid, body, path=None, now=None):
             _shift(r, delta)
         if r["type"]:
             _init_checks(r, now)
+    return _change(fn, path)
+
+
+def _level(value, kind):
+    """A water level in litres; "" or None, for another maker's rower: not known."""
+    if value in (None, "") and kind != "waterrower":
+        return None
+    low, high = WATER_L.get(kind, WATER_L["water"])
+    w = _num(str(value).replace(",", "."), low, high, None)
+    if w is None:
+        raise ValueError("water level must be %d to %d L" % (low, high))
+    return round(w, 1)
+
+
+def set_water(rid, litres, path=None):
+    """The water level from the Devices page, also for a rower whose kind isn't set but known."""
+    def fn(data):
+        r = _rower(data, rid)
+        looks = next(x["looks"] for x in rowers(data) if x["id"] == rid)
+        if looks not in WATER_TYPES:
+            raise ValueError("that rower has no water")
+        r["water_l"] = _level(litres, looks)
     return _change(fn, path)
 
 
@@ -1050,10 +1110,7 @@ def water_change(rid, at=None, water_l=None, dyed=None, path=None, now=None):
         day = _date(at, now)
         _set_water(r, _other_days(r["water_log"], day) + [day], now, new=day >= (r["water_changed"] or 0))
         if water_l is not None:
-            w = _num(water_l, WATER_L_MIN, WATER_L_MAX, None)
-            if w is None:
-                raise ValueError("water level must be %d to %d L" % (WATER_L_MIN, WATER_L_MAX))
-            r["water_l"] = round(w, 1)
+            r["water_l"] = _level(water_l, r["type"])
         if dyed is not None:
             r["dyed"] = bool(dyed)
     return _change(fn, path)

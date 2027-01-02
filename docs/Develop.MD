@@ -114,6 +114,10 @@ Other settings:
 - **Rowers named `EW-ST-...`** (Christopeit WP 1500, experimental) have no FTMS. `src/adapters/ftms/sportstech.py` asks
   them in their own protocol, taken from qdomyos-zwift, and turns the answers into Rower Data. The WP 1500 counts
   7 m for every stroke, however hard it is, and sends no power and no heart rate. The raw answers go to `rower-raw.csv` (web page: System, Log, "Rower data").
+- **The C3 sensor** (`WP1500-C3`, [own project](https://github.com/inonoob/rower-reed-contact-upgrade)) is an ESP32-C3 on the two sensor cables of a WP 1500. It is an FTMS rower with power and a
+  pace that follow the effort; `src/adapters/ftms/c3sensor.py` reads what it sends besides, after every stroke: pull, recovery, length, work.
+  With both on a rower, the one chosen on the Connections page is used (at first the one added last): `picked` in `src/adapters/maintenance.py`.
+  The water level that is set for the rower on the Devices page is sent to the sensor at every connection, as its watts depend on it.
 - **FTMS connection:** normally nothing is written to the rower. Only if it sends no data for 5 seconds after
   connecting, it gets the standard FTMS start command once. If the connection is lost, PiRowFlo searches again
   while the apps stay connected.
