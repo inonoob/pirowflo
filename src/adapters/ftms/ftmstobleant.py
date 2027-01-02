@@ -10,6 +10,7 @@ import gatt
 from adapters import btadapters
 from adapters import connstatus
 from adapters import devices
+from . import c3sensor
 from . import ftmsreader
 from . import rowerdata
 
@@ -22,6 +23,8 @@ CONNECT_TIMEOUT_S = 30
 RETRY_DELAY_S = 5
 SEARCH_RETRY_S = 30  # after the search itself failed (e.g. Bluetooth adapter off)
 MAX_STROKE_RATE = 120  # 0.5/min units: 60 strokes/min, more than any rower rows
+KEEP_TIMES = 10        # strokes in the average pull and recovery
+KEEP_ENDS = 20         # strokes kept in stroke_ends
 MAX_DISTANCE_STEP = 20  # m between two messages (they come several times a second)
 
 
@@ -53,6 +56,9 @@ class DataLogger():
         self.last_stroke_count = None
         self.last_stroke_time = None
         self.bad_messages = 0
+        self.stroke = {'work': 0, 'stroke_length': 0}   # of the last stroke, from a rower that tells (c3sensor.py)
+        self.ends = ()            # the last strokes: (stroke, time.monotonic() at the end of the pull, metres, pull, recovery)
+        self.times = []           # pull and recovery of the last strokes
         self.pending_distance = None  # a distance jump that waits for the next message to confirm it
         if rower_interface is not None:
             self.attach(rower_interface)
@@ -61,6 +67,8 @@ class DataLogger():
         rower_interface.register_callback(self.on_rower_data)
         if hasattr(rower_interface, "register_hr_callback"):
             rower_interface.register_hr_callback(self.on_heart_rate)
+        if hasattr(rower_interface, "register_stroke_callback"):
+            rower_interface.register_stroke_callback(self.on_stroke)
 
     def on_rower_data(self, data):
         try:
@@ -131,6 +139,17 @@ class DataLogger():
             self.ble_hr = bpm
             self.ble_hr_time = self.clock()
 
+    def on_stroke(self, data):
+        s = c3sensor.decode(data)
+        if not s:
+            self._bad("Stroke data too short", data)
+            return
+        drive, recovery = s["drive"], s["recovery"] or None
+        with self.lock:
+            self.stroke = {'work': s["work"], 'stroke_length': s["length"]}
+            self.ends = (self.ends + ((s["number"], time.monotonic(), self.fields.get("total_distance", 0), drive, recovery),))[-KEEP_ENDS:]
+            self.times = (self.times + [(drive, recovery)])[-KEEP_TIMES:] if recovery else []
+
     def _bad(self, error, data):
         self.bad_messages += 1
         if self.bad_messages <= 10:
@@ -169,6 +188,7 @@ class DataLogger():
                                      self.hr_choice)
             start_time = self.start_time
             elapsed = self.elapsed
+            stroke, ends, times = self.stroke, self.ends, self.times
             # Standing still: no stroke yet, or no new stroke for STANDSTILL_S. The ComModule
             # then keeps sending the last stroke rate, and a pace that slowly rises while the
             # wheel runs down; the S4 and SmartRow adapters send 0 for both.
@@ -179,6 +199,7 @@ class DataLogger():
         if elapsed is None:
             elapsed = int(now - start_time) if start_time else 0
         rowing = not standstill
+        drive, recovery = (sum(t[i] for t in times) / len(times) if times and rowing else 0.0 for i in (0, 1))
         return {
             'stroke_rate': f.get("stroke_rate", 0) if rowing else 0,   # 0.5/min, as FTMS sends it
             'total_strokes': f.get("stroke_count", 0),
@@ -191,9 +212,13 @@ class DataLogger():
             'total_kcal_min': f.get("energy_per_minute", 0),
             'heart_rate': heart_rate,
             'elapsedtime': elapsed,
-            'work': 0,
-            'stroke_length': 0,
+            'work': stroke['work'],
+            'stroke_length': stroke['stroke_length'],
             'force': 0,
+            'drive_time': round(drive, 2),
+            'recovery_time': round(recovery, 2),
+            'stroke_ratio': round(recovery / drive, 1) if drive else 0.0,
+            'stroke_ends': ends,
             'watts_avg': max(0, f.get("avg_power", 0)),
             'pace_avg': f.get("avg_pace", 0),
             # Rower Data can come split over several messages: the distance may arrive a

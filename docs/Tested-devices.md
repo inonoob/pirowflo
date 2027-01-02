@@ -15,6 +15,8 @@ What has been tested so far. Everything not listed may work too, it just has not
 | Concept2 RowErg (PM5 monitor) | USB cable | not tested yet, reports welcome |
 | Concept2 RowErg (PM5 monitor) | its own Bluetooth | not tested yet, reports welcome |
 | Concept2 RowErg (PM5 monitor) | ANT+ | not tested yet, reports welcome |
+| Christopeit WP 1500 | its own Bluetooth | :heavy_check_mark: working (December 2026), no watts |
+| Christopeit WP 1500 | [reed contact upgrade](https://github.com/inonoob/rower-reed-contact-upgrade) | :heavy_check_mark: working (January 2027) |
 | Other FTMS rowers | FTMS | not tested yet, reports welcome |
 
 ## Tested Raspberry Pi setups

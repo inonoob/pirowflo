@@ -20,7 +20,7 @@ import os
 import threading
 import time
 
-from adapters import athletes, connstatus, devices, ready, workout
+from adapters import athletes, connstatus, devices, known_rowers, ready, workout
 from adapters.trainings import journal, rowing, session, store
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,7 @@ def save(done, interface, outputs, info, athlete, plan, path=None, maintenance_p
         logger.warning("Could not work out the rowing summary: %s", e)
         details = None
     tags["apps"] = list(apps)
+    tags["sensor"] = (known_rowers.find(interface, info.get("name")) or {}).get("sensor")
     tags["rower"] = _rower(interface, info)
     tags["rower_name"] = store.rowed_on({"rower": tags["rower"], "interface": interface}, store.rower_names(maintenance_path))
     try:

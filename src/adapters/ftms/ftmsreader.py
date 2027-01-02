@@ -35,7 +35,8 @@ import time
 import dbus
 import gatt
 
-from adapters import btadapters, connstatus, devices
+from adapters import btadapters, connstatus, devices, maintenance
+from . import c3sensor
 from . import sportstech
 from .rowerdata import is_rower
 from .rowernames import is_known_rower
@@ -89,6 +90,7 @@ class FTMSRower(gatt.Device):
         super().__init__(mac_address=mac_address, manager=manager)
         self._callbacks = set()
         self._hr_callbacks = set()
+        self._stroke_callbacks = set()    # of c3sensor.py
         self.lock = threading.Lock()
         self.is_ready = False
         self.lost = False
@@ -147,6 +149,7 @@ class FTMSRower(gatt.Device):
         rower_chars = []
         heart_rate = None
         control_point = None
+        strokes = water = None    # c3sensor.py
         own = {}                  # the Sportstech protocol
         for service in self.services:
             logger.info("[%s] Service [%s]", self.mac_address, service.uuid)
@@ -159,6 +162,10 @@ class FTMSRower(gatt.Device):
                     control_point = characteristic
                 if characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
                     heart_rate = characteristic
+                if characteristic.uuid == c3sensor.STROKE_UUID:
+                    strokes = characteristic
+                if characteristic.uuid == c3sensor.WATER_UUID:
+                    water = characteristic
                 if service.uuid == sportstech.SERVICE_UUID:
                     own[characteristic.uuid] = characteristic
         if not rower_chars and self._start_sportstech(own):
@@ -194,8 +201,22 @@ class FTMSRower(gatt.Device):
             characteristic.enable_notifications()
         if heart_rate is not None:
             heart_rate.enable_notifications()
+        if strokes is not None:
+            strokes.enable_notifications()
+        if water is not None:
+            self._send_water(water)
         with self.lock:
             self.is_ready = True
+
+    def _send_water(self, characteristic):
+        """Tell the C3 sensor how much water is in the tank, if that is known."""
+        try:
+            litres = maintenance.water_level("ftms")
+            if litres:
+                characteristic.write_value(c3sensor.water_message(litres))
+                logger.info("[%s] Water level sent: %s L", self.mac_address, litres)
+        except Exception as e:  # never lose the connection for this
+            logger.warning("[%s] Sending the water level failed: %s", self.mac_address, e)
 
     def _start_sportstech(self, own):
         """Whether the rower has the Sportstech protocol; starts it. Other makers use the same
@@ -289,6 +310,9 @@ class FTMSRower(gatt.Device):
         elif characteristic.uuid == HEART_RATE_MEASUREMENT_UUID:
             for cb in list(self._hr_callbacks):
                 cb(bytes(value))
+        elif characteristic.uuid == c3sensor.STROKE_UUID:
+            for cb in list(self._stroke_callbacks):
+                cb(bytes(value))
         elif characteristic.uuid == CONTROL_POINT_UUID:
             value = bytes(value)
             if len(value) >= 3 and value[0] == RESPONSE_CODE:
@@ -300,6 +324,9 @@ class FTMSRower(gatt.Device):
 
     def register_hr_callback(self, cb):
         self._hr_callbacks.add(cb)
+
+    def register_stroke_callback(self, cb):
+        self._stroke_callbacks.add(cb)
 
 
 class FTMSRowerManager(gatt.DeviceManager):

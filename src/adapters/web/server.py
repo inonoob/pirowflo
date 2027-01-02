@@ -894,6 +894,7 @@ def rower_action(action, body):
                 new in maintenance.misfits([] if body.get("sensor") else [(new, body["kind"], body.get("name"))])[rid]):
             raise ValueError("That doesn't fit %s." % known[rid]["name"])
         key = put_on_rower(rid, body)
+        maintenance.pick_sensor(key)          # a second one of its kind is used from now on
         if [x for x in ids if x != key]:       # like the rest of that rower
             devices.set_apart([key], bool(devices.apart() & set(ids) - {key}))
     elif action == "rower_drop":
@@ -902,6 +903,10 @@ def rower_action(action, body):
         devices.drop([body["sensor"]])
         if body["sensor"] in maintenance.load()["rowers"]:
             maintenance.remove(body["sensor"])
+    elif action == "rower_pick":
+        if body.get("sensor") not in ids:
+            raise ValueError("sensor not found")
+        maintenance.pick_sensor(body["sensor"])
     elif action == "rower_name":
         alone = [d for d in devices.load()["saved"] if devices.rower_key(d) in ids and d["nick"] == known[rid]["name"]]
         maintenance.set_rower(rid, {"name": body.get("name")})
@@ -909,6 +914,8 @@ def rower_action(action, body):
             devices.rename(d["id"], body.get("name"))
     elif action == "rower_place":
         maintenance.set_rower(rid, {"place": body.get("place")})
+    elif action == "rower_water":
+        maintenance.set_water(rid, body.get("litres"))
     elif action == "rower_apart":
         devices.set_apart(ids, on)
     elif action == "rower_maint":
@@ -919,7 +926,7 @@ def rower_action(action, body):
     return devices.load()
 
 
-DEVICE_ACTIONS = ("rower_new", "rower_add", "rower_drop", "rower_name", "rower_place", "rower_apart", "rower_maint", "rower_remove", "choose", "save", "rename", "remove", "hr_source")
+DEVICE_ACTIONS = ("rower_new", "rower_add", "rower_drop", "rower_pick", "rower_name", "rower_place", "rower_water", "rower_apart", "rower_maint", "rower_remove", "choose", "save", "rename", "remove", "hr_source")
 
 
 def maintenance_action(action, body):
@@ -1374,6 +1381,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "hotspot": hotspot.view()})
             elif self.path == "/api/clock":
                 self.send_json({"ok": True, "taken": take_time(body.get("time"))})
+            elif self.path == "/api/hotspot/password":      # only when asked for, not in every status
+                self.send_json({"ok": True, "password": hotspot.load_config()["password"]})
             elif self.path == "/api/trainer":
                 if "figure" in body:
                     trainings.set_figure(body["figure"])

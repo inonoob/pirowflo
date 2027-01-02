@@ -1,13 +1,18 @@
 """The Pi's own Wi-Fi and its page on the small screen. Run: python3 -m pytest src/testing/test_hotspot.py"""
 
+import http.client
+import http.server
+import json
 import os
 import stat
+import threading
 
 import pytest
 
 from test_screen_training import app, press  # noqa: F401 (app is a fixture)
 import system
 from adapters import hotspot
+from adapters.web import server
 
 AP = {"on": True, "name": "PiRowFlo", "password": "abcd2345", "ip": "10.42.0.1", "previous": None}
 
@@ -203,3 +208,21 @@ def test_looks_for_a_known_wifi(wifi, config, monkeypatch):
     assert hotspot.running() is None                                # found: it stays there
     hotspot.emergency()
     assert hotspot.running() is None
+
+
+def test_the_page_gets_the_password_only_when_it_asks(config):
+    hotspot.set_config({"password": "abcd2345"})
+    assert "abcd2345" not in json.dumps(hotspot.view())
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    try:
+        def ask(kind):
+            line = http.client.HTTPConnection("127.0.0.1", web.server_port, timeout=5)
+            line.request("POST", "/api/hotspot/password", "{}", {"Content-Type": kind})
+            answer = line.getresponse()
+            return answer.status, json.loads(answer.read())
+        assert ask("application/json") == (200, {"ok": True, "password": "abcd2345"})
+        assert ask("text/plain")[0] == 415      # what another website could send
+    finally:
+        web.shutdown()
+        web.server_close()

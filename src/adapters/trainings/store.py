@@ -73,7 +73,7 @@ def _load_summary(ld):
 def save(session, interface=None, outputs=None, path=None, tags=None, athlete=None, rowing=None):
     """Write the FIT file and the summary; returns the training id. tags: extra summary
     fields (water_l: the rower's water level, so sessions can be compared; rower: its id; rower_name: what it
-    was called, for when it is forgotten); rower_type and
+    was called, for when it is forgotten; sensor: what measured it, where a rower can have several); rower_type and
     input_name only pick the FIT file's manufacturer and are not kept. rowing: what the rowing
     page shows of the session (rowing.analyze)."""
     d = _dir(path)
@@ -98,7 +98,7 @@ def save(session, interface=None, outputs=None, path=None, tags=None, athlete=No
         maker = fitfile.manufacturer_for(interface, (tags or {}).get("rower_type"), (tags or {}).get("input_name"))
         fit = fitfile.activity(s, session["records"], session["laps"], manufacturer=maker, load=ld)
         summary = {k: v for k, v in s.items()}
-        summary.update({k: v for k, v in (tags or {}).items() if k in ("water_l", "rower", "rower_name", "apps")})
+        summary.update({k: v for k, v in (tags or {}).items() if (k in ("water_l", "rower", "rower_name", "apps") or k == "sensor" and v)})
         summary["athlete"] = {"id": athlete["id"], "name": athlete["name"]} if athlete else None
         summary["weight_kg"] = athlete.get("weight_kg") if athlete else None      # for W/kg, as it was that day
         summary["load"] = _load_summary(ld)
@@ -397,7 +397,7 @@ def load(tid, path=None):
 
 
 LIST_KEYS = ("id", "start", "duration_s", "distance_m", "pace_s", "avg_watts", "avg_spm", "avg_hr",
-             "strokes", "kcal", "interface", "water_l", "athlete")
+             "strokes", "kcal", "interface", "sensor", "water_l", "athlete")
 
 
 def shown(s):

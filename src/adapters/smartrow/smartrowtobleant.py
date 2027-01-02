@@ -111,6 +111,7 @@ class DataLogger():
         self.clock = time.monotonic
         self.rhythm = rhythm.Rhythm()
         self._pull = None         # (moment, metres) of a pull that has no number yet
+        self._forget_power()
 
         self.heard = set()        # which messages came since the last reset (see BackToZero)
         self.got_data = False     # a message with values came over this connection
@@ -178,6 +179,7 @@ class DataLogger():
     def forget_strokes(self):
         """Clear what the pull that woke the SmartRow left behind; a reset doesn't send it again."""
         self._curve = self._pull = None
+        self._forget_power()
         self.rhythm.forget()
         self.carry.clear()
         self.kcal = 0.0
@@ -231,6 +233,33 @@ class DataLogger():
         # SmartRow V3 obfuscates the distance digits (characters 1-5): keep only the low nibble.
         return event[0] + ''.join(chr(ord(c) & 15 | 0x30) for c in event[1:6]) + event[6:]
 
+    # A V3 is one stroke late with power and pace, so both are worked out here for it. A V2 is used as it is.
+    # Found by madooroy (SmartRowBridge) and Davidver1 (Oarlink).
+
+    def _forget_power(self):
+        self._joules = None       # work of the last stroke
+        self._own_watts = None    # its power; None: not known (yet), so the SmartRow's own is shown
+        self._stroke_over = False # a force curve came: the next work is that of a new stroke
+
+    def _work_out_power(self, tenths=None):
+        """At the end of a stroke, or when its rate comes (tenths of a stroke per minute)."""
+        rate = self.WRValues['spm'] if tenths is None else tenths / 10
+        if not self.SmartRowV3 or not self._joules or not rate:
+            self._own_watts = None
+            return
+        self._own_watts = self._joules * rate / 60
+        self._show_power()
+        self._show_pace()
+
+    def _show_power(self):
+        if self._own_watts and not self.SmartRowHalt:
+            self.WRValues.update({'watts': int(round(self._own_watts))})
+
+    def _show_pace(self):
+        if self._own_watts and not self.SmartRowHalt:
+            pace = int(500 * (2.8 / self._own_watts) ** (1 / 3))
+            self.WRValues.update({'instantaneous pace': pace, 'speed': int(500 * 100 / pace)})
+
     # Force curve of the last stroke, in N.
     FORCE_CURVE_STEP_N = 16
 
@@ -252,6 +281,7 @@ class DataLogger():
             self._curve = None
             self.WRValues.update({'force_curve': curve, 'force': max(curve)})
             self._pull = self._pull_end
+            self._stroke_over = True
 
     # A pull gets its number from the next stroke count; without one within COUNT_S the moment is not known.
     COUNT_S = 1.2
@@ -346,6 +376,10 @@ class DataLogger():
             self.WRValues.update({'total_distance_m': int((event[1:6]))})
             self.WRValues.update({'work': float(event[7:11])/10})
             self.WRValues.update({'stroke_length': int((event[11:14]))})
+            joules = int(event[6:11]) / 10
+            if self._stroke_over or joules != self._joules:
+                self._stroke_over, self._joules = False, joules
+                self._work_out_power()
 
         if event[0] == self.POWER_MESSAGE:
             event = event.replace(" ", "0")
@@ -354,6 +388,7 @@ class DataLogger():
                 self.WRValues.update({'watts': 0})
             else:
                 self.WRValues.update({'watts': int((event[6:9]))})
+                self._show_power()
             self.WRValues.update({'watts_avg': float((event[9:14]))/10})
 
         if event[0] == self.STROKE_RATE_STROKE_COUNT_MESSAGE:
@@ -364,7 +399,12 @@ class DataLogger():
             else:
                 tenths = int(event[6:9])
                 self.WRValues.update({'stroke_rate': int(round(tenths / 5)), 'spm': tenths / 10})
-            self.WRValues.update({'total_strokes':int((event[9:13]))})
+            strokes = int(event[9:13])
+            if strokes < self.WRValues['total_strokes']:                   # the SmartRow was reset
+                self._forget_power()
+            elif self.SmartRowV3 and self._own_watts is None:
+                self._work_out_power(int(event[6:9]))
+            self.WRValues.update({'total_strokes': strokes})
             ends = self.WRValues['stroke_ends']
             if ends and self.WRValues['total_strokes'] < ends[-1][0]:      # the SmartRow was reset
                 self.WRValues.update({'stroke_ends': ()})
@@ -383,6 +423,7 @@ class DataLogger():
             else:
                 self.WRValues.update({'instantaneous pace': pace_inst})
                 self.WRValues.update({'speed': int(500 * 100 / pace_inst)}) # speed in cm/s
+            self._show_pace()
             pace_avg = int(event[9])*60 + int(event[10:12])
             self.WRValues.update({'pace_avg': pace_avg})
 

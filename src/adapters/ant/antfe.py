@@ -5,7 +5,7 @@
 #
 
 from adapters import connstatus, workout
-from adapters.ftms import sportstech
+from adapters.ftms import c3sensor, sportstech
 from adapters.trainings import fitfile
 
 
@@ -23,7 +23,7 @@ def maker(name=None):
     """The maker to tell the watch (page 80), by the Bluetooth name of the rower. WaterRower, unless the
     rower is known to be another one."""
     name = connstatus.input_info().get("name") if name is None else name
-    if sportstech.is_name(name):
+    if sportstech.is_name(name) or c3sensor.is_name(name):
         return fitfile.MANUFACTURER_DEVELOPMENT
     if fitfile.manufacturer_for(None, None, name) == fitfile.MANUFACTURER_CONCEPT2:
         return fitfile.MANUFACTURER_CONCEPT2

@@ -49,7 +49,7 @@ def _which(rower_type, clues):
     known = [(c[0], r) for c, r in ((c, find(*c)) for c in clues)
              if r and not r.get("later") and rower_type in (None, r.get("type"), r.get("family"))]
     if known and known[0][0] != "model":
-        known.sort(key=lambda x: not x[1].get("family"))
+        known.sort(key=lambda x: not FAMILIES.get(x[1].get("family"), {}).get("passed_on"))
     return known[0][1] if known else None
 
 
@@ -63,12 +63,10 @@ def fits(rower_type, clues, kind, name=None):
     Bluetooth of another maker's rower is built in. clues: (kind, name) of what is on it already."""
     r, own, family = find(kind, name) or {}, _which(rower_type, clues), _family(rower_type, clues)
     if family:
-        return r["family"] == family if r.get("family") else not r and kind == FAMILIES[family]["passed_on"]
+        return r["family"] == family if r.get("family") else not r and kind == FAMILIES[family].get("passed_on")
     if own:
         return r is own
-    if r.get("family"):
-        return rower_type is None or r["family"] == "concept2" and rower_type == "air"
-    return not rower_type or r.get("type") in (None, rower_type)
+    return not rower_type or r.get("type", None if r.get("family") is None else "") in (None, rower_type)
 
 
 INPUTS = ("s4", "sr", "pmble", "pmusb", "ftms", "fec")
@@ -76,12 +74,16 @@ INPUTS = ("s4", "sr", "pmble", "pmusb", "ftms", "fec")
 
 def takes(rower_type, clues):
     """What the Devices page says about the inputs of a rower: kinds, text, own (it only has its own connection),
-    hand (the kinds that can be added without having been found) and later (names of what PiRowFlo can't use yet)."""
+    hand (the kinds that can be added without having been found), later (names of what PiRowFlo can't use yet), several,
+    names and scan (known_rowers.json)."""
     own, family = _which(rower_type, clues), _family(rower_type, clues)
-    hand = own["connect"] if own and not family else [k for k in INPUTS if fits(rower_type, clues, k)]
+    several = bool(family and FAMILIES[family].get("several"))
+    hand = own["connect"] if own and not family else FAMILIES[family]["takes"] if several else [k for k in INPUTS if fits(rower_type, clues, k)]
     if family:
-        return {"kinds": FAMILIES[family]["takes"], "text": FAMILIES[family]["text"], "own": False, "hand": hand, "later": FAMILIES[family].get("later", [])}
-    return {"kinds": [], "text": "This rower only has its own Bluetooth, there is nothing else to add." if own else "", "own": bool(own), "hand": hand, "later": []}
+        return {"kinds": FAMILIES[family]["takes"], "text": FAMILIES[family]["text"], "own": False, "hand": hand, "later": FAMILIES[family].get("later", []),
+                "several": several, "names": FAMILIES[family].get("names", {}), "scan": FAMILIES[family].get("scan", [])}
+    return {"kinds": [], "text": "This rower only has its own Bluetooth, there is nothing else to add." if own else "", "own": bool(own), "hand": hand, "later": [],
+            "several": False, "names": {}, "scan": []}
 
 
 def models():

@@ -53,6 +53,11 @@ Either way every training is saved on your Pi. No account and no cloud.
   <img src="docs/webserver/web-tablet.png" width="620" alt="The new rowing page: metres to go, time, pace, power, heart rate and force curve">
 </p>
 
+- 🧲 **[Reed contact upgrade](#reed-contact-upgrade)** for the Christopeit WP 1500: real watts and a pace that follows your effort,
+  from a small ESP32-C3 on the rower's own sensor cables.
+- 💧 **[Water level](#devices)** for every water rower, if you like.
+- 🛠️ **SmartRow V3:** power and pace are now those of the stroke you just rowed, not of the one before. Checked with a recording, not
+  yet on a real V3: [tell us how it goes](https://github.com/inonoob/pirowflo/issues/new?template=test_report.md).
 - 🔎 **[Pick your rower](#devices):** tap **Add a rower**, and PiRowFlo shows the rowers around you: what each probably is, with a
   picture, what it sends and which one is closest. It remembers them like a phone remembers Wi-Fi networks, and connects only to the
   one you tap. Each rower has its own sensors, maintenance and a switch to keep it out of Progress.
@@ -152,6 +157,7 @@ The steps in detail are below.
   [Trainings](#trainings), [Progress](#progress), [Athletes](#athletes), [Devices](#devices),
   [Maintenance](#maintenance), [System](#system)
 - [FTMS rowers](#ftms-rowers): any rower with Bluetooth FTMS
+- [Reed contact upgrade](#reed-contact-upgrade): watts for a Christopeit WP 1500
 - [Concept2 PM5](#concept2-pm5): over USB, Bluetooth or ANT+
 - [SmartRow app and Garmin watch at the same time](#smartrow-app-and-garmin-watch-at-the-same-time)
 - [OLED screen](#oled-screen)
@@ -596,6 +602,7 @@ one rower. **Add a sensor** adds one, or moves it over from another rower. It on
 |---|---|---|
 | WaterRower | S4 Monitor, SmartRow, a tablet that passes the SmartRow on (FTMS) | SmartRow handle, WaterRower's Power Handle, an S4 on a serial cable |
 | Concept2 | Bluetooth, USB cable, ANT+ | |
+| Christopeit WP 1500 | its own Bluetooth, the [C3 sensor](#reed-contact-upgrade) | |
 | Another known rower | its own Bluetooth | |
 
 <p align="center">
@@ -613,6 +620,8 @@ With no sensor saved, PiRowFlo takes the first rower it finds.
   that rower are still saved, but don't count for Progress, FTP and VO2max, and are never a record. This also goes for the
   trainings it already has, and you can change it back at any time.
 - **Maintenance**: [reminders](#maintenance) for this rower only, off until you turn them on.
+- **Water level** (button below its name, water rowers only): the litres in the tank. They are saved with each training, so you can
+  compare fairly after a refill. You can leave it empty.
 
 <p align="center">
   <img src="docs/webserver/web-second-rower.png" width="720" alt="Devices page: a rower that doesn't count in Progress, with Maintenance off">
@@ -692,7 +701,7 @@ When something is due, the Connections page shows a short note.
   Switch it on and choose a password before you leave. After 2 minutes without a network the Pi makes its own Wi-Fi
   `PiRowFlo`: connect to it and open `http://10.42.0.1`. It has no internet. While nobody is connected, the Pi looks every
   10 minutes whether a Wi-Fi it knows is back, and then goes back to it. [Access point](#oled-screen) on the small screen
-  uses the same password.
+  uses the same password. **Show** lets you read it again later.
 - **The time without internet:** the Pi has no clock with a battery. Where it has no internet, for example on its own
   Wi-Fi, it takes the time from the phone, tablet or computer that opens the page, so your trainings get the right date.
   This happens by itself, but never while you row. **Time** under About this Pi shows where the time comes from. If the
@@ -751,6 +760,29 @@ Good to know:
 - If the connection is lost, PiRowFlo searches again while your apps stay connected.
 - FTMS has no force curve. That needs a SmartRow connected directly, or a [Concept2 PM5](#concept2-pm5).
 - A USB Bluetooth dongle is recommended: it talks to the rower while the built-in Bluetooth serves the apps.
+
+## Reed contact upgrade
+
+The Christopeit WP 1500 counts about the same metres for every stroke, soft or hard, and sends no watts over its own Bluetooth. A small
+ESP32-C3 on its two sensor cables reads the handle speed instead and gives watts, a pace that follows your effort, stroke length,
+and pull and recovery. Other rowers with two reed contacts on the strap reel may work too; only the WP 1500 has been tested, and PiRowFlo
+shows every one of them as a WP 1500. Parts, wiring, the list of rowers and firmware are in their own project:
+**[Reed contact upgrade for water rowers](https://github.com/inonoob/rower-reed-contact-upgrade)**.
+
+1. Add the WP 1500 on [Devices](#devices), then tap **Add a sensor** and choose the C3 sensor (`WP1500-C3`).
+2. Type the **Water level** of the tank there too. PiRowFlo sends it to the sensor at every connection, because the watts depend on it.
+3. If the rower has both, tap the one to use on [Connections](#connections). Only that one is connected.
+
+<p align="center">
+  <img src="docs/webserver/web-c3-sensor.png" width="720" alt="Connections page: a rower with its own Bluetooth and the C3 sensor, which is chosen">
+</p>
+
+<p align="center">
+  <img src="docs/webserver/web-water-level.png" width="720" alt="Devices page: the water level of a rower">
+</p>
+
+The watts are an estimate: good for comparing your rows on this rower, not with another one. If yours don't compare with the
+rower you had before, switch **Count in Progress** off.
 
 ## Concept2 PM5
 
